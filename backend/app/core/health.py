@@ -1,0 +1,41 @@
+from sqlalchemy import text
+
+from app.core.config import get_settings
+from app.core.db import get_engine
+
+
+def check_database(engine=None) -> tuple[bool, str | None]:
+    try:
+        target = engine or get_engine()
+        with target.connect() as connection:
+            connection.execute(text("SELECT 1"))
+        return True, None
+    except Exception as exc:
+        return False, str(exc)
+
+
+def check_redis(url: str | None = None) -> tuple[bool, str | None]:
+    try:
+        import redis
+
+        client = redis.Redis.from_url(url or get_settings().redis_url, socket_connect_timeout=1)
+        if not client.ping():
+            return False, "Redis did not respond"
+        return True, None
+    except Exception as exc:
+        return False, str(exc)
+
+
+def health_status() -> tuple[dict, int]:
+    database_ok, database_error = check_database()
+    redis_ok, redis_error = check_redis()
+    body = {
+        "database": database_ok,
+        "redis": redis_ok,
+        "environment": get_settings().app_env,
+    }
+    if database_error:
+        body["database_error"] = database_error
+    if redis_error:
+        body["redis_error"] = redis_error
+    return body, 200 if database_ok and redis_ok else 503

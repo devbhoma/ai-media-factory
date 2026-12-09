@@ -1,0 +1,183 @@
+from sqlalchemy import select
+
+from app.core.errors import AppError
+from app.core.time import utcnow
+from app.models import Channel, ContentProfile, OAuthCredential, TrendSource
+from app.modules.channels.defaults import (
+    CHANNEL_NAME,
+    DEFAULT_DAILY_RENDER_CAP,
+    DEFAULT_DAILY_SCRIPT_CAP,
+    DEFAULT_KEYWORDS,
+    DEFAULT_SERIES,
+)
+from app.modules.video_types import ALL_VIDEO_TYPES, RenderConfig
+from app.schemas.script import NarrationLanguage
+
+
+def seed_if_needed(db) -> Channel:
+    channel = db.scalars(select(Channel).order_by(Channel.created_at.asc())).first()
+    if channel:
+        return channel
+    channel = Channel(
+        name=CHANNEL_NAME,
+        language="en",
+        made_for_kids=False,
+        approval_required=True,
+        auto_publish_public=False,
+        daily_script_cap=DEFAULT_DAILY_SCRIPT_CAP,
+        daily_render_cap=DEFAULT_DAILY_RENDER_CAP,
+        seed_keywords=list(DEFAULT_KEYWORDS),
+        image_provider="placeholder",
+        voice_provider="auto",
+    )
+    db.add(channel)
+    db.flush()
+    db.add(
+        ContentProfile(
+            channel_id=channel.id,
+            niche="curiosity_entertainment",
+            series=list(DEFAULT_SERIES),
+            audience="General English-speaking audience",
+            default_format="short",
+            visual_style="Bold illustrated scenes, high contrast, no copyrighted characters or logos",
+            voice_style="Warm, clear, curious narrator",
+            language="en",
+        )
+    )
+    db.add(
+        TrendSource(
+            channel_id=channel.id,
+            kind="youtube_search",
+            name="YouTube search",
+            enabled=True,
+            config={},
+        )
+    )
+    db.add(
+        TrendSource(
+            channel_id=channel.id,
+            kind="rss",
+            name="Google News RSS",
+            enabled=True,
+            config={},
+        )
+    )
+    db.commit()
+    db.refresh(channel)
+    return channel
+
+
+def current_channel(db) -> Channel:
+    return seed_if_needed(db)
+
+
+def narration_language(channel: Channel) -> NarrationLanguage:
+    # Older Hindi setups selected the Hindi voice while leaving the channel language at English.
+    return "hi" if channel.voice_provider == "hindi" or channel.language.lower().startswith("hi") else "en"
+
+
+def channel_profile(db, channel: Channel) -> ContentProfile | None:
+    return db.scalars(
+        select(ContentProfile).where(ContentProfile.channel_id == channel.id)
+    ).first()
+
+
+def channel_sources(db, channel: Channel) -> list[TrendSource]:
+    return list(
+        db.scalars(select(TrendSource).where(TrendSource.channel_id == channel.id)).all()
+    )
+
+
+def youtube_connected(db, channel: Channel) -> bool:
+    row = db.scalars(
+        select(OAuthCredential).where(
+            OAuthCredential.channel_id == channel.id,
+            OAuthCredential.provider == "youtube",
+        )
+    ).first()
+    return row is not None
+
+
+def update_settings(db, payload: dict) -> Channel:
+    channel = current_channel(db)
+    if payload.get("made_for_kids") is True:
+        raise AppError("This channel stays general audience. Made for Kids remains off.")
+    if payload.get("auto_publish_public") is True:
+        raise AppError("Public auto-publish stays off until a format is validated.")
+    if "name" in payload and payload["name"]:
+        channel.name = payload["name"].strip()[:200]
+    if "seed_keywords" in payload and payload["seed_keywords"] is not None:
+        keywords = []
+        for keyword in payload["seed_keywords"]:
+            cleaned = str(keyword).strip()
+            if cleaned and cleaned not in keywords:
+                keywords.append(cleaned[:200])
+        if not keywords:
+            raise AppError("Keep at least one seed keyword")
+        channel.seed_keywords = keywords[:20]
+    if payload.get("daily_script_cap") is not None:
+        channel.daily_script_cap = int(payload["daily_script_cap"])
+    if payload.get("daily_render_cap") is not None:
+        channel.daily_render_cap = int(payload["daily_render_cap"])
+    if payload.get("image_provider"):
+        if payload["image_provider"] not in {"placeholder", "openai", "gemini", "illustrated"}:
+            raise AppError("Image provider must be illustrated, placeholder, or openai")
+        channel.image_provider = payload["image_provider"]
+    voice_provider = payload.get("voice_provider") or channel.voice_provider
+    if voice_provider not in {"auto", "piper", "espeak", "hindi", "azure"}:
+        raise AppError("Choose a supported voice provider")
+    language = payload.get("language") or narration_language(channel)
+    if voice_provider == "hindi":
+        if payload.get("language") == "en" and payload.get("voice_provider") is None:
+            voice_provider = "auto"
+        elif payload.get("language") == "en":
+            raise AppError("Select Hindi when using the Hindi narrator")
+        else:
+            language = "hi"
+    channel.language = language
+    channel.voice_provider = voice_provider
+    if payload.get("default_video_type"):
+        if payload["default_video_type"] not in ALL_VIDEO_TYPES:
+            raise AppError(f"Video type must be one of: {', '.join(ALL_VIDEO_TYPES)}")
+        channel.default_video_type = payload["default_video_type"]
+    if payload.get("render_config") is not None:
+        channel.render_config = RenderConfig.model_validate(payload["render_config"]).model_dump()
+    profile = channel_profile(db, channel)
+    if profile:
+        profile.language = language
+    sources = {source.kind: source for source in channel_sources(db, channel)}
+    if "youtube_search_enabled" in payload and payload["youtube_search_enabled"] is not None:
+        if "youtube_search" in sources:
+            sources["youtube_search"].enabled = bool(payload["youtube_search_enabled"])
+    if "rss_enabled" in payload and payload["rss_enabled"] is not None:
+        if "rss" in sources:
+            sources["rss"].enabled = bool(payload["rss_enabled"])
+    channel.updated_at = utcnow()
+    db.commit()
+    db.refresh(channel)
+    return channel
+
+
+def update_profile(db, payload: dict) -> ContentProfile:
+    channel = current_channel(db)
+    profile = channel_profile(db, channel)
+    if profile is None:
+        profile = ContentProfile(channel_id=channel.id, niche="curiosity_entertainment")
+        db.add(profile)
+    profile.niche = payload["niche"].strip()
+    profile.series = [str(item).strip() for item in payload["series"] if str(item).strip()]
+    profile.audience = payload["audience"].strip()
+    profile.visual_style = payload["visual_style"].strip()
+    profile.voice_style = payload["voice_style"].strip()
+    language = (payload.get("language") or narration_language(channel)).strip().lower().replace("_", "-").split("-")[0]
+    if language not in {"en", "hi"}:
+        raise AppError("Choose English or Hindi for the profile language", 422)
+    if language == "en" and channel.voice_provider == "hindi":
+        channel.voice_provider = "auto"
+    channel.language = language
+    profile.language = language
+    profile.default_format = "short"
+    profile.updated_at = utcnow()
+    db.commit()
+    db.refresh(profile)
+    return profile

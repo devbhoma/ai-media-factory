@@ -1,0 +1,121 @@
+import os
+from datetime import timezone
+
+from google.oauth2.credentials import Credentials
+from google.auth.transport.requests import Request
+from google_auth_oauthlib.flow import Flow
+from sqlalchemy import select
+
+from app.core.config import get_settings
+from app.core.errors import AppError
+from app.core.security import issue_token, read_token
+from app.core.time import as_utc, utcnow
+from app.models import OAuthCredential
+
+YOUTUBE_SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.readonly",
+    "https://www.googleapis.com/auth/yt-analytics.readonly",
+    "https://www.googleapis.com/auth/yt-analytics-monetary.readonly",
+]
+
+
+def require_google_settings() -> None:
+    settings = get_settings()
+    missing = []
+    if not settings.youtube_client_id:
+        missing.append("YOUTUBE_CLIENT_ID")
+    if not settings.youtube_client_secret:
+        missing.append("YOUTUBE_CLIENT_SECRET")
+    if missing:
+        raise AppError("Missing " + ", ".join(missing))
+    if settings.youtube_redirect_uri.startswith("http://"):
+        os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
+
+
+def build_flow() -> Flow:
+    require_google_settings()
+    settings = get_settings()
+    return Flow.from_client_config(
+        {
+            "web": {
+                "client_id": settings.youtube_client_id,
+                "client_secret": settings.youtube_client_secret,
+                "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                "token_uri": "https://oauth2.googleapis.com/token",
+                "redirect_uris": [settings.youtube_redirect_uri],
+            }
+        },
+        scopes=YOUTUBE_SCOPES,
+        redirect_uri=settings.youtube_redirect_uri,
+    )
+
+
+def authorization_url(channel_id: str) -> str:
+    flow = build_flow()
+    url, _state = flow.authorization_url(
+        access_type="offline",
+        include_granted_scopes="true",
+        prompt="consent",
+        state=issue_token(f"yt:{channel_id}", get_settings().auth_secret, ttl_seconds=600),
+    )
+    return url
+
+
+def read_oauth_state(state: str) -> str:
+    subject = read_token(state or "", get_settings().auth_secret)
+    if not subject or not subject.startswith("yt:"):
+        raise AppError("YouTube connection expired. Start it again from Settings.", 400)
+    return subject.split(":", 1)[1]
+
+
+def save_token(db, channel_id, credentials: Credentials) -> OAuthCredential:
+    row = db.scalars(
+        select(OAuthCredential).where(
+            OAuthCredential.channel_id == channel_id,
+            OAuthCredential.provider == "youtube",
+        )
+    ).first()
+    expiry = credentials.expiry
+    if expiry is not None and expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    if row is None:
+        row = OAuthCredential(channel_id=channel_id, provider="youtube", access_token="")
+        db.add(row)
+    row.access_token = credentials.token or ""
+    if credentials.refresh_token:
+        row.refresh_token = credentials.refresh_token
+    row.token_expiry = expiry
+    row.scopes = list(credentials.scopes or YOUTUBE_SCOPES)
+    row.updated_at = utcnow()
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def load_credentials(db, channel_id) -> Credentials:
+    require_google_settings()
+    row = db.scalars(
+        select(OAuthCredential).where(
+            OAuthCredential.channel_id == channel_id,
+            OAuthCredential.provider == "youtube",
+        )
+    ).first()
+    if row is None:
+        raise AppError("Connect YouTube in Settings before uploading or reading analytics", 400)
+    settings = get_settings()
+    credentials = Credentials(
+        token=row.access_token,
+        refresh_token=row.refresh_token,
+        token_uri="https://oauth2.googleapis.com/token",
+        client_id=settings.youtube_client_id,
+        client_secret=settings.youtube_client_secret,
+        scopes=row.scopes or YOUTUBE_SCOPES,
+    )
+    expiry = as_utc(row.token_expiry)
+    if expiry is not None:
+        credentials.expiry = expiry.replace(tzinfo=None)
+    if credentials.expired and credentials.refresh_token:
+        credentials.refresh(Request())
+        save_token(db, channel_id, credentials)
+    return credentials

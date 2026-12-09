@@ -1,0 +1,574 @@
+import json
+import uuid
+from pathlib import Path
+
+from pydantic import ValidationError
+from sqlalchemy import func, select, update
+
+from app.core.config import ensure_storage, get_settings
+from app.core.errors import AppError
+from app.core.time import ist_day_start, utcnow
+from app.integrations.llm import extract_json, llm_cost, maybe_llm
+from app.models import AIRecommendation, Channel, Character, Episode, Script, ScriptDraftRun, TopicIdea
+from app.modules.channels.service import channel_profile, current_channel, narration_language
+from app.modules.costs.service import record_usage
+from app.modules.video_types import default_render_config, get_pipeline_spec, resolve_video_type
+from app.modules.video_types.story_planner import plan_story_assets
+from app.schemas.script import NarrationLanguage, ScriptPayload
+from app.textutil import BLOCKLIST, contains_devanagari
+
+SCRIPT_SYSTEM_BASE = (
+    "Write an original, complete, engaging story-driven YouTube Short in the requested language and return one JSON object. "
+    "NEVER copy or replicate any reference video's characters, cliffs, props, or scenes — invent 100% original characters, "
+    "original topic-matched environments, and an original narrative tailored strictly to the topic. "
+    "Structure the story with story_arc {introduction, development, climax, conclusion}. "
+    "For Hindi write everyday Devanagari, including speakable forms of numbers and technical terms. "
+    "For English use plain spoken English. Follow the supplied audience, visual style, video type, and voice style. "
+    "Open with an intriguing story hook within two seconds, build rising action with character interactions, deliver a clear climax, and end with a satisfying resolution. "
+    "Aim for 6 to 9 scenes totaling 28 to 48 seconds at a natural speaking pace. "
+    "Define original characters in characters: [{id, name, role, rig_type, costume, outfit_color, accent, skin_color, hair_style, hair_color, accessory, personality, appearance_prompt}]. "
+    "Pick rig_type accurately from: human, child, elder, doctor, scientist, detective, gamer, stylized_hero, robot, alien, bear, rabbit, bird, owl, lion, tiger, elephant, fox, deer, frog, monkey, cat, dog. "
+    "Pick costume from: casual, doctor_coat, lab_coat, detective_coat, uniform, cape, apron, armor, scarf_outfit, none. "
+    "ALL color fields (skin_color, outfit_color, accent, hair_color) MUST be #RRGGBB hex colors (e.g. '#8B5A2B', '#F8FAFC', '#2563EB') — accent is a HEX COLOR, never a language name! "
+    "Define original topic-matched environments in stage_backgrounds: [{id, theme, time_of_day, weather, description, prompt, elements}] "
+    "using themes from: modern_room, forest, forest_clinic, clinic, hospital, park, garden, river, beach, kitchen, library, market, city_street, classroom, office, space_station, underwater, mountain_valley, desert, village, laboratory, cafe, stage. "
+    "Every scene must strictly align visuals with its spoken narration: include EVERY character mentioned in that scene's narration/action inside actors, "
+    "ground standing/walking/sitting actors on the floor plane (y between 0.68 and 0.75, NEVER 0.5), face interacting characters toward each other, "
+    "and include ONLY story-relevant props actually described in the scene (never unrelated decorative props). "
+    "Every scene must include: narration (full spoken narration including any spoken dialogue so voiceover matches animation), duration_seconds, "
+    "story_beat (intro|inciting|rising|climax|resolution), setting_description, action_description, camera_angle (wide|medium|close_up|low_angle|over_shoulder|orbit), "
+    "dialogue_speaker (character id or narrator), background_id, visual_role (image|graphic|punch_in), "
+    "visual_prompt (original artwork description with NO text/subtitles/watermarks), motion (zoom_in|zoom_out|pan_left|snap), "
+    "transition_in (cut|fade|whip_pan|zoom_punch), on_screen_text (empty string unless explicitly needed), "
+    "actors: [{character_id, x, y, target_x, target_y, scale, facing, pose (idle|walk|run|sit|climb|jump|hop|wave|point|throw|think|talk|celebrate|fall|carry|work|hug|examine|write|hand_over|kneel|reach|lie_down|fly), "
+    "expression (neutral|happy|laughing|shocked|angry|skeptical|sad|proud|excited|confused|determined), talking, dialogue, interact_with}], "
+    "props: [{kind (stethoscope|prescription|carrot|medicine|bandage|bird_injured|nest|clipboard|apple|food|bag|key|umbrella|book|phone|cup|ball|box|laptop|lightbulb|heart|exclamation|star|coin|flower|gift|arrow), label, from_x, from_y, to_x, to_y, trigger_at_pct}], "
+    "and sfx: [{cue, at_pct, volume}]. "
+    "Keep character names, species, outfits, colors, and environments 100% consistent across all scenes. "
+    "Include voice {tone, speed, emotion}, music_mood, title, description, tags, thumbnail_concept, cta, "
+    "duration_target_seconds, and fact_claims (empty list for pure fiction)."
+)
+
+
+def _script_system_for(video_type: str) -> str:
+    spec = get_pipeline_spec(video_type)
+    guidance = {
+        "2d_animated": (
+            "VIDEO TYPE: FULL 2D ANIMATED STORY. Prioritize continuous character action (walking, running, sitting, gesturing, interacting), "
+            "expressive facial changes, animated environmental movement, and dynamic camera framing across scenes."
+        ),
+        "cartoon": (
+            "VIDEO TYPE: CARTOON-STYLE ANIMATION. Prioritize comedic timing, exaggerated poses (jump, shock, laugh, celebrate, throw), "
+            "witty character exchanges, energetic props (lightbulb, exclamation, star), and snappy whip_pan / zoom_punch transitions."
+        ),
+        "3d_animated": (
+            "VIDEO TYPE: FULL 3D ANIMATED STORY. Block scenes with rich 3D depth, foreground/midground/background composition, "
+            "dramatic lighting, orbiting or dollying camera_angle (orbit, low_angle, wide, close_up), and volumetric character movement."
+        ),
+        "image_to_video": (
+            "VIDEO TYPE: IMAGE-TO-VIDEO ANIMATION. Write vivid, cinematic visual_prompt keyframes describing environment depth, "
+            "lighting, weather/particles, and clear subject motion so each scene animates smoothly from start to end."
+        ),
+        "motion_graphics": (
+            "VIDEO TYPE: MOTION GRAPHICS. Structure beats around clear visual metaphors, structured takeaways, crisp pacing, "
+            "and concise visual callouts."
+        ),
+        "image_based": (
+            "VIDEO TYPE: BASIC IMAGE-BASED STORY. Write rich, cohesive visual_prompt art directions with recurring character outfits "
+            "and settings for smooth illustrated storytelling."
+        ),
+        "hybrid": (
+            "VIDEO TYPE: HYBRID MULTI-ENGINE. Mix 2D animated character interaction beats, cinematic illustrated hero reveals, "
+            "and crisp motion-graphic beats where each fits the story moment best."
+        ),
+    }.get(spec["video_type"], "")
+    return f"{SCRIPT_SYSTEM_BASE}\n\n{guidance}"
+
+
+SCRIPT_SYSTEM = SCRIPT_SYSTEM_BASE
+
+
+def pattern_brief(db, channel_id: uuid.UUID) -> str:
+    lines = []
+    for kind in ("structure", "hook", "topic_seed"):
+        recommendation = db.scalars(
+            select(AIRecommendation)
+            .where(
+                AIRecommendation.channel_id == channel_id,
+                AIRecommendation.kind == kind,
+            )
+            .order_by(AIRecommendation.created_at.desc())
+        ).first()
+        if recommendation:
+            lines.append(f"{kind}: {recommendation.summary}")
+    if not lines:
+        return "No performance pattern yet. Invent a fresh angle."
+    return "Borrow the pattern, never the previous title.\n" + "\n".join(lines)
+
+
+def draft_topic(db, channel_id: uuid.UUID, topic_id: uuid.UUID, *, lock: bool = False) -> TopicIdea:
+    topic = db.get(TopicIdea, topic_id, with_for_update=lock, populate_existing=lock)
+    if topic is None or topic.channel_id != channel_id:
+        raise AppError("Topic not found", 404)
+    if topic.status != "accepted":
+        raise AppError("Accept the topic before writing a script", 409)
+    active = db.scalars(
+        select(Script.id).where(
+            Script.topic_id == topic.id,
+            Script.status.in_(("draft", "approved")),
+        )
+    ).first()
+    if active:
+        raise AppError("This topic already has an active script", 409)
+    return topic
+
+
+def generate_script(
+    db,
+    topic_id: uuid.UUID,
+    llm="auto",
+    *,
+    draft_run_id: uuid.UUID | None = None,
+    video_type: str | None = None,
+    render_config: dict | None = None,
+) -> Script:
+    channel = current_channel(db)
+    topic = draft_topic(db, channel.id, topic_id)
+    assert_script_cap(db, channel)
+
+    def report(phase: str) -> None:
+        if draft_run_id is not None:
+            _advance_draft(db, draft_run_id, phase=phase)
+            db.commit()
+
+    profile = channel_profile(db, channel)
+    audience = profile.audience if profile else "General English-speaking audience"
+    language = narration_language(channel)
+    requested_type = video_type or (render_config or {}).get("video_type") or getattr(channel, "default_video_type", "2d_animated")
+    resolved_video_type = resolve_video_type(
+        requested_type,
+        series=topic.series or "",
+        title=topic.title or "",
+    )
+    merged_rc = {**(getattr(channel, "render_config", None) or {}), **(render_config or {})}
+    resolved_render_config = default_render_config(
+        merged_rc,
+        video_type=resolved_video_type,
+    ).model_dump()
+    model = maybe_llm() if llm == "auto" else llm
+    if model is None:
+        from app.modules.script_generation.fallback import build_template_script
+
+        if language == "hi":
+            raise AppError("Configure a script model to generate a Hindi draft", 422)
+        report("using_template")
+        payload = build_template_script(topic.title, topic.series or "what_if", topic.angle or "", audience)
+    else:
+        try:
+            payload = _from_model(
+                db, channel.id, topic, audience, model, pattern_brief(db, channel.id),
+                language=language,
+                visual_style=profile.visual_style if profile else "",
+                voice_style=profile.voice_style if profile else "",
+                video_type=resolved_video_type,
+                report=report,
+            )
+        finally:
+            close = getattr(model, "close", None)
+            if close:
+                close()
+    parsed = ScriptPayload.model_validate(
+        {
+            **payload,
+            "language": language,
+            "video_type": resolved_video_type,
+            "render_config": resolved_render_config,
+        }
+    )
+    parsed = plan_story_assets(parsed, resolved_video_type)
+    report("saving")
+    channel = db.get(Channel, channel.id, with_for_update=True, populate_existing=True)
+    topic = draft_topic(db, channel.id, topic_id, lock=True)
+    assert_script_cap(db, channel)
+    script = Script(
+        channel_id=channel.id,
+        topic_id=topic.id,
+        status="draft",
+        title=parsed.title,
+        narration=parsed.narration,
+        payload=parsed.model_dump(),
+        video_type=parsed.video_type,
+        render_config=(parsed.render_config.model_dump() if parsed.render_config else resolved_render_config),
+        facts_acknowledged=False,
+    )
+    db.add(script)
+    db.flush()
+    _sync_characters(db, channel.id, parsed)
+    db.add(
+        Episode(
+            channel_id=channel.id,
+            script_id=script.id,
+            topic_id=topic.id,
+            state="draft",
+            format="short",
+            video_type=parsed.video_type,
+            render_config=(parsed.render_config.model_dump() if parsed.render_config else resolved_render_config),
+        )
+    )
+    topic.status = "scripted"
+    if draft_run_id is not None:
+        _advance_draft(db, draft_run_id, status="completed", phase="ready", script_id=script.id)
+    db.commit()
+    db.refresh(script)
+    return script
+
+
+def _sync_characters(db, channel_id: uuid.UUID, parsed: ScriptPayload) -> None:
+    """Persist original story characters into the channel character registry."""
+    for spec in parsed.characters:
+        slug = f"{spec.id}-{spec.name.lower().replace(' ', '-')}"[:60]
+        existing = db.scalars(
+            select(Character).where(Character.channel_id == channel_id, Character.slug == slug)
+        ).first()
+        palette = {
+            "outfit_color": spec.outfit_color or spec.color,
+            "accent": spec.accent,
+            "skin_color": spec.skin_color,
+            "hair_style": spec.hair_style,
+            "hair_color": spec.hair_color,
+            "accessory": spec.accessory,
+        }
+        if existing is None:
+            db.add(
+                Character(
+                    channel_id=channel_id,
+                    slug=slug,
+                    name=spec.name,
+                    rig_type=spec.rig_type,
+                    palette=palette,
+                    appearance_prompt=spec.appearance_prompt,
+                )
+            )
+        else:
+            existing.palette = palette
+            existing.rig_type = spec.rig_type
+            existing.appearance_prompt = spec.appearance_prompt or existing.appearance_prompt
+            existing.updated_at = utcnow()
+
+
+def _advance_draft(db, draft_run_id: uuid.UUID, **values) -> None:
+    changed = db.execute(
+        update(ScriptDraftRun)
+        .where(ScriptDraftRun.id == draft_run_id, ScriptDraftRun.status == "running")
+        .values(updated_at=utcnow(), **values)
+    )
+    if changed.rowcount != 1:
+        raise AppError("This draft attempt expired. Retry to start a fresh one.", 409)
+
+
+def update_script(db, script_id: uuid.UUID, payload: dict) -> Script:
+    channel = current_channel(db)
+    script = _script(db, channel.id, script_id)
+    if script.status != "draft":
+        raise AppError("Only a draft script can be edited", 409)
+    parsed = _validate_draft(payload)
+    old_scenes = script.payload.get("scenes") or []
+    spoken_lines_changed = [scene.narration for scene in parsed.scenes] != [
+        scene.get("narration") for scene in old_scenes
+    ]
+    if not spoken_lines_changed and any(
+        payload.get(field) not in (None, script.payload.get(field), getattr(parsed, field))
+        for field in ("hook", "narration", "ending")
+    ):
+        raise AppError("Edit the spoken lines in the beat sheet to update the narration, hook, or ending", 422)
+    parsed.language = parsed.spoken_language
+    script.payload = parsed.model_dump()
+    script.title = parsed.title
+    script.narration = parsed.narration
+    script.video_type = parsed.video_type
+    if parsed.render_config is not None:
+        script.render_config = parsed.render_config.model_dump()
+    script.facts_acknowledged = False
+    script.updated_at = utcnow()
+    episode = db.scalars(select(Episode).where(Episode.script_id == script.id)).first()
+    if episode is not None:
+        episode.video_type = parsed.video_type
+        if parsed.render_config is not None:
+            episode.render_config = parsed.render_config.model_dump()
+    db.commit()
+    db.refresh(script)
+    return script
+
+
+def approve_script(db, script_id: uuid.UUID, facts_acknowledged: bool) -> Script:
+    channel = current_channel(db)
+    script = _script(db, channel.id, script_id)
+    if script.status != "draft":
+        raise AppError("Only a draft script can be approved", 409)
+    parsed = _validate_draft(script.payload)
+    parsed.language = parsed.spoken_language
+    if parsed.language == "hi" and not all(contains_devanagari(scene.narration) for scene in parsed.scenes):
+        raise AppError("Review every Hindi spoken line in Devanagari before approval", 422)
+    if parsed.fact_claims and not facts_acknowledged:
+        raise AppError("Acknowledge the fact claims before approval")
+    script.payload = parsed.model_dump()
+    script.narration = parsed.narration
+    script.status = "approved"
+    script.facts_acknowledged = bool(facts_acknowledged)
+    script.updated_at = utcnow()
+    episode = _episode_for_script(db, script.id)
+    if episode is None:
+        episode = Episode(
+            channel_id=channel.id,
+            script_id=script.id,
+            topic_id=script.topic_id,
+            state="script_approved",
+            format="short",
+        )
+        db.add(episode)
+    elif episode.state == "draft":
+        episode.state = "script_approved"
+    else:
+        raise AppError("This script can no longer be approved", 409)
+    _write_script_file(script)
+    db.commit()
+    db.refresh(script)
+    return script
+
+
+def reject_script(db, script_id: uuid.UUID) -> Script:
+    channel = current_channel(db)
+    script = _script(db, channel.id, script_id)
+    if script.status not in {"draft", "approved"}:
+        raise AppError("This script is already closed", 409)
+    episode = _episode_for_script(db, script.id)
+    if episode and episode.state not in {"draft", "script_approved", "qc_failed"}:
+        raise AppError("This video has already moved past review", 409)
+    script.status = "rejected"
+    script.updated_at = utcnow()
+    if episode:
+        episode.state = "rejected"
+    topic = db.get(TopicIdea, script.topic_id)
+    if topic and topic.status == "scripted":
+        topic.status = "accepted"
+    db.commit()
+    db.refresh(script)
+    return script
+
+
+def reopen_script(db, script_id: uuid.UUID) -> Script:
+    channel = current_channel(db)
+    script = _script(db, channel.id, script_id)
+    episode = db.scalars(
+        select(Episode).where(Episode.script_id == script.id).with_for_update().execution_options(populate_existing=True)
+    ).first()
+    if script.status != "approved" or episode is None or episode.state not in {"script_approved", "qc_failed", "qc_passed"}:
+        raise AppError("Reopen an approved script before approving its video for upload", 409)
+    script.status = "draft"
+    script.facts_acknowledged = False
+    script.updated_at = utcnow()
+    episode.state = "draft"
+    episode.error = None
+    episode.qc_report = None
+    episode.render_progress = None
+    episode.duration_seconds = None
+    episode.video_path = episode.audio_path = episode.caption_path = episode.thumbnail_path = None
+    db.commit()
+    db.refresh(script)
+    return script
+
+
+def _validate_draft(payload: dict) -> ScriptPayload:
+    try:
+        return ScriptPayload.model_validate(payload)
+    except ValidationError as exc:
+        raise AppError(_validation_message(exc), 422) from exc
+
+
+def _validation_message(exc: ValidationError) -> str:
+    errors = exc.errors(include_url=False, include_input=False, include_context=False)
+    messages = [error["msg"].removeprefix("Value error, ") for error in errors]
+    return " ".join(dict.fromkeys(messages))
+
+
+def _normalize_model_script(
+    payload: dict, topic: str, series: str, audience: str, language: NarrationLanguage
+) -> dict:
+    raw_scenes = payload.get("scenes") or payload.get("beats") or []
+    scenes = []
+    for scene in raw_scenes:
+        if not isinstance(scene, dict):
+            continue
+        duration = scene.get("duration_seconds", scene.get("duration", scene.get("seconds", 2.8)))
+        try:
+            duration = float(duration)
+        except (TypeError, ValueError):
+            duration = 2.8
+        headline = str(scene.get("on_screen_text") or scene.get("headline") or scene.get("text") or "")
+        visual_prompt = str(scene.get("visual_prompt") or scene.get("image_prompt") or "").strip()
+        line = str(scene.get("narration") or scene.get("spoken") or scene.get("line") or "").strip()
+        role = "image" if not scenes else _role(scene, visual_prompt)
+        if role == "image" and len(visual_prompt) < 8:
+            visual_prompt = (
+                f"Vertical illustration for this story about {topic}. "
+                f"Show the action from this beat: {line} "
+                "Use a clear subject and composition, with no written text or logos."
+            )
+        scenes.append(
+            {
+                "visual_prompt": visual_prompt,
+                "narration": line,
+                "duration_seconds": duration,
+                "on_screen_text": headline.strip()[:60],
+                "visual_role": role,
+                "motion": scene.get("motion") if scene.get("motion") in {"zoom_in", "zoom_out", "pan_left", "snap"} else "zoom_in",
+                "engine": scene.get("engine") or "auto",
+                "story_beat": scene.get("story_beat"),
+                "setting_description": str(scene.get("setting_description") or "")[:320],
+                "action_description": str(scene.get("action_description") or "")[:320],
+                "camera_angle": scene.get("camera_angle") or "medium",
+                "dialogue_speaker": scene.get("dialogue_speaker"),
+                "music_mood": str(scene.get("music_mood") or "")[:40],
+                "background_id": scene.get("background_id"),
+                "actors": scene.get("actors") if isinstance(scene.get("actors"), list) else [],
+                "props": scene.get("props") if isinstance(scene.get("props"), list) else [],
+                "camera": scene.get("camera") if isinstance(scene.get("camera"), dict) else None,
+                "transition_in": scene.get("transition_in") or "cut",
+                "sfx": scene.get("sfx") if isinstance(scene.get("sfx"), list) else [],
+            }
+        )
+    narration = " ".join(scene["narration"] for scene in scenes)
+    voice = payload.get("voice") if isinstance(payload.get("voice"), dict) else {}
+    payload.update(
+        {
+            "topic": payload.get("topic") or topic,
+            "series": payload.get("series") or series,
+            "audience": payload.get("audience") or audience,
+            "language": language,
+            "format": "short",
+            "generator": "llm",
+            "scenes": scenes,
+            "duration_target_seconds": min(40, max(28, int(payload.get("duration_target_seconds") or 34))),
+            "voice": {
+                "tone": str(voice.get("tone") or "conversational"),
+                "speed": str(voice.get("speed") or "natural"),
+                "emotion": str(voice.get("emotion") or "curious"),
+            },
+            "cta": str(payload.get("cta") or ("अगली कहानी के लिए जुड़ें।" if language == "hi" else "Follow for the next story.")),
+            "title": str(payload.get("title") or topic)[:100],
+            "description": str(payload.get("description") or narration)[:2000],
+            "tags": payload.get("tags") or ["facts"],
+            "thumbnail_concept": str(payload.get("thumbnail_concept") or "One clear illustration of the first action"),
+            "fact_claims": payload.get("fact_claims") or [],
+        }
+    )
+    return payload
+
+
+def _role(scene: dict, visual_prompt: str) -> str:
+    role = str(scene.get("visual_role") or scene.get("role") or "").strip().lower().replace("-", "_")
+    if role in {"image", "graphic", "punch_in"}:
+        return role
+    return "image" if len(visual_prompt) >= 8 else "graphic"
+
+
+def _from_model(
+    db, channel_id, topic: TopicIdea, audience: str, model, patterns: str, *,
+    language: NarrationLanguage, visual_style: str, voice_style: str, video_type: str = "2d_animated", report,
+) -> dict:
+    banned = ", ".join(BLOCKLIST[:12])
+    system_prompt = _script_system_for(video_type)
+    user = json.dumps(
+        {
+            "topic": topic.title,
+            "angle": topic.angle,
+            "source_urls": topic.source_urls or [],
+            "series": topic.series,
+            "video_type": video_type,
+            "pipeline_spec": get_pipeline_spec(video_type),
+            "audience": audience,
+            "language": "Hindi (Devanagari)" if language == "hi" else "English",
+            "visual_style": visual_style,
+            "voice_style": voice_style,
+            "patterns": patterns,
+            "banned_terms": banned,
+            "format": "short",
+            "generator": "llm",
+        },
+        ensure_ascii=False,
+    )
+    last_error = "The model did not return a valid script"
+    result = None
+    for _attempt in range(2):
+        prompt = user if result is None else user + f"\n\nThe previous JSON failed validation: {last_error}. Return corrected JSON."
+        report("writing" if result is None else "revising")
+        result = model.complete(system_prompt, prompt)
+        record_usage(
+            db,
+            channel_id=channel_id,
+            provider=getattr(result, "provider", "openai"),
+            operation="script",
+            units=result.input_tokens + result.output_tokens,
+            estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens),
+            detail={"model": result.model, "topic_id": str(topic.id)},
+        )
+        report("checking")
+        try:
+            payload = extract_json(result.text)
+            if isinstance(payload, list) and payload:
+                payload = payload[0]
+            if not isinstance(payload, dict):
+                raise ValueError("Expected a script object")
+            payload = _normalize_model_script(payload, topic.title, topic.series or "what_if", audience, language)
+            parsed = ScriptPayload.model_validate(payload)
+        except ValidationError as exc:
+            last_error = _validation_message(exc)
+            continue
+        except (TypeError, ValueError, OverflowError):
+            last_error = "The writing model returned unusable script data."
+            continue
+        hindi_lines = [contains_devanagari(scene.narration) for scene in parsed.scenes]
+        if language == "hi" and not all(hindi_lines):
+            last_error = "Write every spoken beat in Hindi using Devanagari."
+        elif language == "en" and all(hindi_lines):
+            last_error = "Write the spoken beats in English."
+        else:
+            return parsed.model_dump()
+    raise AppError(f"Script generation failed: {last_error}")
+
+
+def assert_script_cap(db, channel, *, reserve_pending: bool = False) -> None:
+    start = ist_day_start()
+    count = db.scalar(select(func.count()).select_from(Script).where(
+        Script.channel_id == channel.id, Script.created_at >= start,
+    ))
+    if reserve_pending:
+        count += db.scalar(select(func.count()).select_from(ScriptDraftRun).where(
+            ScriptDraftRun.channel_id == channel.id, ScriptDraftRun.status.in_(("queued", "running")),
+        ))
+    if count >= channel.daily_script_cap:
+        raise AppError(
+            f"Daily script cap of {channel.daily_script_cap} is reached",
+            429,
+        )
+
+
+def _write_script_file(script: Script) -> None:
+    root = ensure_storage()
+    path = root / "scripts" / f"{script.id}.json"
+    path.write_text(json.dumps(script.payload, indent=2), encoding="utf-8")
+
+
+def _script(db, channel_id, script_id) -> Script:
+    script = db.get(Script, script_id)
+    if script is None or script.channel_id != channel_id:
+        raise AppError("Script not found", 404)
+    return script
+
+
+def _episode_for_script(db, script_id) -> Episode | None:
+    return db.scalars(select(Episode).where(Episode.script_id == script_id)).first()
+
+
+def script_file(script_id: uuid.UUID) -> Path:
+    return get_settings().storage_path / "scripts" / f"{script_id}.json"

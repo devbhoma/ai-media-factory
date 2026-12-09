@@ -1,0 +1,60 @@
+import logging
+
+from sqlalchemy import select
+
+from app.core.db import get_session, init_engine
+from app.models import Channel
+from app.modules.analytics.service import collect_channel_analytics
+from app.modules.script_generation.jobs import execute_draft
+from app.modules.trend_research.service import execute_snapshot, open_snapshot
+from app.modules.video_rendering.service import execute_render
+from app.workers.celery_app import celery_app
+
+logger = logging.getLogger(__name__)
+
+
+@celery_app.task(name="app.workers.tasks.research_snapshot")
+def research_snapshot(snapshot_id: str) -> None:
+    execute_snapshot(snapshot_id)
+
+
+@celery_app.task(name="app.workers.tasks.research_all_channels")
+def research_all_channels() -> None:
+    init_engine()
+    db = get_session()
+    snapshot_ids: list[str] = []
+    try:
+        channels = db.scalars(select(Channel)).all()
+        for channel in channels:
+            snapshot = open_snapshot(db, channel.id)
+            snapshot_ids.append(str(snapshot.id))
+    finally:
+        db.close()
+    for snapshot_id in snapshot_ids:
+        try:
+            execute_snapshot(snapshot_id)
+        except Exception:
+            logger.exception("scheduled research failed for %s", snapshot_id)
+
+
+@celery_app.task(name="app.workers.tasks.render_episode")
+def render_episode(episode_id: str, started_at: str | None = None) -> None:
+    execute_render(episode_id, started_at)
+
+
+@celery_app.task(name="app.workers.tasks.draft_script")
+def draft_script(run_id: str) -> None:
+    execute_draft(run_id)
+
+
+@celery_app.task(name="app.workers.tasks.collect_due_analytics")
+def collect_due_analytics() -> None:
+    init_engine()
+    db = get_session()
+    try:
+        collect_channel_analytics(db)
+    except Exception:
+        logger.exception("scheduled analytics collection failed")
+        db.rollback()
+    finally:
+        db.close()

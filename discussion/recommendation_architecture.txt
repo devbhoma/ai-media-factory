@@ -1,0 +1,38 @@
+ai-media-factory/
+│
+├── backend/
+│   ├── app/
+│   │   ├── modules/
+│   │   │   ├── channels/
+│   │   │   ├── trend_research/
+│   │   │   ├── topic_scoring/
+│   │   │   ├── script_generation/
+│   │   │   ├── content_planning/
+│   │   │   ├── image_generation/
+│   │   │   ├── voice_generation/
+│   │   │   ├── video_rendering/
+│   │   │   ├── publishing/
+│   │   │   └── analytics/
+│   │   │
+│   │   ├── workers/
+│   │   ├── integrations/
+│   │   ├── models/
+│   │   └── main.py
+│   │
+│   └── requirements.txt
+│
+├── frontend/
+│   └── Next.js
+│
+├── automation/
+│   └── n8n/
+│
+├── storage/
+│   ├── scripts/
+│   ├── images/
+│   ├── audio/
+│   ├── rendered/
+│   └── thumbnails/
+│
+├── docker-compose.yml
+└── README.md

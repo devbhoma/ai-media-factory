@@ -1,0 +1,98 @@
+import subprocess
+from copy import deepcopy
+from pathlib import Path
+
+import pytest
+from sqlalchemy import select
+
+from app.core.config import get_settings
+from app.core.db import get_session
+from app.core.time import iso
+from app.models import APIUsage, Episode, TopicIdea
+from app.modules.channels.service import current_channel
+from app.modules.script_generation.service import approve_script, generate_script, update_script
+from app.modules.trend_research.fixtures import FixtureCollector
+from app.modules.trend_research.service import open_snapshot, run_snapshot
+from app.modules.video_rendering.probe import probe_duration, probe_media
+from app.modules.video_rendering import service as render_service
+from app.modules.video_rendering.service import approve_for_upload, begin_render, execute_render
+
+
+def test_approved_script_renders_a_short_with_audio_and_edited_captions(db, tmp_path, monkeypatch):
+    ffmpeg = get_settings().resolved_ffmpeg
+    if not Path(ffmpeg).exists():
+        import shutil
+
+        if not shutil.which(ffmpeg):
+            return
+    channel = current_channel(db)
+    settings = get_settings()
+    music = tmp_path / "short-bed.wav"
+    subprocess.run(
+        [ffmpeg, "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.5", str(music)],
+        check=True,
+    )
+    monkeypatch.setattr(settings, "music_bed_path", str(music))
+    snapshot = open_snapshot(db, channel.id)
+    run_snapshot(db, snapshot.id, collectors=[FixtureCollector()], llm=None)
+    topic = db.scalars(select(TopicIdea).where(TopicIdea.title.ilike("%robot%"))).one()
+    topic.status = "accepted"
+    db.commit()
+    script = generate_script(db, topic.id, llm=None, video_type="image_based")
+    payload = deepcopy(script.payload)
+    final_line = "On Monday, the office had to work without its robot."
+    payload["scenes"][-1]["narration"] = final_line
+    update_script(db, script.id, payload)
+    approve_script(db, script.id, facts_acknowledged=True)
+    episode = begin_render(db, script.id)
+    assert episode.render_progress["phase"] == "queued"
+    execute_render(str(episode.id), "stale-attempt")
+    assert db.get(Episode, episode.id, populate_existing=True).render_progress["phase"] == "queued"
+    observed = []
+    select_provider = render_service.image_provider_for
+    synthesize = render_service.synthesize
+
+    def get_progress():
+        with get_session() as progress_db:
+            return progress_db.get(Episode, episode.id).render_progress
+
+    def observe_voice(*args, **kwargs):
+        observed.append(get_progress())
+        return synthesize(*args, **kwargs)
+
+    def observe_provider(channel, *, on_wait):
+        provider = select_provider(channel)
+        generate = provider.generate
+
+        def observe_image(*args):
+            observed.append(get_progress())
+            on_wait(20)
+            observed.append(get_progress())
+            return generate(*args)
+
+        provider.generate = observe_image
+        return provider
+
+    monkeypatch.setattr(render_service, "synthesize", observe_voice)
+    monkeypatch.setattr(render_service, "image_provider_for", observe_provider)
+    execute_render(str(episode.id), iso(episode.render_started_at))
+    db.expire_all()
+    episode = db.get(Episode, episode.id)
+    assert episode.state == "qc_passed", episode.qc_report or episode.error
+    assert episode.render_progress["phase"] == "ready"
+    assert observed[0]["phase"] == "narration"
+    assert observed[0]["completed"] == 0
+    assert observed[0]["total"] == len(payload["scenes"])
+    assert any(progress["activity"] == "illustrating" for progress in observed)
+    assert any(progress["activity"] == "provider_wait" and progress["provider_retry_at"] for progress in observed)
+    assert Path(episode.video_path).stat().st_size > 1000
+    assert Path(episode.caption_path).read_text(encoding="utf-8").strip().endswith(final_line)
+    assert Path(episode.audio_path).stat().st_size > 1000
+    probe = probe_media(settings.resolved_ffprobe, ffmpeg, Path(episode.video_path))
+    narration_seconds = probe_duration(settings.resolved_ffprobe, Path(episode.audio_path))
+    assert probe.video_duration == pytest.approx(narration_seconds, abs=1 / 30)
+    assert probe.audio_duration == pytest.approx(narration_seconds, abs=1 / 30)
+    assert Path(episode.thumbnail_path).stat().st_size > 1000
+    assert db.scalars(select(APIUsage).where(APIUsage.episode_id == episode.id)).first() is not None
+    approved = approve_for_upload(db, episode.id)
+    assert approved.state == "approved_for_upload"

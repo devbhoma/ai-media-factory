@@ -1,0 +1,78 @@
+# AI Media Factory
+
+A local YouTube desk for one curiosity channel in English or Hindi. It researches topics, drafts Shorts, renders illustrated videos, and uploads only after you approve them.
+
+The first channel profile is general-audience curiosity entertainment: What If scenarios, strange facts, and short original funny situations. The database is shaped for more channels later. The screen operates one channel.
+
+## What runs where
+
+- Postgres and Redis run in Docker.
+- FastAPI, the Next.js dashboard, Celery, FFmpeg, and local speech run on the machine.
+- Paid calls can include the writing model, the image provider, and Azure Speech when selected.
+- Scene-by-scene generative video APIs are not part of this version.
+
+## Daily operating model
+
+Research about 30–50 signals, score them, draft up to 10 scripts, and render the strongest Short. Publishing 5–10 finished videos a day is intentionally not the default. Uploads are private or scheduled. Public auto-publish stays off.
+
+## Setup
+
+```bash
+cp .env.example .env
+# Set AUTH_SECRET and ADMIN_PASSWORD before anyone else can open the dashboard.
+
+docker compose up -d
+python3 -m venv .venv
+.venv/bin/pip install -r backend/requirements.txt
+cd backend
+../.venv/bin/alembic upgrade head
+../.venv/bin/uvicorn app.main:app --reload --port 8000
+```
+
+In another terminal:
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Optional daily schedule, 06:00 and 20:00 Asia/Kolkata:
+
+```bash
+cd backend
+../.venv/bin/celery -A app.workers.celery_app worker --beat --loglevel=info
+```
+
+With `RUN_JOBS_INLINE=true` (the default), the dashboard buttons run work in the API process, so you can use the desk before starting Celery. Leave the worker running when you want the morning research and evening analytics jobs.
+
+Open http://localhost:3000 and sign in with `ADMIN_USERNAME` / `ADMIN_PASSWORD`.
+
+Text generation uses `OPENAI_API_KEY` when it is set. If that key is empty and `GEMINI_API_KEY` is set, topic angles and scripts use Gemini instead. Scene art uses Gemini's image model when that plan allows images. If the image quota is closed, scenes are still illustrated rather than drawn as text cards.
+
+## Narration and preview
+
+In **Topics**, select **Generate topics** to run research on demand, or **Add topic** to enter your own idea. Accept a topic, then select **Draft script** in **Scripts** to queue it. Draft progress and retry actions are saved in the dashboard so you can return later.
+
+Choose the script language and narrator in **Settings**. Hindi draft generation uses the configured writing model. In **Scripts**, edit each beat's spoken line, planned length, and overlay before approval. Rendering measures the recorded line for each beat, then builds the picture and downloadable subtitles on the same timeline.
+
+For Azure Speech, set `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` in `.env`, restart the API and any worker, and choose **Azure Speech** in Settings. Set `AZURE_SPEECH_EN_VOICE` or `AZURE_SPEECH_HI_VOICE` to change the narrator. `AZURE_SPEECH_COST_PER_MILLION_CHARS` enables estimated cost tracking using your regional rate.
+
+## Machine tools
+
+- FFmpeg and ffprobe on `PATH`, or `FFMPEG_BIN` / `FFPROBE_BIN`.
+- Local speech: `espeak-ng`, or Piper via `PIPER_BIN` and `PIPER_MODEL`.
+- Optional royalty-free music file at `storage/music/bed.mp3` or `MUSIC_BED_PATH`. The renderer still finishes without it.
+- macOS: `brew install ffmpeg espeak-ng`.
+
+## YouTube
+
+- `YOUTUBE_API_KEY` is used for public search. `search.list` costs 100 quota units, so the collector caps keywords and results.
+- Upload and analytics use OAuth. Create a desktop/web client and set `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, and `YOUTUBE_REDIRECT_URI` (`http://localhost:8000/api/youtube/oauth/callback` for local use).
+- Connect the account from Settings. Uploads use a resumable request and will not upload the same episode twice.
+
+## Tests
+
+```bash
+cd backend && ../.venv/bin/pytest
+```

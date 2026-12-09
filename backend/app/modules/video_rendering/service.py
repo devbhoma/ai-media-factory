@@ -1,0 +1,589 @@
+import logging
+import subprocess
+import uuid
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from sqlalchemy import delete, select, update
+
+from app.core.config import ensure_storage, get_settings
+from app.core.db import get_session
+from app.core.errors import AppError
+from app.core.time import as_utc, iso, ist_day_start, utcnow
+from app.models import Asset, Episode, SceneRender, Script
+from app.modules.channels.service import current_channel
+from app.modules.costs.service import record_usage
+from app.modules.image_generation.service import (
+    image_provider_for,
+    punch_in,
+    render_caption_overlay,
+    render_thumbnail,
+)
+from app.modules.video_rendering.captions import FPS, build_srt, build_timeline
+from app.modules.video_rendering.engines import (
+    build_stage_background,
+    render_3d_scene,
+    render_image_to_video_scene,
+    render_motion_graphic_scene,
+    render_puppet_scene,
+)
+from app.modules.video_rendering.ffmpeg_cmds import audio_command, concat_command, narration_command, scene_command
+from app.modules.video_rendering.probe import probe_duration, probe_media
+from app.modules.video_rendering.progress import render_progress, render_retry_at
+from app.modules.video_rendering.qc import evaluate_qc
+from app.modules.video_rendering.scene_validator import (
+    MAX_SCENE_REGEN_ATTEMPTS,
+    repair_scene_for_regeneration,
+    validate_rendered_scene_clip,
+    validate_scene_spec,
+)
+from app.modules.video_rendering.sfx import resolve_sfx_path
+from app.modules.video_types import default_render_config, get_pipeline_spec, resolve_scene_engine, resolve_video_type
+from app.modules.video_types.scene_director import build_story_blueprint
+from app.modules.video_types.story_planner import plan_story_assets, validate_character_consistency
+from app.modules.voice_generation.service import synthesize
+from app.schemas.script import ScriptPayload
+
+logger = logging.getLogger(__name__)
+
+
+class RenderSuperseded(RuntimeError):
+    pass
+
+
+def begin_render(db, script_id: uuid.UUID) -> Episode:
+    channel = current_channel(db)
+    script = db.get(Script, script_id)
+    if script is None or script.channel_id != channel.id:
+        raise AppError("Script not found", 404)
+    if script.status != "approved":
+        raise AppError("Approve the script before rendering", 409)
+    parsed = ScriptPayload.model_validate(script.payload)
+    if parsed.format != "short":
+        raise AppError("Long-form rendering is not in this version", 400)
+    episode = db.scalars(
+        select(Episode).where(Episode.script_id == script.id).with_for_update().execution_options(populate_existing=True)
+    ).first()
+    if episode is None:
+        raise AppError("Episode not found", 404)
+    retry_at = render_retry_at(episode)
+    if retry_at and utcnow() < retry_at:
+        raise AppError("Render already in progress", 409)
+    if episode.state not in {"script_approved", "qc_failed", "qc_passed", "approved_for_upload", "rendering"}:
+        raise AppError("This episode cannot be rendered from its current state", 409)
+    start = ist_day_start()
+    last_render = as_utc(episode.render_started_at)
+    if last_render is None or last_render < start:
+        today = db.scalars(select(Episode).where(Episode.channel_id == channel.id)).all()
+        count = sum(
+            1
+            for item in today
+            if item.render_started_at and as_utc(item.render_started_at) >= start
+        )
+        if count >= channel.daily_render_cap:
+            raise AppError(f"Daily render cap of {channel.daily_render_cap} is reached", 429)
+    episode.render_started_at = utcnow()
+    episode.render_progress = render_progress("queued")
+    episode.state = "rendering"
+    episode.error = None
+    db.commit()
+    db.refresh(episode)
+    return episode
+
+
+def enqueue_render(episode_id: str, started_at: str | None) -> None:
+    from app.workers.tasks import render_episode
+
+    try:
+        render_episode.delay(episode_id, started_at)
+    except Exception:
+        logger.warning("Could not enqueue render %s", episode_id)
+        with get_session() as db:
+            episode = db.get(Episode, uuid.UUID(episode_id), with_for_update=True)
+            if _is_queued(episode, started_at):
+                _fail(db, episode, "The background queue is unavailable. Try rendering again.")
+
+
+def _is_queued(episode: Episode | None, started_at: str | None) -> bool:
+    return bool(
+        episode is not None
+        and episode.state == "rendering"
+        and (started_at is None or iso(episode.render_started_at) == started_at)
+        and (episode.render_progress or {}).get("phase") in (None, "queued")
+    )
+
+
+def execute_render(episode_id: str, started_at: str | None = None) -> None:
+    with get_session() as db:
+        episode = db.get(Episode, uuid.UUID(episode_id), with_for_update=True, populate_existing=True)
+        if not _is_queued(episode, started_at):
+            return
+        attempt_started_at = episode.render_started_at
+        try:
+            _report(db, episode, "preparing")
+            root = ensure_storage()
+            with TemporaryDirectory(prefix=f"{episode.id}-", dir=root / "work") as work_dir:
+                _render_attempt(db, episode, root, Path(work_dir))
+        except RenderSuperseded:
+            db.rollback()
+        except Exception:
+            logger.exception("render failed")
+            db.rollback()
+            try:
+                _fail(db, episode, "Render failed before a quality report was saved", started_at=attempt_started_at)
+            except RenderSuperseded:
+                db.rollback()
+
+
+def _update_render(db, episode: Episode, *, started_at: datetime | None = None, **values) -> None:
+    changed = db.execute(
+        update(Episode)
+        .where(
+            Episode.id == episode.id,
+            Episode.state == "rendering",
+            Episode.render_started_at == (started_at or episode.render_started_at),
+        )
+        .values(updated_at=utcnow(), **values)
+    )
+    if changed.rowcount != 1:
+        raise RenderSuperseded
+
+
+def _report(db, episode: Episode, phase: str, **details) -> None:
+    _update_render(db, episode, render_progress=render_progress(phase, **details))
+    db.commit()
+
+
+def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
+    script = db.get(Script, episode.script_id)
+    channel = current_channel(db)
+    parsed = ScriptPayload.model_validate(script.payload)
+    settings = get_settings()
+    ffmpeg = settings.resolved_ffmpeg
+    ffprobe = settings.resolved_ffprobe
+    spoken_lines = [scene.narration for scene in parsed.scenes]
+    total = len(spoken_lines)
+    language = parsed.spoken_language
+    voice_choice = channel.voice_provider or "auto"
+    if voice_choice == "hindi" and language == "en":
+        voice_choice = "auto"
+    direction = parsed.voice.model_dump()
+    audio = work / "narration.wav"
+    voice_clips = []
+    speech_durations = []
+    voice_cost = 0.0
+    try:
+        _report(db, episode, "narration", completed=0, total=total)
+        for index, line in enumerate(spoken_lines):
+            voice_path = work / f"voice-{index}.wav"
+            voice_name, cost = synthesize(line, voice_path, direction, provider=voice_choice, language=language)
+            voice_cost += cost
+            record_usage(
+                db, channel_id=channel.id, episode_id=episode.id, provider=voice_name,
+                operation="voice", units=1, estimated_cost_usd=cost, detail={"beat": index + 1},
+            )
+            duration = probe_duration(ffprobe, voice_path)
+            if duration <= 0:
+                raise RuntimeError(f"Beat {index + 1} did not produce playable narration")
+            voice_clips.append(str(voice_path))
+            speech_durations.append(duration)
+            _report(db, episode, "narration", completed=index + 1, total=total)
+        timeline = build_timeline([scene.duration_seconds for scene in parsed.scenes], speech_durations)
+        timeline_frames = sum(beat.frames for beat in timeline)
+        timeline_seconds = timeline_frames / FPS
+        if timeline_seconds > 60:
+            _fail(db, episode, f"The narrated timeline runs {timeline_seconds:.1f}s. Shorten the spoken lines or planned beats to fit 60s.")
+            return
+        _run(narration_command(ffmpeg, voice_clips, timeline, str(audio)))
+    except RenderSuperseded:
+        raise
+    except Exception as exc:
+        _fail(db, episode, f"Voice generation failed: {exc}")
+        return
+
+    image_dir = root / "images" / str(episode.id)
+    image_dir.mkdir(parents=True, exist_ok=True)
+    assets = []
+    video = work / "finished.mp4"
+    thumbnail = work / "thumbnail.jpg"
+    captions = build_srt(spoken_lines, timeline)
+    manifest = work / "scenes.ffconcat"
+    resolved_type = resolve_video_type(
+        parsed.video_type or getattr(episode, "video_type", None) or getattr(channel, "default_video_type", "2d_animated"),
+        series=parsed.series,
+        title=parsed.title,
+    )
+    config = default_render_config(
+        parsed.render_config.model_dump() if parsed.render_config else (getattr(episode, "render_config", None) or getattr(channel, "render_config", None)),
+        video_type=resolved_type,
+    )
+    pipeline_spec = get_pipeline_spec(resolved_type)
+    # Build structured story-level & scene-level mapping guaranteeing original characters,
+    # accurate species/colors, grounded staging, matching environments, and story-bound props
+    parsed = plan_story_assets(parsed, resolved_type)
+    parsed, story_blueprint = build_story_blueprint(parsed, resolved_type)
+    cast = {spec.id: spec for spec in parsed.characters}
+    stage_bg_cache = {}
+    sfx_tracks: list[tuple[str, int, float]] = []
+    scene_render_rows: list[SceneRender] = []
+    scene_alignment_reports: list[dict] = []
+    try:
+        def report_image_wait(wait_seconds: int) -> None:
+            _report(db, episode, "scenes", completed=index, total=total, activity="provider_wait", retry_seconds=wait_seconds)
+
+        def build_locked_image_prompt(scene_obj, bg_obj) -> str:
+            actor_notes = []
+            for a in scene_obj.actors:
+                spec = cast.get(a.character_id)
+                if spec:
+                    actor_notes.append(
+                        f"{spec.name} ({spec.appearance_prompt}; rig={spec.rig_type}, costume={spec.costume}, "
+                        f"pose={a.pose}, expression={a.expression})"
+                    )
+            env_note = (bg_obj.prompt or bg_obj.description) if bg_obj else scene_obj.setting_description
+            parts = [
+                scene_obj.visual_prompt or scene_obj.narration,
+                f"Characters: {'; '.join(actor_notes)}" if actor_notes else "",
+                f"Environment: {env_note}" if env_note else "",
+                f"Action: {scene_obj.action_description}" if scene_obj.action_description else "",
+                "Consistent character design, no text, no subtitles, no watermarks.",
+            ]
+            return " ".join(p for p in parts if p).strip()
+
+        provider = image_provider_for(channel, on_wait=report_image_wait)
+        first_picture = last_picture = None
+        clips = []
+        title_display = parsed.hook_banner or parsed.title
+        for index, beat in enumerate(timeline):
+            clip = work / f"scene-{index}.mp4"
+            cost = 0.0
+            beat_start_s = beat.start_frame / FPS
+            beat_voice = voice_clips[index] if index < len(voice_clips) else None
+            attempts_used = 0
+            scene_passed = False
+            scene_issues: list[str] = []
+            pre_report: dict = {}
+            post_report: dict = {}
+            engine = "2d_puppet"
+
+            for attempt in range(1, MAX_SCENE_REGEN_ATTEMPTS + 1):
+                attempts_used = attempt
+                # 1. Pre-render contextual validation against script & narration
+                pre_report = validate_scene_spec(parsed, index, resolved_type)
+                if not pre_report["passed"]:
+                    logger.info(
+                        "Scene %d failed pre-render alignment (attempt %d): %s — regenerating scene mapping",
+                        index + 1, attempt, "; ".join(pre_report["issues"]),
+                    )
+                    parsed, bp = repair_scene_for_regeneration(parsed, index, resolved_type)
+                    if index < len(story_blueprint):
+                        story_blueprint[index] = bp
+                    cast = {spec.id: spec for spec in parsed.characters}
+                    stage_bg_cache.clear()
+                    pre_report = validate_scene_spec(parsed, index, resolved_type)
+
+                scene = parsed.scenes[index]
+                engine = resolve_scene_engine(resolved_type, scene.engine, scene.visual_role)
+                bg_id = scene.background_id or (parsed.stage_backgrounds[0].id if parsed.stage_backgrounds else "default")
+                bg_spec = next((b for b in parsed.stage_backgrounds if b.id == bg_id), None)
+
+                # 2. Render ONLY this scene via its dedicated engine
+                if engine in {"2d_puppet", "cartoon_2d"}:
+                    _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
+                    if bg_id not in stage_bg_cache:
+                        stage_bg_cache[bg_id] = build_stage_background(config.width, config.height, bg_spec)
+                    render_puppet_scene(
+                        ffmpeg=ffmpeg,
+                        out_path=clip,
+                        scene=scene,
+                        scene_index=index,
+                        frames=beat.frames,
+                        config=config,
+                        cast=cast,
+                        stage_bg=stage_bg_cache[bg_id],
+                        bg_spec=bg_spec,
+                        voice_path=beat_voice,
+                        title_text=title_display,
+                        episode_start_s=beat_start_s,
+                        cartoon_mode=(engine == "cartoon_2d"),
+                    )
+                    if first_picture is None:
+                        thumb_src = image_dir / "stage-bg.png"
+                        stage_bg_cache[bg_id].save(thumb_src, format="PNG")
+                        first_picture = thumb_src
+                elif engine == "3d_scene":
+                    _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
+                    render_3d_scene(
+                        ffmpeg=ffmpeg,
+                        out_path=clip,
+                        scene=scene,
+                        scene_index=index,
+                        frames=beat.frames,
+                        config=config,
+                        cast=cast,
+                        bg_spec=bg_spec,
+                        voice_path=beat_voice,
+                        title_text=title_display,
+                        episode_start_s=beat_start_s,
+                    )
+                elif engine == "image_to_video":
+                    image_path = image_dir / f"scene-{index}.png"
+                    if provider.name == "placeholder":
+                        painted = build_stage_background(config.width, config.height, bg_spec)
+                        painted.save(image_path, format="PNG")
+                    else:
+                        _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
+                        locked_prompt = build_locked_image_prompt(scene, bg_spec)
+                        cost += provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        record_usage(
+                            db, channel_id=channel.id, episode_id=episode.id, provider=provider.name,
+                            operation="image", units=1, estimated_cost_usd=cost, detail={"scene": index, "pipeline": "image_to_video", "attempt": attempt},
+                        )
+                    if first_picture is None:
+                        first_picture = image_path
+                    last_picture = image_path
+                    _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
+                    render_image_to_video_scene(
+                        ffmpeg=ffmpeg,
+                        out_path=clip,
+                        source_image=image_path,
+                        scene=scene,
+                        scene_index=index,
+                        frames=beat.frames,
+                        config=config,
+                        bg_spec=bg_spec,
+                        title_text=title_display,
+                        episode_start_s=beat_start_s,
+                    )
+                elif engine == "motion_graphic":
+                    _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
+                    render_motion_graphic_scene(
+                        ffmpeg=ffmpeg,
+                        out_path=clip,
+                        scene=scene,
+                        frames=beat.frames,
+                        config=config,
+                        title_text=title_display,
+                        episode_start_s=beat_start_s,
+                    )
+                else:
+                    image_path = image_dir / f"scene-{index}.png"
+                    if scene.visual_role == "punch_in" and last_picture is not None:
+                        punch_in(last_picture, image_path)
+                    elif scene.visual_role == "graphic" and last_picture is not None:
+                        image_path = last_picture
+                    else:
+                        _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
+                        locked_prompt = build_locked_image_prompt(scene, bg_spec)
+                        cost += provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        if first_picture is None:
+                            first_picture = image_path
+                        last_picture = image_path
+                        record_usage(
+                            db, channel_id=channel.id, episode_id=episode.id, provider=provider.name,
+                            operation="image", units=1, estimated_cost_usd=cost, detail={"scene": index, "attempt": attempt},
+                        )
+                    _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
+                    overlay = None
+                    if config.show_on_screen_text and scene.on_screen_text.strip():
+                        overlay = work / f"caption-{index}.png"
+                        render_caption_overlay(scene.on_screen_text, overlay)
+                    elif config.show_subtitles and scene.narration.strip():
+                        overlay = work / f"caption-{index}.png"
+                        render_caption_overlay(scene.narration, overlay)
+                    _run(scene_command(ffmpeg, str(image_path), str(clip), beat.frames, scene.motion, str(overlay) if overlay else None))
+
+                # 3. Post-render clip validation (timeline sync, non-blank, real motion for animated engines)
+                post_report = validate_rendered_scene_clip(
+                    ffmpeg,
+                    ffprobe,
+                    clip,
+                    expected_frames=beat.frames,
+                    fps=config.fps,
+                    require_motion=(engine != "image_ken_burns"),
+                )
+                scene_issues = [*pre_report.get("issues", []), *post_report.get("issues", [])]
+                scene_passed = bool(pre_report.get("passed")) and bool(post_report.get("passed"))
+                if scene_passed:
+                    break
+                logger.warning(
+                    "Scene %d failed validation on attempt %d/%d (%s) — regenerating scene",
+                    index + 1, attempt, MAX_SCENE_REGEN_ATTEMPTS, "; ".join(scene_issues),
+                )
+                parsed, bp = repair_scene_for_regeneration(parsed, index, resolved_type)
+                if index < len(story_blueprint):
+                    story_blueprint[index] = bp
+                cast = {spec.id: spec for spec in parsed.characters}
+                stage_bg_cache.clear()
+
+            scene = parsed.scenes[index]
+            if config.audio_mode != "narration_only":
+                for ev in scene.sfx:
+                    delay_ms = int(((beat.start_frame + ev.at_pct * beat.frames) / FPS) * 1000)
+                    sfx_path = resolve_sfx_path(root, ev.cue)
+                    sfx_tracks.append((str(sfx_path), delay_ms, ev.volume))
+
+            if engine in {"image_to_video", "image_based"}:
+                img_asset_path = image_dir / f"scene-{index}.png"
+                if img_asset_path.is_file():
+                    assets.append(Asset(
+                        episode_id=episode.id, kind="image", path=str(img_asset_path),
+                        estimated_cost_usd=cost, details={"scene": index, "engine": engine},
+                    ))
+
+            scene_alignment_reports.append(
+                {
+                    "scene_index": index,
+                    "engine": engine,
+                    "passed": scene_passed,
+                    "score": pre_report.get("score", 0.0),
+                    "attempts": attempts_used,
+                    "checks": pre_report.get("checks", {}),
+                    "clip_validation": post_report,
+                    "issues": scene_issues,
+                }
+            )
+            scene_render_rows.append(
+                SceneRender(
+                    episode_id=episode.id,
+                    scene_index=index,
+                    engine=engine,
+                    status="completed" if scene_passed else "qc_failed",
+                    clip_path=str(clip),
+                    cost_usd=cost,
+                    qc_passed=scene_passed,
+                    qc_notes="; ".join(scene_issues) if scene_issues else f"Aligned (score {pre_report.get('score', 100.0)}, motion {post_report.get('motion_delta', 0.0)})",
+                    attempts=attempts_used,
+                )
+            )
+            clips.append(clip.name)
+
+        consistency_report = validate_character_consistency(parsed, resolved_type)
+
+        _report(db, episode, "assembly")
+        manifest.write_text("".join(f"file {name}\n" for name in clips), encoding="utf-8")
+        picture = work / "picture.mp4"
+        _run(concat_command(ffmpeg, str(manifest), str(picture)))
+        bed = _music_bed(settings)
+        _run(audio_command(ffmpeg, str(picture), str(audio), str(video), str(bed) if bed else None, timeline_frames, sfx_tracks=sfx_tracks))
+        render_thumbnail(thumbnail, parsed.title, parsed.series, background=first_picture)
+        _report(db, episode, "quality")
+        probe = probe_media(ffprobe, ffmpeg, video)
+    except RenderSuperseded:
+        raise
+    except Exception as exc:
+        _fail(db, episode, f"Render failed: {exc}")
+        return
+
+    recent = list(db.scalars(
+        select(Script.narration).where(
+            Script.channel_id == channel.id,
+            Script.status == "approved",
+            Script.id != script.id,
+        )
+    ))
+    texts = [parsed.title, parsed.narration, parsed.description]
+    for scene in parsed.scenes:
+        texts.extend([scene.visual_prompt, scene.on_screen_text])
+    report = evaluate_qc(
+        probe,
+        captions,
+        parsed.narration,
+        recent,
+        texts,
+        timeline_seconds=timeline_seconds,
+        expected_width=config.width,
+        expected_height=config.height,
+        min_duration=float(config.duration_min_s),
+        max_duration=float(config.duration_max_s),
+    )
+    report["pipeline"] = pipeline_spec
+    report["character_consistency"] = consistency_report
+    report["story_blueprint"] = story_blueprint
+    report["scene_alignment"] = {
+        "passed": all(r["passed"] for r in scene_alignment_reports),
+        "average_score": round(
+            sum(r["score"] for r in scene_alignment_reports) / max(1, len(scene_alignment_reports)), 1
+        ),
+        "regenerated_scenes": sum(1 for r in scene_alignment_reports if r["attempts"] > 1),
+        "scenes": scene_alignment_reports,
+    }
+    for r in scene_alignment_reports:
+        if not r["passed"]:
+            report["failures"].append(
+                f"Scene {r['scene_index'] + 1} failed alignment QC after {r['attempts']} attempt(s): {'; '.join(r['issues'])}"
+            )
+    report["passed"] = not report["failures"]
+    report["overlays"] = {
+        "show_subtitles": config.show_subtitles,
+        "show_title": config.show_title,
+        "show_on_screen_text": config.show_on_screen_text,
+    }
+
+    stem = str(episode.id)
+    audio_path = root / "audio" / f"{stem}.wav"
+    video_path = root / "rendered" / f"{stem}.mp4"
+    caption_path = root / "scripts" / f"{stem}.srt"
+    thumbnail_path = root / "thumbnails" / f"{stem}.jpg"
+    staged_captions = work / "captions.srt"
+    staged_captions.write_text(captions, encoding="utf-8")
+    _update_render(
+        db, episode,
+        video_path=str(video_path), audio_path=str(audio_path),
+        caption_path=str(caption_path), thumbnail_path=str(thumbnail_path),
+        duration_seconds=probe.duration, qc_report=report,
+        state="qc_passed" if report["passed"] else "qc_failed",
+        error=None if report["passed"] else "; ".join(report["failures"]),
+        render_progress=render_progress("ready" if report["passed"] else "quality"),
+    )
+    for staged, destination in (
+        (audio, audio_path), (video, video_path), (staged_captions, caption_path), (thumbnail, thumbnail_path)
+    ):
+        staged.replace(destination)
+
+    db.execute(delete(Asset).where(Asset.episode_id == episode.id))
+    db.execute(delete(SceneRender).where(SceneRender.episode_id == episode.id))
+    for kind, path in (("video", video_path), ("thumbnail", thumbnail_path), ("captions", caption_path)):
+        assets.append(Asset(episode_id=episode.id, kind=kind, path=str(path)))
+    assets.append(Asset(episode_id=episode.id, kind="audio", path=str(audio_path), estimated_cost_usd=voice_cost))
+    db.add_all(assets)
+    db.add_all(scene_render_rows)
+    db.commit()
+
+
+def _music_bed(settings) -> Path | None:
+    if settings.music_bed_path and Path(settings.music_bed_path).is_file():
+        return Path(settings.music_bed_path)
+    default = settings.storage_path / "music" / "bed.mp3"
+    if default.is_file():
+        return default
+    return None
+
+
+def _run(command: list[str]) -> None:
+    completed = subprocess.run(command, capture_output=True, text=True, timeout=180, check=False)
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "ffmpeg failed")[-800:]
+        raise RuntimeError(detail)
+
+
+def _fail(db, episode: Episode, message: str, *, started_at: datetime | None = None) -> None:
+    _update_render(
+        db, episode, started_at=started_at, state="qc_failed", error=message,
+        qc_report={"passed": False, "failures": [message]},
+    )
+    db.commit()
+
+
+def approve_for_upload(db, episode_id: uuid.UUID) -> Episode:
+    channel = current_channel(db)
+    episode = db.get(Episode, episode_id, with_for_update=True, populate_existing=True)
+    if episode is None or episode.channel_id != channel.id:
+        raise AppError("Episode not found", 404)
+    if episode.state != "qc_passed":
+        raise AppError("Quality checks must pass before upload approval", 409)
+    episode.state = "approved_for_upload"
+    db.commit()
+    db.refresh(episode)
+    return episode

@@ -1,0 +1,680 @@
+import uuid
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import case, func, select
+
+from app.api.deps import get_current_user, get_db
+from app.api.serialize import (
+    channel_out,
+    draft_run_out,
+    episode_out,
+    episodes_by_script,
+    job_out,
+    script_out,
+    snapshot_out,
+    topic_out,
+)
+from app.core.config import get_settings
+from app.core.errors import AppError
+from app.core.health import health_status
+from app.core.security import issue_token
+from app.core.time import iso
+from app.models import (
+    AIRecommendation,
+    Episode,
+    PublishingJob,
+    Script,
+    TopicIdea,
+    TrendSnapshot,
+    VideoAnalytics,
+)
+from app.modules.analytics.service import collect_channel_analytics
+from app.modules.channels.service import (
+    channel_profile,
+    channel_sources,
+    current_channel,
+    update_profile,
+    update_settings,
+    youtube_connected,
+)
+from app.modules.content_planning.service import accept_topic, add_topic, calendar, dismiss_topic
+from app.modules.costs.service import cost_summary
+from app.modules.publishing.oauth import authorization_url, build_flow, read_oauth_state, save_token
+from app.modules.publishing.service import publish_episode
+from app.modules.script_generation.jobs import latest_drafts, queue_draft, run_draft, start_draft
+from app.modules.script_generation.service import approve_script, reject_script, reopen_script, update_script
+from app.modules.trend_research.service import start_research
+from app.modules.video_rendering.service import approve_for_upload, begin_render, enqueue_render, execute_render
+from app.schemas.script import NarrationLanguage
+
+router = APIRouter()
+MEDIA_TYPES = {
+    "video": "video/mp4",
+    "thumbnail": "image/jpeg",
+    "captions": "text/plain",
+    "audio": "audio/wav",
+}
+
+
+class LoginBody(BaseModel):
+    username: str
+    password: str
+
+
+class SettingsBody(BaseModel):
+    name: str | None = None
+    language: NarrationLanguage | None = None
+    seed_keywords: list[str] | None = None
+    daily_script_cap: int | None = Field(default=None, ge=1, le=20)
+    daily_render_cap: int | None = Field(default=None, ge=1, le=5)
+    image_provider: str | None = None
+    voice_provider: str | None = None
+    default_video_type: str | None = None
+    render_config: dict | None = None
+    youtube_search_enabled: bool | None = None
+    rss_enabled: bool | None = None
+    made_for_kids: bool | None = None
+    auto_publish_public: bool | None = None
+
+
+class ProfileBody(BaseModel):
+    niche: str
+    series: list[str]
+    audience: str
+    visual_style: str
+    voice_style: str
+    language: str | None = None
+
+
+class ScriptBody(BaseModel):
+    payload: dict
+
+
+class ManualTopicBody(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    title: str = Field(min_length=3, max_length=300)
+    angle: str = Field(default="", max_length=1000)
+    series: str = "what_if"
+
+
+class ApproveBody(BaseModel):
+    facts_acknowledged: bool = False
+
+
+class DraftScriptBody(BaseModel):
+    video_type: str | None = None
+    render_config: dict | None = None
+
+
+class PublishBody(BaseModel):
+    privacy: str = "private"
+    publish_at: datetime | None = None
+
+
+@router.get("/health")
+def health():
+    body, status = health_status()
+    return JSONResponse(content=body, status_code=status)
+
+
+@router.get("/video-types")
+def get_video_types(_user: str = Depends(get_current_user)):
+    from app.modules.video_types import PIPELINE_SPECS, VIDEO_TYPE_CATALOG, default_render_config
+
+    return {
+        "video_types": VIDEO_TYPE_CATALOG,
+        "pipelines": PIPELINE_SPECS,
+        "default_render_config": default_render_config().model_dump(),
+    }
+
+
+@router.get("/characters")
+def list_characters(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    from app.models import Character
+
+    channel = current_channel(db)
+    rows = db.scalars(
+        select(Character).where(Character.channel_id == channel.id).order_by(Character.updated_at.desc())
+    ).all()
+    return [
+        {
+            "id": str(row.id),
+            "slug": row.slug,
+            "name": row.name,
+            "rig_type": row.rig_type,
+            "palette": row.palette or {},
+            "appearance_prompt": row.appearance_prompt,
+            "updated_at": iso(row.updated_at),
+        }
+        for row in rows
+    ]
+
+
+@router.post("/auth/login")
+def login(body: LoginBody, response: Response):
+    from app.core.security import secrets_equal
+
+    settings = get_settings()
+    if not (
+        secrets_equal(body.username, settings.admin_username)
+        and secrets_equal(body.password, settings.admin_password)
+    ):
+        raise AppError("Invalid username or password", 401)
+    token = issue_token(settings.admin_username, settings.auth_secret)
+    response.set_cookie("mf_session", token, httponly=True, samesite="lax", max_age=14 * 24 * 3600, path="/")
+    return {"ok": True, "username": settings.admin_username, "token": token}
+
+
+@router.post("/auth/logout")
+def logout(response: Response, _user: str = Depends(get_current_user)):
+    response.delete_cookie("mf_session", path="/")
+    return {"ok": True}
+
+
+@router.get("/auth/me")
+def me(user: str = Depends(get_current_user)):
+    return {"username": user}
+
+
+@router.get("/overview")
+def overview(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    snapshot = db.scalars(
+        select(TrendSnapshot)
+        .where(TrendSnapshot.channel_id == channel.id)
+        .order_by(TrendSnapshot.started_at.desc())
+    ).first()
+    counts = {
+        "new_topics": _count(db, TopicIdea, channel.id, TopicIdea.status, "new"),
+        "accepted": _count(db, TopicIdea, channel.id, TopicIdea.status, "accepted"),
+        "draft_scripts": _count(db, Script, channel.id, Script.status, "draft"),
+        "ready_to_publish": db.scalar(
+            select(func.count())
+            .select_from(Episode)
+            .where(
+                Episode.channel_id == channel.id,
+                Episode.state.in_(("qc_passed", "approved_for_upload")),
+            )
+        )
+        or 0,
+        "published": db.scalar(
+            select(func.count())
+            .select_from(Episode)
+            .where(
+                Episode.channel_id == channel.id,
+                Episode.state.in_(("uploaded_private", "scheduled", "public")),
+            )
+        )
+        or 0,
+    }
+    job = db.scalars(
+        select(PublishingJob)
+        .where(PublishingJob.channel_id == channel.id, PublishingJob.status == "uploaded")
+        .order_by(PublishingJob.created_at.desc())
+    ).first()
+    recent_rows = db.scalars(
+        select(Episode)
+        .where(Episode.channel_id == channel.id)
+        .order_by(Episode.updated_at.desc())
+        .limit(5)
+    ).all()
+    recent_titles = _titles(db, [row.script_id for row in recent_rows])
+    return {
+        "channel_id": str(channel.id),
+        "channel_name": channel.name,
+        "default_video_type": getattr(channel, "default_video_type", "2d_animated") or "2d_animated",
+        "snapshot": snapshot_out(snapshot),
+        "counts": counts,
+        "recent_episodes": [episode_out(row, recent_titles.get(row.script_id)) for row in recent_rows],
+        "last_upload": job_out(job) if job else None,
+        "month_cost_usd": cost_summary(db, channel.id)["month_to_date_usd"],
+    }
+
+
+@router.get("/settings")
+def get_settings_view(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    return channel_out(
+        channel,
+        channel_profile(db, channel),
+        channel_sources(db, channel),
+        youtube_connected(db, channel),
+    )
+
+
+@router.patch("/settings")
+def patch_settings(body: SettingsBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = update_settings(db, body.model_dump(exclude_unset=True))
+    return channel_out(
+        channel,
+        channel_profile(db, channel),
+        channel_sources(db, channel),
+        youtube_connected(db, channel),
+    )
+
+
+@router.put("/profile")
+def put_profile(body: ProfileBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    profile = update_profile(db, body.model_dump())
+    channel = current_channel(db)
+    return channel_out(
+        channel,
+        profile,
+        channel_sources(db, channel),
+        youtube_connected(db, channel),
+    )
+
+
+@router.post("/research/runs")
+def create_research_run(
+    background: BackgroundTasks,
+    db=Depends(get_db),
+    _user: str = Depends(get_current_user),
+):
+    snapshot = start_research(db, background)
+    return snapshot_out(snapshot)
+
+
+@router.get("/research/runs")
+def list_research_runs(
+    limit: int = Query(default=10, ge=1, le=50),
+    db=Depends(get_db),
+    _user: str = Depends(get_current_user),
+):
+    channel = current_channel(db)
+    rows = db.scalars(
+        select(TrendSnapshot)
+        .where(TrendSnapshot.channel_id == channel.id)
+        .order_by(TrendSnapshot.started_at.desc())
+        .limit(limit)
+    ).all()
+    return [snapshot_out(row) for row in rows]
+
+
+@router.get("/research/runs/{snapshot_id}")
+def get_research_run(snapshot_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    snapshot = db.get(TrendSnapshot, snapshot_id)
+    if snapshot is None or snapshot.channel_id != channel.id:
+        raise AppError("Research run not found", 404)
+    return snapshot_out(snapshot)
+
+
+@router.get("/topics")
+def list_topics(
+    status: str | None = None,
+    limit: int = Query(default=100, ge=1, le=300),
+    db=Depends(get_db),
+    _user: str = Depends(get_current_user),
+):
+    channel = current_channel(db)
+    query = select(TopicIdea).where(TopicIdea.channel_id == channel.id)
+    if status:
+        query = query.where(TopicIdea.status == status)
+    else:
+        query = query.where(TopicIdea.status != "dismissed")
+    manual_first = case((TopicIdea.cluster_key.like("manual-%"), 0), else_=1)
+    rows = db.scalars(query.order_by(manual_first, TopicIdea.latest_score.desc(), TopicIdea.last_seen_at.desc()).limit(limit)).all()
+    return [topic_out(row) for row in rows]
+
+
+@router.post("/topics", status_code=201)
+def post_topic(body: ManualTopicBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    return topic_out(add_topic(db, **body.model_dump()))
+
+
+@router.get("/topics/{topic_id}")
+def get_topic(topic_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    topic = db.get(TopicIdea, topic_id)
+    if topic is None or topic.channel_id != channel.id:
+        raise AppError("Topic not found", 404)
+    return topic_out(topic)
+
+
+@router.post("/topics/{topic_id}/accept")
+def post_accept(topic_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    return topic_out(accept_topic(db, topic_id))
+
+
+@router.post("/topics/{topic_id}/dismiss")
+def post_dismiss(topic_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    return topic_out(dismiss_topic(db, topic_id))
+
+
+@router.post("/topics/{topic_id}/scripts")
+def post_script(
+    topic_id: uuid.UUID,
+    body: DraftScriptBody | None = None,
+    db=Depends(get_db),
+    _user: str = Depends(get_current_user),
+):
+    run, created = queue_draft(
+        db,
+        topic_id,
+        video_type=body.video_type if body else None,
+        render_config=body.render_config if body else None,
+    )
+    if not created:
+        raise AppError("A draft is already in progress for this topic", 409)
+    script = run_draft(db, run.id)
+    if script is None:
+        raise AppError("This draft could not be started. Try again.", 409)
+    episode = episodes_by_script(db, [script.id]).get(script.id)
+    return script_out(script, episode)
+
+
+@router.post("/topics/{topic_id}/script-drafts", status_code=202)
+def post_script_draft_run(
+    topic_id: uuid.UUID,
+    background: BackgroundTasks,
+    body: DraftScriptBody | None = None,
+    db=Depends(get_db),
+    _user: str = Depends(get_current_user),
+):
+    return draft_run_out(
+        start_draft(
+            db,
+            topic_id,
+            background,
+            video_type=body.video_type if body else None,
+            render_config=body.render_config if body else None,
+        )
+    )
+
+
+@router.get("/script-drafts")
+def list_script_draft_runs(
+    limit: int = Query(default=100, ge=1, le=300), db=Depends(get_db), _user: str = Depends(get_current_user),
+):
+    return [draft_run_out(run) for run in latest_drafts(db, limit)]
+
+
+@router.get("/scripts")
+def list_scripts(
+    status: str | None = None,
+    db=Depends(get_db),
+    _user: str = Depends(get_current_user),
+):
+    channel = current_channel(db)
+    query = select(Script).where(Script.channel_id == channel.id)
+    if status:
+        query = query.where(Script.status == status)
+    rows = db.scalars(query.order_by(Script.created_at.desc())).all()
+    episodes = episodes_by_script(db, [row.id for row in rows])
+    return [script_out(row, episodes.get(row.id)) for row in rows]
+
+
+@router.get("/scripts/{script_id}")
+def get_script(script_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    script = _own_script(db, script_id)
+    episode = episodes_by_script(db, [script.id]).get(script.id)
+    return script_out(script, episode)
+
+
+@router.patch("/scripts/{script_id}")
+def patch_script(script_id: uuid.UUID, body: ScriptBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    script = update_script(db, script_id, body.payload)
+    episode = episodes_by_script(db, [script.id]).get(script.id)
+    return script_out(script, episode)
+
+
+@router.post("/scripts/{script_id}/approve")
+def post_approve(script_id: uuid.UUID, body: ApproveBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    script = approve_script(db, script_id, body.facts_acknowledged)
+    episode = episodes_by_script(db, [script.id]).get(script.id)
+    return script_out(script, episode)
+
+
+@router.post("/scripts/{script_id}/reject")
+def post_reject(script_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    script = reject_script(db, script_id)
+    episode = episodes_by_script(db, [script.id]).get(script.id)
+    return script_out(script, episode)
+
+
+@router.post("/scripts/{script_id}/reopen")
+def post_reopen(script_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    script = reopen_script(db, script_id)
+    episode = episodes_by_script(db, [script.id]).get(script.id)
+    return script_out(script, episode)
+
+
+@router.get("/calendar")
+def get_calendar(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    return calendar(db)
+
+
+@router.post("/scripts/{script_id}/render")
+def post_render(
+    script_id: uuid.UUID,
+    background: BackgroundTasks,
+    db=Depends(get_db),
+    _user: str = Depends(get_current_user),
+):
+    episode = begin_render(db, script_id)
+    run = execute_render if get_settings().run_jobs_inline else enqueue_render
+    background.add_task(run, str(episode.id), iso(episode.render_started_at))
+    script = db.get(Script, episode.script_id)
+    return episode_out(episode, script.title if script else None)
+
+
+@router.get("/episodes")
+def list_episodes(state: str | None = None, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    query = select(Episode).where(Episode.channel_id == channel.id)
+    if state:
+        query = query.where(Episode.state == state)
+    rows = db.scalars(query.order_by(Episode.created_at.desc())).all()
+    titles = _titles(db, [row.script_id for row in rows])
+    return [episode_out(row, titles.get(row.script_id)) for row in rows]
+
+
+@router.get("/episodes/{episode_id}")
+def get_episode(episode_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    episode = _own_episode(db, episode_id)
+    script = db.get(Script, episode.script_id)
+    return episode_out(episode, script.title if script else None)
+
+
+@router.get("/episodes/{episode_id}/scenes")
+def get_episode_scenes(episode_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    from app.models import SceneRender
+
+    episode = _own_episode(db, episode_id)
+    rows = db.scalars(
+        select(SceneRender)
+        .where(SceneRender.episode_id == episode.id)
+        .order_by(SceneRender.scene_index.asc())
+    ).all()
+    return [
+        {
+            "scene_index": row.scene_index,
+            "engine": row.engine,
+            "status": row.status,
+            "cost_usd": row.cost_usd,
+            "qc_passed": row.qc_passed,
+            "qc_notes": row.qc_notes,
+            "attempts": row.attempts,
+            "updated_at": iso(row.updated_at),
+        }
+        for row in rows
+    ]
+
+
+@router.get("/episodes/{episode_id}/media/{kind}")
+def episode_media(episode_id: uuid.UUID, kind: str, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    episode = _own_episode(db, episode_id)
+    path = _media_path(episode, kind)
+    return FileResponse(path, media_type=MEDIA_TYPES.get(kind, "application/octet-stream"))
+
+
+@router.post("/episodes/{episode_id}/approve-upload")
+def post_approve_upload(episode_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    episode = approve_for_upload(db, episode_id)
+    script = db.get(Script, episode.script_id)
+    return episode_out(episode, script.title if script else None)
+
+
+@router.post("/episodes/{episode_id}/publish")
+def post_publish(episode_id: uuid.UUID, body: PublishBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    job = publish_episode(db, episode_id, privacy=body.privacy, publish_at=body.publish_at)
+    return job_out(job)
+
+
+@router.get("/publishing/jobs")
+def list_jobs(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    rows = db.scalars(
+        select(PublishingJob)
+        .where(PublishingJob.channel_id == channel.id)
+        .order_by(PublishingJob.created_at.desc())
+    ).all()
+    return [job_out(row) for row in rows]
+
+
+@router.get("/youtube/status")
+def youtube_status(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    return {"connected": youtube_connected(db, channel)}
+
+
+@router.get("/youtube/oauth/start")
+def youtube_start(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    return {"authorization_url": authorization_url(str(channel.id))}
+
+
+@router.get("/youtube/oauth/callback")
+def youtube_callback(code: str | None = None, state: str | None = None, error: str | None = None, db=Depends(get_db)):
+    settings = get_settings()
+    if error:
+        return RedirectResponse(f"{settings.frontend_origin}/settings?youtube=error")
+    try:
+        channel_id = uuid.UUID(read_oauth_state(state or ""))
+        flow = build_flow()
+        flow.fetch_token(code=code)
+        save_token(db, channel_id, flow.credentials)
+    except Exception:
+        return RedirectResponse(f"{settings.frontend_origin}/settings?youtube=error")
+    return RedirectResponse(f"{settings.frontend_origin}/settings?youtube=connected")
+
+
+@router.post("/analytics/collect")
+def post_collect(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    return collect_channel_analytics(db)
+
+
+@router.get("/analytics")
+def list_analytics(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    rows = db.scalars(
+        select(VideoAnalytics)
+        .where(VideoAnalytics.channel_id == channel.id)
+        .order_by(VideoAnalytics.captured_at.desc())
+    ).all()
+    episodes = {
+        episode.id: episode
+        for episode in db.scalars(select(Episode).where(Episode.channel_id == channel.id)).all()
+    }
+    titles = _titles(db, [episode.script_id for episode in episodes.values()])
+    payload = []
+    for row in rows:
+        episode = episodes.get(row.episode_id)
+        payload.append(
+            {
+                "id": str(row.id),
+                "episode_id": str(row.episode_id),
+                "title": titles.get(episode.script_id) if episode else None,
+                "window": row.window,
+                "metrics": row.metrics,
+                "captured_at": iso(row.captured_at),
+                "youtube_video_id": row.youtube_video_id,
+                "start_date": row.start_date.isoformat(),
+                "end_date": row.end_date.isoformat(),
+            }
+        )
+    return payload
+
+
+@router.get("/recommendations")
+def list_recommendations(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    rows = db.scalars(
+        select(AIRecommendation)
+        .where(AIRecommendation.channel_id == channel.id)
+        .order_by(AIRecommendation.created_at.desc())
+        .limit(12)
+    ).all()
+    return [
+        {
+            "id": str(row.id),
+            "kind": row.kind,
+            "summary": row.summary,
+            "payload": row.payload,
+            "created_at": iso(row.created_at),
+            "source_episode_id": str(row.source_episode_id) if row.source_episode_id else None,
+        }
+        for row in rows
+    ]
+
+
+@router.get("/costs")
+def get_costs(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    return cost_summary(db, channel.id)
+
+
+def _count(db, model, channel_id, column, value) -> int:
+    return (
+        db.scalar(
+            select(func.count()).select_from(model).where(model.channel_id == channel_id, column == value)
+        )
+        or 0
+    )
+
+
+def _own_script(db, script_id: uuid.UUID) -> Script:
+    channel = current_channel(db)
+    script = db.get(Script, script_id)
+    if script is None or script.channel_id != channel.id:
+        raise AppError("Script not found", 404)
+    return script
+
+
+def _own_episode(db, episode_id: uuid.UUID) -> Episode:
+    channel = current_channel(db)
+    episode = db.get(Episode, episode_id)
+    if episode is None or episode.channel_id != channel.id:
+        raise AppError("Episode not found", 404)
+    return episode
+
+
+def _titles(db, script_ids: list) -> dict:
+    if not script_ids:
+        return {}
+    rows = db.scalars(select(Script).where(Script.id.in_(script_ids))).all()
+    return {row.id: row.title for row in rows}
+
+
+def _media_path(episode: Episode, kind: str) -> Path:
+    mapping = {
+        "video": episode.video_path,
+        "thumbnail": episode.thumbnail_path,
+        "captions": episode.caption_path,
+        "audio": episode.audio_path,
+    }
+    raw = mapping.get(kind)
+    if not raw:
+        raise AppError("Media not found", 404)
+    path = Path(raw).resolve()
+    root = get_settings().storage_path.resolve()
+    if root != path and root not in path.parents:
+        raise AppError("Media not found", 404)
+    if not path.is_file():
+        raise AppError("Media not found", 404)
+    return path

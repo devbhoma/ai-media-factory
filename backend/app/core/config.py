@@ -1,0 +1,118 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+ROOT = Path(__file__).resolve().parents[3]
+VENDORED_FFMPEG = ROOT / "tools" / "vendor" / "ffmpeg" / "ffmpeg"
+VENDORED_FFPROBE = ROOT / "tools" / "vendor" / "ffmpeg" / "ffprobe"
+VENDORED_ESPEAK = ROOT / "tools" / "vendor" / "espeak" / "usr" / "bin" / "espeak-ng"
+VENDORED_ESPEAK_DATA = (
+    ROOT / "tools" / "vendor" / "espeak" / "usr" / "lib" / "x86_64-linux-gnu" / "espeak-ng-data"
+)
+VENDORED_ESPEAK_LIB = ROOT / "tools" / "vendor" / "espeak" / "usr" / "lib" / "x86_64-linux-gnu"
+
+
+def _first_existing(configured: str, vendored: Path, fallback: str) -> str:
+    if configured:
+        return configured
+    if vendored.exists():
+        return str(vendored)
+    return fallback
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(str(ROOT / ".env"), str(ROOT / "backend" / ".env")),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_env: str = "development"
+    database_url: str = "postgresql+psycopg://media:media@localhost:5432/media_factory"
+    redis_url: str = "redis://localhost:6379/0"
+    auth_secret: str = "dev-only-change-me"
+    admin_username: str = "admin"
+    admin_password: str = "change-me"
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    storage_root: str = ""
+    openai_api_key: str = ""
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-4o-mini"
+    openai_image_model: str = "gpt-image-1"
+    gemini_api_key: str = ""
+    gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_image_model: str = "gemini-2.5-flash-image"
+    hindi_voice: str = "hi-IN-SwaraNeural"
+    azure_speech_key: str = ""
+    azure_speech_region: str = ""
+    azure_speech_en_voice: str = "en-IN-NeerjaNeural"
+    azure_speech_hi_voice: str = "hi-IN-SwaraNeural"
+    azure_speech_cost_per_million_chars: float = 0
+    youtube_api_key: str = ""
+    youtube_client_id: str = ""
+    youtube_client_secret: str = ""
+    youtube_redirect_uri: str = "http://localhost:8000/api/youtube/oauth/callback"
+    frontend_origin: str = "http://localhost:3000"
+    run_jobs_inline: bool = True
+    research_fixtures: bool = False
+    llm_input_cost_per_million: float = 0.15
+    llm_output_cost_per_million: float = 0.60
+    image_cost_usd: float = 0.02
+    ffmpeg_bin: str = ""
+    ffprobe_bin: str = ""
+    espeak_bin: str = ""
+    espeak_data_path: str = ""
+    piper_bin: str = "piper"
+    piper_model: str = ""
+    music_bed_path: str = ""
+    font_path: str = ""
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [item.strip() for item in self.cors_origins.split(",") if item.strip()]
+
+    @property
+    def storage_path(self) -> Path:
+        if self.storage_root:
+            return Path(self.storage_root)
+        return ROOT / "storage"
+
+    @property
+    def resolved_ffmpeg(self) -> str:
+        return _first_existing(self.ffmpeg_bin, VENDORED_FFMPEG, "ffmpeg")
+
+    @property
+    def resolved_ffprobe(self) -> str:
+        return _first_existing(self.ffprobe_bin, VENDORED_FFPROBE, "ffprobe")
+
+    @property
+    def resolved_espeak(self) -> str:
+        return _first_existing(self.espeak_bin, VENDORED_ESPEAK, "espeak-ng")
+
+    @property
+    def resolved_espeak_data(self) -> str:
+        if self.espeak_data_path:
+            return self.espeak_data_path
+        if VENDORED_ESPEAK_DATA.exists():
+            return str(VENDORED_ESPEAK_DATA)
+        return ""
+
+    @property
+    def resolved_espeak_lib(self) -> str:
+        if VENDORED_ESPEAK_LIB.exists():
+            return str(VENDORED_ESPEAK_LIB)
+        return ""
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+def ensure_storage(root: Path | None = None) -> Path:
+    path = root or get_settings().storage_path
+    for name in ("scripts", "images", "audio", "rendered", "thumbnails", "music", "work"):
+        (path / name).mkdir(parents=True, exist_ok=True)
+    return path

@@ -1,0 +1,67 @@
+import os
+import tempfile
+from pathlib import Path
+
+_TMP = Path(tempfile.mkdtemp(prefix="mf-test-"))
+os.environ["DATABASE_URL"] = f"sqlite+pysqlite:///{_TMP}/test.db"
+os.environ["AUTH_SECRET"] = "test-secret"
+os.environ["ADMIN_USERNAME"] = "admin"
+os.environ["ADMIN_PASSWORD"] = "test-pass"
+os.environ["STORAGE_ROOT"] = str(_TMP / "storage")
+os.environ["RUN_JOBS_INLINE"] = "true"
+os.environ["APP_ENV"] = "test"
+os.environ["OPENAI_API_KEY"] = ""
+os.environ["GEMINI_API_KEY"] = ""
+os.environ["YOUTUBE_API_KEY"] = ""
+os.environ["RESEARCH_FIXTURES"] = "false"
+os.environ["REDIS_URL"] = "redis://127.0.0.1:6399/15"
+os.environ["CORS_ORIGINS"] = "http://localhost:3000"
+
+import pytest
+from sqlalchemy import delete
+
+from app.core.config import get_settings
+from app.core.db import get_engine, init_engine
+from app.models.entities import Base
+from app.modules.channels.service import seed_if_needed
+
+get_settings.cache_clear()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _schema():
+    init_engine()
+    Base.metadata.create_all(get_engine())
+    yield
+    Base.metadata.drop_all(get_engine())
+
+
+@pytest.fixture(autouse=True)
+def db():
+    from app.core.db import get_session
+
+    session = get_session()
+    try:
+        for table in reversed(Base.metadata.sorted_tables):
+            session.execute(delete(table))
+        session.commit()
+        seed_if_needed(session)
+        yield session
+    finally:
+        session.close()
+
+
+@pytest.fixture
+def client():
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def login(client) -> dict:
+    response = client.post("/api/auth/login", json={"username": "admin", "password": "test-pass"})
+    assert response.status_code == 200, response.text
+    token = response.json()["token"]
+    return {"Authorization": f"Bearer {token}"}
