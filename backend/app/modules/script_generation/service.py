@@ -5,6 +5,7 @@ from pathlib import Path
 from pydantic import ValidationError
 from sqlalchemy import func, select, update
 
+from app.api.serialize import draft_run_out, episode_out
 from app.core.config import ensure_storage, get_settings
 from app.core.errors import AppError
 from app.core.time import ist_day_start, utcnow
@@ -14,6 +15,7 @@ from app.modules.channels.service import channel_profile, current_channel, narra
 from app.modules.costs.service import record_usage
 from app.modules.video_types import default_render_config, get_pipeline_spec, resolve_video_type
 from app.modules.video_types.story_planner import plan_story_assets
+from app.realtime import EventType, build_event, publish_event
 from app.schemas.script import NarrationLanguage, ScriptPayload
 from app.textutil import BLOCKLIST, contains_devanagari
 
@@ -140,6 +142,17 @@ def generate_script(
         if draft_run_id is not None:
             _advance_draft(db, draft_run_id, phase=phase)
             db.commit()
+            run = db.get(ScriptDraftRun, draft_run_id, populate_existing=True)
+            if run is not None:
+                publish_event(
+                    build_event(
+                        EventType.SCRIPT_DRAFT_PROGRESS,
+                        channel_id=run.channel_id,
+                        entity_type="script_draft",
+                        entity_id=run.id,
+                        payload=draft_run_out(run),
+                    )
+                )
 
     profile = channel_profile(db, channel)
     audience = profile.audience if profile else "General English-speaking audience"
@@ -204,22 +217,38 @@ def generate_script(
     db.add(script)
     db.flush()
     _sync_characters(db, channel.id, parsed)
-    db.add(
-        Episode(
-            channel_id=channel.id,
-            script_id=script.id,
-            topic_id=topic.id,
-            state="draft",
-            format="short",
-            video_type=parsed.video_type,
-            render_config=(parsed.render_config.model_dump() if parsed.render_config else resolved_render_config),
-        )
+    episode = Episode(
+        channel_id=channel.id,
+        script_id=script.id,
+        topic_id=topic.id,
+        state="draft",
+        format="short",
+        video_type=parsed.video_type,
+        render_config=(parsed.render_config.model_dump() if parsed.render_config else resolved_render_config),
     )
+    db.add(episode)
     topic.status = "scripted"
     if draft_run_id is not None:
         _advance_draft(db, draft_run_id, status="completed", phase="ready", script_id=script.id)
     db.commit()
     db.refresh(script)
+    db.refresh(episode)
+    if draft_run_id is not None:
+        run = db.get(ScriptDraftRun, draft_run_id, populate_existing=True)
+        if run is not None:
+            publish_event(
+                build_event(
+                    EventType.SCRIPT_DRAFT_COMPLETED,
+                    channel_id=channel.id,
+                    entity_type="script_draft",
+                    entity_id=run.id,
+                    payload={
+                        "run": draft_run_out(run),
+                        "script_id": str(script.id),
+                        "episode_id": str(episode.id),
+                    },
+                )
+            )
     return script
 
 
@@ -261,6 +290,7 @@ def _advance_draft(db, draft_run_id: uuid.UUID, **values) -> None:
         update(ScriptDraftRun)
         .where(ScriptDraftRun.id == draft_run_id, ScriptDraftRun.status == "running")
         .values(updated_at=utcnow(), **values)
+        .execution_options(synchronize_session=False)
     )
     if changed.rowcount != 1:
         raise AppError("This draft attempt expired. Retry to start a fresh one.", 409)
@@ -333,7 +363,37 @@ def approve_script(db, script_id: uuid.UUID, facts_acknowledged: bool) -> Script
     _write_script_file(script)
     db.commit()
     db.refresh(script)
+    db.refresh(episode)
+    _emit_script_status_changed(script, episode)
     return script
+
+
+def _emit_script_status_changed(script: Script, episode: Episode | None) -> None:
+    publish_event(
+        build_event(
+            EventType.SCRIPT_STATUS_CHANGED,
+            channel_id=script.channel_id,
+            entity_type="script",
+            entity_id=script.id,
+            payload={
+                "script_id": str(script.id),
+                "topic_id": str(script.topic_id),
+                "status": script.status,
+                "episode_id": str(episode.id) if episode else None,
+                "episode_state": episode.state if episode else None,
+            },
+        )
+    )
+    if episode is not None:
+        publish_event(
+            build_event(
+                EventType.EPISODE_STATE_CHANGED,
+                channel_id=episode.channel_id,
+                entity_type="episode",
+                entity_id=episode.id,
+                payload=episode_out(episode, script.title),
+            )
+        )
 
 
 def reject_script(db, script_id: uuid.UUID) -> Script:
@@ -353,6 +413,9 @@ def reject_script(db, script_id: uuid.UUID) -> Script:
         topic.status = "accepted"
     db.commit()
     db.refresh(script)
+    if episode is not None:
+        db.refresh(episode)
+    _emit_script_status_changed(script, episode)
     return script
 
 
@@ -375,6 +438,8 @@ def reopen_script(db, script_id: uuid.UUID) -> Script:
     episode.video_path = episode.audio_path = episode.caption_path = episode.thumbnail_path = None
     db.commit()
     db.refresh(script)
+    db.refresh(episode)
+    _emit_script_status_changed(script, episode)
     return script
 
 

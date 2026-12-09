@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 
 from sqlalchemy import delete, select, update
 
+from app.api.serialize import episode_out
 from app.core.config import ensure_storage, get_settings
 from app.core.db import get_session
 from app.core.errors import AppError
@@ -30,8 +31,9 @@ from app.modules.video_rendering.engines import (
 )
 from app.modules.video_rendering.ffmpeg_cmds import audio_command, concat_command, narration_command, scene_command
 from app.modules.video_rendering.probe import probe_duration, probe_media
-from app.modules.video_rendering.progress import render_progress, render_retry_at
+from app.modules.video_rendering.progress import RETRY_AFTER, render_progress, render_retry_at
 from app.modules.video_rendering.qc import evaluate_qc
+from app.realtime import EventType, build_event, publish_event
 from app.modules.video_rendering.scene_validator import (
     MAX_SCENE_REGEN_ATTEMPTS,
     repair_scene_for_regeneration,
@@ -89,6 +91,15 @@ def begin_render(db, script_id: uuid.UUID) -> Episode:
     episode.error = None
     db.commit()
     db.refresh(episode)
+    publish_event(
+        build_event(
+            EventType.RENDER_QUEUED,
+            channel_id=episode.channel_id,
+            entity_type="episode",
+            entity_id=episode.id,
+            payload=episode_out(episode, script.title),
+        )
+    )
     return episode
 
 
@@ -150,9 +161,30 @@ def _update_render(db, episode: Episode, *, started_at: datetime | None = None, 
         raise RenderSuperseded
 
 
+def _episode_title(db, episode: Episode) -> str | None:
+    script = db.get(Script, episode.script_id)
+    return script.title if script else None
+
+
 def _report(db, episode: Episode, phase: str, **details) -> None:
-    _update_render(db, episode, render_progress=render_progress(phase, **details))
+    progress = render_progress(phase, **details)
+    _update_render(db, episode, render_progress=progress)
     db.commit()
+    publish_event(
+        build_event(
+            EventType.RENDER_PROGRESS,
+            channel_id=episode.channel_id,
+            entity_type="episode",
+            entity_id=episode.id,
+            payload={
+                "episode_id": str(episode.id),
+                "state": "rendering",
+                "render_started_at": iso(episode.render_started_at),
+                "render_progress": progress,
+                "render_retry_at": iso(utcnow() + RETRY_AFTER),
+            },
+        )
+    )
 
 
 def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
@@ -550,6 +582,16 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     db.add_all(assets)
     db.add_all(scene_render_rows)
     db.commit()
+    db.refresh(episode)
+    publish_event(
+        build_event(
+            EventType.RENDER_COMPLETED if report["passed"] else EventType.RENDER_FAILED,
+            channel_id=episode.channel_id,
+            entity_type="episode",
+            entity_id=episode.id,
+            payload=episode_out(episode, script.title if script else None),
+        )
+    )
 
 
 def _music_bed(settings) -> Path | None:
@@ -574,6 +616,16 @@ def _fail(db, episode: Episode, message: str, *, started_at: datetime | None = N
         qc_report={"passed": False, "failures": [message]},
     )
     db.commit()
+    db.refresh(episode)
+    publish_event(
+        build_event(
+            EventType.RENDER_FAILED,
+            channel_id=episode.channel_id,
+            entity_type="episode",
+            entity_id=episode.id,
+            payload=episode_out(episode, _episode_title(db, episode)),
+        )
+    )
 
 
 def approve_for_upload(db, episode_id: uuid.UUID) -> Episode:
@@ -586,4 +638,13 @@ def approve_for_upload(db, episode_id: uuid.UUID) -> Episode:
     episode.state = "approved_for_upload"
     db.commit()
     db.refresh(episode)
+    publish_event(
+        build_event(
+            EventType.EPISODE_STATE_CHANGED,
+            channel_id=episode.channel_id,
+            entity_type="episode",
+            entity_id=episode.id,
+            payload=episode_out(episode, _episode_title(db, episode)),
+        )
+    )
     return episode

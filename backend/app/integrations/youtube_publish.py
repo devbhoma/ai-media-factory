@@ -1,8 +1,24 @@
+from collections.abc import Callable
 from datetime import timezone
 from pathlib import Path
 
 from googleapiclient.discovery import build
 from googleapiclient.http import MediaFileUpload
+
+YOUTUBE_CATEGORIES: list[dict[str, str]] = [
+    {"id": "24", "name": "Entertainment"},
+    {"id": "27", "name": "Education"},
+    {"id": "28", "name": "Science & Technology"},
+    {"id": "23", "name": "Comedy"},
+    {"id": "22", "name": "People & Blogs"},
+    {"id": "26", "name": "Howto & Style"},
+    {"id": "1", "name": "Film & Animation"},
+    {"id": "20", "name": "Gaming"},
+    {"id": "25", "name": "News & Politics"},
+    {"id": "10", "name": "Music"},
+]
+
+VALID_CATEGORY_IDS = {item["id"] for item in YOUTUBE_CATEGORIES}
 
 
 def upload_video(
@@ -17,7 +33,13 @@ def upload_video(
     privacy: str,
     publish_at,
     category_id: str = "24",
+    progress_callback: Callable[[int, str], None] | None = None,
 ) -> tuple[str, str | None]:
+    def _report(pct: int, stage: str) -> None:
+        if progress_callback is not None:
+            progress_callback(pct, stage)
+
+    _report(5, "Connecting to YouTube…")
     youtube = build(
         "youtube",
         "v3",
@@ -25,8 +47,15 @@ def upload_video(
         cache_discovery=False,
         static_discovery=True,
     )
-    status = {
-        "privacyStatus": "private",
+    if privacy == "scheduled":
+        privacy_status = "private"
+    elif privacy in {"public", "unlisted", "private"}:
+        privacy_status = privacy
+    else:
+        privacy_status = "private"
+
+    status: dict = {
+        "privacyStatus": privacy_status,
         "selfDeclaredMadeForKids": bool(made_for_kids),
     }
     # YouTube only accepts publishAt while the video is private. It goes public at that time.
@@ -35,28 +64,45 @@ def upload_video(
         if moment.tzinfo is None:
             moment = moment.replace(tzinfo=timezone.utc)
         status["publishAt"] = moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+    resolved_category = category_id if category_id in VALID_CATEGORY_IDS else "24"
     body = {
         "snippet": {
             "title": title[:100],
             "description": description[:5000],
-            "tags": [tag[:30] for tag in tags[:15] if tag],
-            "categoryId": category_id,
+            "tags": [tag.strip()[:30] for tag in tags[:15] if tag and tag.strip()],
+            "categoryId": resolved_category,
         },
         "status": status,
     }
+    _report(10, "Uploading video… 0%")
     media = MediaFileUpload(video_path, chunksize=1024 * 1024, resumable=True)
     request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
     response = None
     while response is None:
-        _status, response = request.next_chunk()
+        chunk_status, response = request.next_chunk()
+        if chunk_status is not None:
+            fraction = max(0.0, min(1.0, float(chunk_status.progress())))
+            pct = min(92, max(10, int(fraction * 82) + 10))
+            _report(pct, f"Uploading video… {int(fraction * 100)}%")
+
     video_id = response["id"]
     warning = None
     if thumbnail_path and Path(thumbnail_path).is_file():
+        _report(95, "Uploading thumbnail…")
         try:
             youtube.thumbnails().set(
                 videoId=video_id,
                 media_body=MediaFileUpload(thumbnail_path),
-            )
+            ).execute()
         except Exception as exc:
-            warning = f"Video uploaded, but the thumbnail was not set: {exc}"
+            msg = str(exc)
+            if "permissions to upload and set custom video thumbnails" in msg or "youtube.thumbnail" in msg:
+                warning = (
+                    "Video uploaded, but YouTube blocked the custom thumbnail. "
+                    "Verify your channel's phone number in YouTube Studio (Settings → Channel → Feature eligibility → Intermediate features) to enable custom thumbnails."
+                )
+            else:
+                warning = f"Video uploaded, but the thumbnail was not set: {msg}"
+    _report(100, "Published to YouTube")
     return video_id, warning

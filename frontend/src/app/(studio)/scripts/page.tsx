@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Banner, EmptyState, PageHeader, PrimaryButton, StatusBadge, VIDEO_TYPE_LABELS, WorkflowBar } from "@/components/Shell";
 import { api, ScriptDraftRun, ScriptRecord, Topic, VideoType } from "@/lib/api";
+import { useConnectionStatus, useScriptDraftUpdates } from "@/lib/realtime";
 
 const PHASE_LABELS: Record<string, string> = {
   queued: "Queued",
@@ -27,14 +28,17 @@ export default function ScriptsPage() {
   const [requestedId, setRequestedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [progressError, setProgressError] = useState("");
   const [draftVideoType, setDraftVideoType] = useState<VideoType>("2d_animated");
   const [draftAspect, setDraftAspect] = useState<"9:16" | "16:9" | "1:1">("9:16");
   const [draftSubtitles, setDraftSubtitles] = useState(false);
   const [draftTitle, setDraftTitle] = useState(false);
   const [draftOnScreen, setDraftOnScreen] = useState(false);
-  const draftVersion = useRef(0);
+  const { status: wsStatus } = useConnectionStatus();
   const hasActiveRuns = runs.some(inProgress);
+  const progressError =
+    hasActiveRuns && (wsStatus === "reconnecting" || wsStatus === "disconnected")
+      ? "Live connection interrupted. Reconnecting…"
+      : "";
 
   const loadContent = useCallback(async (signal?: AbortSignal) => {
     const [scriptRows, topicRows] = await Promise.all([
@@ -45,43 +49,43 @@ export default function ScriptsPage() {
     setAccepted(topicRows);
   }, []);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    Promise.all([loadContent(signal), api<ScriptDraftRun[]>("/api/script-drafts", { signal })])
-      .then(([, latest]) => setRuns(latest))
-      .catch((err) => { if (!signal.aborted) setError(err.message); })
-      .finally(() => { if (!signal.aborted) setLoading(false); });
-    return () => controller.abort();
+  const syncAll = useCallback(async (signal?: AbortSignal) => {
+    const [, latest] = await Promise.all([
+      loadContent(signal),
+      api<ScriptDraftRun[]>("/api/script-drafts", { signal }),
+    ]);
+    setRuns(latest);
   }, [loadContent]);
 
   useEffect(() => {
-    if (!hasActiveRuns) return;
     const controller = new AbortController();
     const { signal } = controller;
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      const version = draftVersion.current;
-      try {
-        const latest = await api<ScriptDraftRun[]>("/api/script-drafts", { signal });
-        if (!latest.some(inProgress)) await loadContent(signal);
-        if (version === draftVersion.current && !signal.aborted) {
-          setRuns(latest);
-          setProgressError("");
-          if (!latest.some(inProgress)) return;
+    syncAll(signal)
+      .catch((err) => { if (!signal.aborted) setError(err.message); })
+      .finally(() => { if (!signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [syncAll]);
+
+  useScriptDraftUpdates({
+    onRun: (incoming) => {
+      setRuns((current) => {
+        const existing = current.find((item) => item.id === incoming.id);
+        if (existing && Date.parse(incoming.updated_at) < Date.parse(existing.updated_at)) {
+          return current;
         }
-      } catch {
-        if (signal.aborted) return;
-        setProgressError("Could not refresh draft progress. Reconnecting…");
-      }
-      if (!signal.aborted) timer = setTimeout(poll, 1500);
-    }
-    timer = setTimeout(poll, 1500);
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [hasActiveRuns, loadContent]);
+        return [incoming, ...current.filter((item) => item.topic_id !== incoming.topic_id)];
+      });
+    },
+    onCompleted: () => {
+      loadContent().catch(() => {});
+    },
+    onScriptStatus: () => {
+      loadContent().catch(() => {});
+    },
+    onResync: () => {
+      syncAll().catch(() => {});
+    },
+  });
 
   async function draft(topicId: string) {
     setPending((current) => [...current, topicId]);
@@ -100,7 +104,6 @@ export default function ScriptsPage() {
           },
         }),
       });
-      draftVersion.current += 1;
       setRuns((current) => [run, ...current.filter((item) => item.topic_id !== topicId)]);
       setRequestedId(run.id);
     } catch (err) {

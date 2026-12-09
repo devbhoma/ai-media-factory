@@ -6,6 +6,7 @@ import httpx
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
+from app.api.serialize import draft_run_out
 from app.core.config import get_settings
 from app.core.db import get_session
 from app.core.errors import AppError
@@ -13,27 +14,58 @@ from app.core.time import utcnow
 from app.models import Channel, Script, ScriptDraftRun
 from app.modules.channels.service import current_channel
 from app.modules.script_generation.service import assert_script_cap, draft_topic, generate_script
+from app.realtime import EventType, build_event, publish_event
 
 logger = logging.getLogger(__name__)
 ACTIVE = ("queued", "running")
 DRAFT_TIMEOUT = timedelta(minutes=5)
 
 
+def _emit_draft_event(event_type: str, run: ScriptDraftRun | None) -> None:
+    if run is None:
+        return
+    publish_event(
+        build_event(
+            event_type,
+            channel_id=run.channel_id,
+            entity_type="script_draft",
+            entity_id=run.id,
+            payload=draft_run_out(run),
+        )
+    )
+
+
 def _expire_stale(db, channel_id: uuid.UUID) -> None:
     now = utcnow()
+    stale_ids = list(
+        db.scalars(
+            select(ScriptDraftRun.id).where(
+                ScriptDraftRun.channel_id == channel_id,
+                ScriptDraftRun.status.in_(ACTIVE),
+                ScriptDraftRun.updated_at < now - DRAFT_TIMEOUT,
+            )
+        ).all()
+    )
+    if not stale_ids:
+        return
     db.execute(
         update(ScriptDraftRun)
         .where(
-            ScriptDraftRun.channel_id == channel_id,
+            ScriptDraftRun.id.in_(stale_ids),
             ScriptDraftRun.status.in_(ACTIVE),
-            ScriptDraftRun.updated_at < now - DRAFT_TIMEOUT,
         )
         .values(
             status="failed", phase="failed", updated_at=now,
             error="This draft stopped reporting progress. Retry to start a fresh attempt.",
         )
+        .execution_options(synchronize_session=False)
     )
     db.commit()
+    db.expire_all()
+    for stale_id in stale_ids:
+        run = db.get(ScriptDraftRun, stale_id)
+        if run is not None and run.status == "failed":
+            _emit_draft_event(EventType.SCRIPT_DRAFT_FAILED, run)
 
 
 def _active_run(db, channel_id: uuid.UUID, topic_id: uuid.UUID) -> ScriptDraftRun | None:
@@ -74,6 +106,7 @@ def queue_draft(
         if existing:
             return existing, False
         raise
+    _emit_draft_event(EventType.SCRIPT_DRAFT_QUEUED, run)
     return run, True
 
 
@@ -140,11 +173,13 @@ def run_draft(db, run_id: uuid.UUID, llm="auto"):
             ScriptDraftRun.updated_at >= now - DRAFT_TIMEOUT,
         )
         .values(status="running", phase="preparing", updated_at=now)
+        .execution_options(synchronize_session=False)
     )
     db.commit()
     if claimed.rowcount != 1:
         return None
-    run = db.get(ScriptDraftRun, run_id)
+    run = db.get(ScriptDraftRun, run_id, populate_existing=True)
+    _emit_draft_event(EventType.SCRIPT_DRAFT_PROGRESS, run)
     try:
         return generate_script(
             db,
@@ -170,12 +205,15 @@ def run_draft(db, run_id: uuid.UUID, llm="auto"):
 
 def _fail_draft(db, run_id: uuid.UUID, from_status: str, message: str) -> None:
     db.rollback()
-    db.execute(
+    changed = db.execute(
         update(ScriptDraftRun)
         .where(ScriptDraftRun.id == run_id, ScriptDraftRun.status == from_status)
         .values(status="failed", phase="failed", error=message, updated_at=utcnow())
+        .execution_options(synchronize_session=False)
     )
     db.commit()
+    if changed.rowcount == 1:
+        _emit_draft_event(EventType.SCRIPT_DRAFT_FAILED, db.get(ScriptDraftRun, run_id, populate_existing=True))
 
 
 def execute_draft(run_id: str) -> None:

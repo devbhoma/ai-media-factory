@@ -31,6 +31,7 @@ def require_google_settings() -> None:
         raise AppError("Missing " + ", ".join(missing))
     if settings.youtube_redirect_uri.startswith("http://"):
         os.environ["OAUTHLIB_INSECURE_TRANSPORT"] = "1"
+    os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
 
 
 def build_flow() -> Flow:
@@ -48,6 +49,7 @@ def build_flow() -> Flow:
         },
         scopes=YOUTUBE_SCOPES,
         redirect_uri=settings.youtube_redirect_uri,
+        autogenerate_code_verifier=False,
     )
 
 

@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { PublishPanel } from "@/components/PublishPanel";
 import { RenderProgress } from "@/components/RenderProgress";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge, VIDEO_TYPE_LABELS, WorkflowBar } from "@/components/Shell";
 import { api, Episode, mediaBlob, SceneRenderRow } from "@/lib/api";
+import { useConnectionStatus, useEpisodeUpdates } from "@/lib/realtime";
 
 const STATE_LABELS: Record<string, string> = {
   script_approved: "Ready to render",
@@ -13,33 +15,50 @@ const STATE_LABELS: Record<string, string> = {
   qc_passed: "Preview ready",
   qc_failed: "Needs attention",
   approved_for_upload: "Approved for upload",
+  uploaded_private: "Uploaded (Private)",
+  unlisted: "Published (Unlisted)",
+  scheduled: "Scheduled on YouTube",
+  public: "Published (Public)",
 };
 
 export default function ProductionDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [episode, setEpisode] = useState<Episode | null>(null);
   const [scenes, setScenes] = useState<SceneRenderRow[]>([]);
+  const [youtubeConnected, setYoutubeConnected] = useState(false);
   const [videoUrl, setVideoUrl] = useState("");
   const [error, setError] = useState("");
   const [previewError, setPreviewError] = useState("");
-  const [progressError, setProgressError] = useState(false);
   const [starting, setStarting] = useState(false);
   const [now, setNow] = useState(Date.now);
+  const { status: wsStatus } = useConnectionStatus();
   const rendering = episode?.state === "rendering";
+  const progressError = Boolean(rendering && (wsStatus === "reconnecting" || wsStatus === "disconnected"));
   const previewRender = episode?.render_started_at;
   const hasPreview = episode?.has_video && !rendering && !starting;
   const stalled = Boolean(rendering && episode.render_retry_at && now >= Date.parse(episode.render_retry_at));
+
+  const syncEpisode = useCallback(async (signal?: AbortSignal) => {
+    const row = await api<Episode>(`/api/episodes/${id}`, { signal });
+    if (signal?.aborted) return;
+    setEpisode(row);
+    if (row.state !== "rendering") {
+      api<SceneRenderRow[]>(`/api/episodes/${id}/scenes`, { signal }).then(setScenes).catch(() => {});
+    }
+  }, [id]);
 
   useEffect(() => {
     const controller = new AbortController();
     Promise.all([
       api<Episode>(`/api/episodes/${id}`, { signal: controller.signal }),
       api<SceneRenderRow[]>(`/api/episodes/${id}/scenes`, { signal: controller.signal }).catch(() => []),
+      api<{ connected: boolean }>("/api/youtube/status", { signal: controller.signal }).catch(() => ({ connected: false })),
     ])
-      .then(([ep, sc]) => {
+      .then(([ep, sc, yt]) => {
         if (controller.signal.aborted) return;
         setEpisode(ep);
         setScenes(sc);
+        setYoutubeConnected(yt.connected);
       })
       .catch((err) => {
         if (!controller.signal.aborted) setError(err.message);
@@ -47,35 +66,40 @@ export default function ProductionDetailPage() {
     return () => controller.abort();
   }, [id]);
 
+  // Local 1s UI clock for elapsed time and stall retry countdown (no network polling).
   useEffect(() => {
     if (!rendering) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    let pollTimer: ReturnType<typeof setTimeout>;
     const clock = setInterval(() => setNow(Date.now()), 1000);
-    async function poll() {
-      try {
-        const row = await api<Episode>(`/api/episodes/${id}`, { signal });
-        if (signal.aborted) return;
-        setEpisode(row);
-        setProgressError(false);
-        if (row.state !== "rendering") {
-          api<SceneRenderRow[]>(`/api/episodes/${id}/scenes`, { signal }).then(setScenes).catch(() => {});
-          return;
-        }
-      } catch {
-        if (signal.aborted) return;
-        setProgressError(true);
+    return () => clearInterval(clock);
+  }, [rendering, previewRender]);
+
+  useEpisodeUpdates({
+    episodeId: id,
+    onProgress: (payload) => {
+      setEpisode((current) =>
+        current
+          ? {
+              ...current,
+              state: payload.state,
+              render_started_at: payload.render_started_at,
+              render_progress: payload.render_progress,
+              render_retry_at: payload.render_retry_at,
+            }
+          : current,
+      );
+      setNow(Date.now());
+    },
+    onEpisode: (incoming, type) => {
+      setEpisode((current) => (current ? { ...current, ...incoming } : incoming));
+      setNow(Date.now());
+      if (type === "render.completed" || type === "render.failed") {
+        api<SceneRenderRow[]>(`/api/episodes/${id}/scenes`).then(setScenes).catch(() => {});
       }
-      pollTimer = setTimeout(poll, 2000);
-    }
-    pollTimer = setTimeout(poll, 2000);
-    return () => {
-      controller.abort();
-      clearInterval(clock);
-      clearTimeout(pollTimer);
-    };
-  }, [id, rendering, previewRender]);
+    },
+    onResync: () => {
+      syncEpisode().catch(() => {});
+    },
+  });
 
   useEffect(() => {
     setVideoUrl("");
@@ -141,6 +165,7 @@ export default function ProductionDetailPage() {
   if (!episode) return error ? <Banner tone="bad">{error}</Banner> : <p role="status">Loading production…</p>;
   const failure = episode.qc_report?.failures?.length ? episode.qc_report.failures : episode.error ? [episode.error] : [];
   const canRender = stalled || ["script_approved", "qc_failed", "qc_passed", "approved_for_upload"].includes(episode.state);
+  const showPublishPanel = ["approved_for_upload", "uploaded_private", "unlisted", "scheduled", "public"].includes(episode.state);
   const rc = (episode.render_config || {}) as Record<string, unknown>;
 
   return (
@@ -150,8 +175,8 @@ export default function ProductionDetailPage() {
         title={episode.title || "Short"}
         action={
           episode.state === "approved_for_upload" ? (
-            <Link className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white" href="/publishing">
-              Go to Publishing →
+            <Link className="rounded-full border border-line bg-card px-4 py-2 text-sm font-medium hover:border-ink/40" href={`/publishing?episode=${episode.id}`}>
+              Open Publishing Queue →
             </Link>
           ) : null
         }
@@ -200,6 +225,18 @@ export default function ProductionDetailPage() {
               {episode.has_captions && !rendering && !starting ? <GhostButton onClick={downloadSubtitles}>Download SRT</GhostButton> : null}
             </div>
           </section>
+
+          {showPublishPanel ? (
+            <PublishPanel
+              episodeId={episode.id}
+              connected={youtubeConnected}
+              onPublished={() => {
+                api<Episode>(`/api/episodes/${episode.id}`)
+                  .then(setEpisode)
+                  .catch(() => {});
+              }}
+            />
+          ) : null}
 
           <section className="desk-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">

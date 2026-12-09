@@ -4,6 +4,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import {
+  getRealtimeClient,
+  useConnectionStatus,
+  WebSocketProvider,
+} from "@/lib/realtime";
 
 const WORKFLOW_LINKS: Array<[string, string, string]> = [
   ["/", "Overview", "Home"],
@@ -29,6 +34,38 @@ export const VIDEO_TYPE_LABELS: Record<string, string> = {
   image_based: "Basic Image-Based",
   hybrid: "Hybrid (Multi-Engine)",
 };
+
+function ConnectionBadge() {
+  const { status, reconnectNow } = useConnectionStatus();
+  if (status === "idle") return null;
+
+  const isLive = status === "connected";
+  const isRetrying = status === "connecting" || status === "reconnecting";
+  const dotClass = isLive
+    ? "bg-emerald-400"
+    : isRetrying
+      ? "bg-amber-400 animate-pulse"
+      : "bg-rose-400";
+  const label = isLive ? "Live" : isRetrying ? "Reconnecting…" : "Offline";
+
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-full bg-white/5 px-3 py-1.5 text-[11px] text-[#d7cbb8] lg:rounded-xl">
+      <span className="inline-flex items-center gap-2">
+        <span className={`h-2 w-2 rounded-full ${dotClass}`} />
+        <span>{label}</span>
+      </span>
+      {!isLive ? (
+        <button
+          className="text-[11px] underline decoration-white/30 hover:text-white"
+          onClick={reconnectNow}
+          type="button"
+        >
+          Retry
+        </button>
+      ) : null}
+    </div>
+  );
+}
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -58,74 +95,80 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-[250px_1fr]">
-      <aside className="sticky top-0 z-10 flex gap-2 overflow-x-auto bg-sidebar px-4 py-4 text-paper lg:flex-col lg:gap-1 lg:overflow-visible lg:px-5 lg:py-7">
-        <div className="mr-6 shrink-0 lg:mb-6 lg:mr-0">
-          <p className="text-[11px] uppercase tracking-[0.22em] text-[#d7cbb8]">AI Media Factory</p>
-          <p className="font-display text-3xl leading-none text-[#f6f1e6]">{name}</p>
-          <p className="mt-2 inline-block rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-[#e7dcc8]">
-            Default: {VIDEO_TYPE_LABELS[videoType] || videoType}
+    <WebSocketProvider>
+      <div className="min-h-screen lg:grid lg:grid-cols-[250px_1fr]">
+        <aside className="sticky top-0 z-10 flex gap-2 overflow-x-auto bg-sidebar px-4 py-4 text-paper lg:flex-col lg:gap-1 lg:overflow-visible lg:px-5 lg:py-7">
+          <div className="mr-6 shrink-0 lg:mb-6 lg:mr-0">
+            <p className="text-[11px] uppercase tracking-[0.22em] text-[#d7cbb8]">AI Media Factory</p>
+            <p className="font-display text-3xl leading-none text-[#f6f1e6]">{name}</p>
+            <p className="mt-2 inline-block rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-[#e7dcc8]">
+              Default: {VIDEO_TYPE_LABELS[videoType] || videoType}
+            </p>
+          </div>
+
+          <p className="hidden px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#a99e8d] lg:mt-2 lg:block">
+            Pipeline
           </p>
-        </div>
+          <nav className="flex gap-1 lg:flex-col">
+            {WORKFLOW_LINKS.map(([href, label, step]) => {
+              const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  className={`flex items-center justify-between rounded-full px-3 py-2 text-sm transition lg:rounded-xl ${
+                    active ? "bg-white/15 font-medium text-white" : "text-[#d7cbb8] hover:bg-white/5"
+                  }`}
+                >
+                  <span>{label}</span>
+                  {step !== "Home" ? (
+                    <span className="ml-2 hidden h-5 w-5 items-center justify-center rounded-full bg-white/10 text-[11px] lg:inline-flex">
+                      {step}
+                    </span>
+                  ) : null}
+                </Link>
+              );
+            })}
+          </nav>
 
-        <p className="hidden px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#a99e8d] lg:mt-2 lg:block">
-          Pipeline
-        </p>
-        <nav className="flex gap-1 lg:flex-col">
-          {WORKFLOW_LINKS.map(([href, label, step]) => {
-            const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                className={`flex items-center justify-between rounded-full px-3 py-2 text-sm transition lg:rounded-xl ${
-                  active ? "bg-white/15 font-medium text-white" : "text-[#d7cbb8] hover:bg-white/5"
-                }`}
-              >
-                <span>{label}</span>
-                {step !== "Home" ? (
-                  <span className="ml-2 hidden h-5 w-5 items-center justify-center rounded-full bg-white/10 text-[11px] lg:inline-flex">
-                    {step}
-                  </span>
-                ) : null}
-              </Link>
-            );
-          })}
-        </nav>
+          <p className="hidden px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#a99e8d] lg:mt-5 lg:block">
+            Studio
+          </p>
+          <nav className="flex gap-1 lg:flex-col">
+            {STUDIO_LINKS.map(([href, label]) => {
+              const active = pathname.startsWith(href);
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  className={`rounded-full px-3 py-2 text-sm transition lg:rounded-xl ${
+                    active ? "bg-white/15 font-medium text-white" : "text-[#d7cbb8] hover:bg-white/5"
+                  }`}
+                >
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
 
-        <p className="hidden px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#a99e8d] lg:mt-5 lg:block">
-          Studio
-        </p>
-        <nav className="flex gap-1 lg:flex-col">
-          {STUDIO_LINKS.map(([href, label]) => {
-            const active = pathname.startsWith(href);
-            return (
-              <Link
-                key={href}
-                href={href}
-                className={`rounded-full px-3 py-2 text-sm transition lg:rounded-xl ${
-                  active ? "bg-white/15 font-medium text-white" : "text-[#d7cbb8] hover:bg-white/5"
-                }`}
-              >
-                {label}
-              </Link>
-            );
-          })}
-        </nav>
-
-        <button
-          className="ml-auto shrink-0 rounded-full border border-white/15 px-3 py-2 text-sm text-[#d7cbb8] hover:bg-white/10 lg:ml-0 lg:mt-auto"
-          onClick={() => {
-            sessionStorage.removeItem("mf_token");
-            router.replace("/login");
-          }}
-          type="button"
-        >
-          Log out
-        </button>
-      </aside>
-      <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-8">{children}</main>
-    </div>
+          <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0 lg:mt-auto lg:flex-col lg:items-stretch">
+            <ConnectionBadge />
+            <button
+              className="shrink-0 rounded-full border border-white/15 px-3 py-2 text-sm text-[#d7cbb8] hover:bg-white/10"
+              onClick={() => {
+                getRealtimeClient().disconnect();
+                sessionStorage.removeItem("mf_token");
+                router.replace("/login");
+              }}
+              type="button"
+            >
+              Log out
+            </button>
+          </div>
+        </aside>
+        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-8">{children}</main>
+      </div>
+    </WebSocketProvider>
   );
 }
 

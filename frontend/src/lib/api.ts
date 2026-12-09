@@ -1,5 +1,18 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
+export function getWsBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_WS_URL;
+  if (configured) return configured.replace(/\/+$/, "");
+  const base = API_URL.replace(/\/+$/, "");
+  if (base.startsWith("https://")) return `wss://${base.slice("https://".length)}`;
+  if (base.startsWith("http://")) return `ws://${base.slice("http://".length)}`;
+  if (typeof window !== "undefined") {
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${protocol}//${window.location.host}${base.startsWith("/") ? base : `/${base}`}`;
+  }
+  return base;
+}
+
 export type Breakdown = {
   momentum?: number;
   audience_interest?: number;
@@ -250,6 +263,57 @@ export type Snapshot = {
   error: string | null;
 };
 
+export type YouTubeCategory = {
+  id: string;
+  name: string;
+};
+
+export type PublishJob = {
+  id: string;
+  episode_id: string;
+  title?: string | null;
+  status: "pending" | "uploading" | "uploaded" | "failed" | string;
+  privacy: "public" | "unlisted" | "private" | "scheduled" | string;
+  scheduled_for: string | null;
+  youtube_video_id: string | null;
+  youtube_url: string | null;
+  error: string | null;
+  detail: string | null;
+  progress?: number;
+  stage?: string | null;
+  created_at?: string | null;
+};
+
+export type PublishStatus = {
+  episode_id: string;
+  status: "idle" | "pending" | "uploading" | "uploaded" | "failed" | string;
+  progress: number;
+  stage: string | null;
+  privacy: string | null;
+  scheduled_for: string | null;
+  youtube_video_id: string | null;
+  youtube_url: string | null;
+  error: string | null;
+  detail: string | null;
+};
+
+export type PublishSettings = {
+  episode_id: string;
+  state: string;
+  title: string;
+  description: string;
+  tags: string[];
+  category_id: string;
+  made_for_kids: boolean;
+  has_thumbnail: boolean;
+  has_video: boolean;
+  duration_seconds: number | null;
+  youtube_video_id: string | null;
+  youtube_url: string | null;
+  job: Omit<PublishJob, "episode_id"> | null;
+  categories: YouTubeCategory[];
+};
+
 function detailMessage(body: unknown, fallback: string) {
   if (!body || typeof body !== "object" || !("detail" in body)) return fallback;
   const detail = (body as { detail: unknown }).detail;
@@ -305,6 +369,12 @@ export async function login(username: string, password: string) {
   if (!response.ok) throw new Error(detailMessage(body, "Login failed"));
   sessionStorage.setItem("mf_token", body.token);
   return body as { username: string; token: string };
+}
+
+export async function createWsTicket() {
+  return api<{ ticket: string; expires_in: number }>("/api/auth/ws-ticket", {
+    method: "POST",
+  });
 }
 
 export async function mediaBlob(episodeId: string, kind: string, signal?: AbortSignal) {

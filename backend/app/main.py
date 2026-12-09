@@ -12,6 +12,7 @@ from app.core.errors import AppError
 from app.core.logging import configure_logging
 from app.modules.channels.service import seed_if_needed
 from app.modules.channels.topic_catalog import ensure_topic_catalog
+from app.realtime import connection_manager, event_bus, realtime_router
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,12 @@ async def lifespan(_app: FastAPI):
         logger.exception("Database is not ready. Run alembic upgrade head.")
     finally:
         db.close()
-    yield
+    await event_bus.start(connection_manager)
+    try:
+        yield
+    finally:
+        await connection_manager.close_all(code=1001, reason="Server shutting down")
+        await event_bus.stop()
 
 
 def create_app() -> FastAPI:
@@ -56,6 +62,7 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
 
     app.include_router(router, prefix="/api")
+    app.include_router(realtime_router, prefix="/api")
     return app
 
 

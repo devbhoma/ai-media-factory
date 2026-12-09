@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Banner, PageHeader, PrimaryButton } from "@/components/Shell";
 import { api } from "@/lib/api";
+import { useRealtimeEvent, useRealtimeReconnect } from "@/lib/realtime";
 
 type Row = {
   id: string;
@@ -25,18 +26,26 @@ export default function AnalyticsPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
 
-  async function load() {
+  const load = useCallback(async () => {
     const [analytics, recs] = await Promise.all([
       api<Row[]>("/api/analytics"),
       api<Recommendation[]>("/api/recommendations"),
     ]);
     setRows(analytics);
     setRecommendations(recs);
-  }
+  }, []);
 
   useEffect(() => {
     load().catch((err) => setError(err.message));
-  }, []);
+  }, [load]);
+
+  useRealtimeEvent("analytics.collected", () => {
+    load().catch(() => {});
+  });
+
+  useRealtimeReconnect(() => {
+    load().catch(() => {});
+  });
 
   async function collect() {
     setError("");

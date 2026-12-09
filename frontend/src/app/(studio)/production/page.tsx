@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { renderLabel } from "@/components/RenderProgress";
 import { Banner, EmptyState, PageHeader, StatusBadge, VIDEO_TYPE_LABELS, WorkflowBar } from "@/components/Shell";
 import { api, Episode } from "@/lib/api";
+import { useEpisodeUpdates } from "@/lib/realtime";
 
 const FILTERS: Array<[string, string]> = [
   ["all", "All"],
@@ -16,7 +17,7 @@ const FILTERS: Array<[string, string]> = [
 ];
 
 function stateTone(state: string): "good" | "warn" | "bad" | "accent" | "neutral" {
-  if (state === "qc_passed" || state === "approved_for_upload" || state === "uploaded_private") return "good";
+  if (["qc_passed", "approved_for_upload", "uploaded_private", "unlisted", "scheduled", "public"].includes(state)) return "good";
   if (state === "rendering") return "accent";
   if (state === "qc_failed") return "bad";
   return "neutral";
@@ -28,31 +29,55 @@ export default function ProductionPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const loadEpisodes = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const rows = await api<Episode[]>("/api/episodes", { signal });
+      if (signal?.aborted) return;
+      setEpisodes(rows);
+      setError("");
+    } catch (err) {
+      if (signal?.aborted) return;
+      setError(err instanceof Error ? err.message : "Could not load episodes");
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
-    const { signal } = controller;
-    let timer: ReturnType<typeof setTimeout>;
-    async function refresh() {
-      try {
-        const rows = await api<Episode[]>("/api/episodes", { signal });
-        if (signal.aborted) return;
-        setEpisodes(rows);
-        setError("");
-        if (!rows.some((episode) => episode.state === "rendering")) return;
-      } catch (err) {
-        if (signal.aborted) return;
-        setError(err instanceof Error ? err.message : "Could not load episodes");
-      } finally {
-        if (!signal.aborted) setLoading(false);
-      }
-      if (!signal.aborted) timer = setTimeout(refresh, 3000);
-    }
-    refresh();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, []);
+    loadEpisodes(controller.signal);
+    return () => controller.abort();
+  }, [loadEpisodes]);
+
+  useEpisodeUpdates({
+    onProgress: (payload) => {
+      setEpisodes((current) =>
+        current.map((ep) =>
+          ep.id === payload.episode_id
+            ? {
+                ...ep,
+                state: payload.state,
+                render_started_at: payload.render_started_at,
+                render_progress: payload.render_progress,
+                render_retry_at: payload.render_retry_at,
+              }
+            : ep,
+        ),
+      );
+    },
+    onEpisode: (incoming) => {
+      setEpisodes((current) => {
+        const idx = current.findIndex((ep) => ep.id === incoming.id);
+        if (idx === -1) return [incoming, ...current];
+        const next = [...current];
+        next[idx] = { ...next[idx], ...incoming };
+        return next;
+      });
+    },
+    onResync: () => {
+      loadEpisodes();
+    },
+  });
 
   const visible = filter === "all" ? episodes : episodes.filter((ep) => ep.state === filter);
 

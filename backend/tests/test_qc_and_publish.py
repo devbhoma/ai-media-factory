@@ -195,7 +195,36 @@ def test_schedule_requires_a_future_time(db, tmp_path):
     with pytest.raises(AppError):
         publish_episode(db, episode.id, privacy="scheduled", publish_at=utcnow() - timedelta(hours=1), uploader=lambda **kwargs: "x")
     with pytest.raises(AppError):
-        publish_episode(db, episode.id, privacy="public", publish_at=None, uploader=lambda **kwargs: "x")
+        publish_episode(db, episode.id, privacy="invalid", publish_at=None, uploader=lambda **kwargs: "x")
+
+    captured = {}
+
+    def public_uploader(**kwargs):
+        captured.update(kwargs)
+        return ("pub123", None)
+
+    job = publish_episode(
+        db,
+        episode.id,
+        privacy="public",
+        publish_at=None,
+        title="Updated Public Title",
+        description="Updated description for YouTube",
+        tags=["curiosity", "facts", "#shorts"],
+        category_id="27",
+        uploader=public_uploader,
+    )
+    assert job.youtube_video_id == "pub123"
+    assert job.privacy == "public"
+    assert captured["privacy"] == "public"
+    assert captured["title"] == "Updated Public Title"
+    assert captured["description"] == "Updated description for YouTube"
+    assert captured["tags"] == ["curiosity", "facts", "shorts"]
+    assert captured["category_id"] == "27"
+    db.refresh(episode)
+    assert episode.state == "public"
+    db.refresh(script)
+    assert script.title == "Updated Public Title"
 
 
 def test_renderer_rejects_unapproved_script(db):

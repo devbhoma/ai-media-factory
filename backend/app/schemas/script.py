@@ -265,6 +265,44 @@ class StageBackground(BaseModel):
         return data
 
 
+_VALID_SFX_CUES = frozenset({"whoosh", "thud", "pop", "ding", "laugh", "step", "suspense", "success"})
+_VALID_CAMERA_ANGLES = frozenset({"wide", "medium", "close_up", "low_angle", "over_shoulder", "orbit"})
+_VALID_STORY_BEATS = frozenset({"intro", "inciting", "rising", "climax", "resolution"})
+_VALID_TRANSITIONS = frozenset({"cut", "fade", "whip_pan", "zoom_punch"})
+_VALID_VISUAL_ROLES = frozenset({"image", "graphic", "punch_in"})
+_VALID_MOTIONS = frozenset({"zoom_in", "zoom_out", "pan_left", "snap"})
+
+
+def _clamp_float(value: Any, lo: float, hi: float, default: float) -> float:
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, num))
+
+
+def _coerce_sfx_cue(raw: Any) -> str:
+    if isinstance(raw, str):
+        key = raw.strip().lower()
+        if key in _VALID_SFX_CUES:
+            return key
+        if any(w in key for w in ("crash", "boom", "bang", "slam", "hit", "bonk", "fall", "drop", "impact", "thump")):
+            return "thud"
+        if any(w in key for w in ("swoosh", "whoosh", "wind", "zip", "dash", "slide", "swipe", "fly")):
+            return "whoosh"
+        if any(w in key for w in ("beep", "bell", "chime", "ring", "ping", "alarm", "alert", "spark")):
+            return "ding"
+        if any(w in key for w in ("giggle", "chuckle", "haha", "funny", "boing", "squeak", "honk")):
+            return "laugh"
+        if any(w in key for w in ("walk", "foot", "run", "stomp", "march")):
+            return "step"
+        if any(w in key for w in ("tense", "dramatic", "gasp", "ominous", "dun", "shock", "glitch", "buzz", "fail", "error")):
+            return "suspense"
+        if any(w in key for w in ("win", "yay", "cheer", "fanfare", "ta-da", "tada", "level", "victory")):
+            return "success"
+    return "pop"
+
+
 class ActorBeat(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -291,6 +329,24 @@ class ActorBeat(BaseModel):
             out["pose"] = "talk"
         if out.get("expression") not in _VALID_EXPRESSIONS:
             out["expression"] = "neutral"
+        if out.get("facing") not in {"left", "right"}:
+            out["facing"] = "right"
+        if "x" in out:
+            out["x"] = _clamp_float(out["x"], 0.0, 1.0, 0.5)
+        if "y" in out:
+            out["y"] = _clamp_float(out["y"], 0.05, 0.95, 0.72)
+        if "scale" in out:
+            out["scale"] = _clamp_float(out["scale"], 0.35, 2.2, 1.0)
+        if out.get("target_x") is not None:
+            out["target_x"] = _clamp_float(out["target_x"], 0.0, 1.0, 0.5)
+        if out.get("target_y") is not None:
+            out["target_y"] = _clamp_float(out["target_y"], 0.05, 0.95, 0.72)
+        if isinstance(out.get("dialogue"), str):
+            out["dialogue"] = out["dialogue"][:240]
+        if isinstance(out.get("character_id"), str):
+            out["character_id"] = out["character_id"].strip()[:40] or "hero"
+        if isinstance(out.get("interact_with"), str):
+            out["interact_with"] = out["interact_with"].strip()[:40] or None
         return out
 
 
@@ -308,9 +364,19 @@ class PropBeat(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def coerce_prop(cls, data: Any) -> Any:
-        if isinstance(data, dict) and data.get("kind") not in _VALID_PROPS:
-            return {**data, "kind": "book"}
-        return data
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        if out.get("kind") not in _VALID_PROPS:
+            out["kind"] = "book"
+        if isinstance(out.get("label"), str):
+            out["label"] = out["label"][:48]
+        for key, default in (("from_x", 0.35), ("from_y", 0.64), ("to_x", 0.62), ("to_y", 0.60)):
+            if key in out:
+                out[key] = _clamp_float(out[key], 0.0, 1.0, default)
+        if "trigger_at_pct" in out:
+            out["trigger_at_pct"] = _clamp_float(out["trigger_at_pct"], 0.0, 0.95, 0.15)
+        return out
 
 
 class CameraKeyframes(BaseModel):
@@ -324,6 +390,23 @@ class CameraKeyframes(BaseModel):
     end_zoom: float = Field(default=1.08, ge=0.8, le=2.2)
     shake: float = Field(default=0.0, ge=0.0, le=1.0)
 
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_camera(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        for key in ("start_x", "start_y", "end_x", "end_y"):
+            if key in out:
+                out[key] = _clamp_float(out[key], 0.0, 1.0, 0.5)
+        if "start_zoom" in out:
+            out["start_zoom"] = _clamp_float(out["start_zoom"], 0.8, 2.2, 1.0)
+        if "end_zoom" in out:
+            out["end_zoom"] = _clamp_float(out["end_zoom"], 0.8, 2.2, 1.08)
+        if "shake" in out:
+            out["shake"] = _clamp_float(out["shake"], 0.0, 1.0, 0.0)
+        return out
+
 
 class SfxEvent(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -331,6 +414,19 @@ class SfxEvent(BaseModel):
     cue: SfxCueName = "pop"
     at_pct: float = Field(default=0.1, ge=0.0, le=0.98)
     volume: float = Field(default=0.55, ge=0.05, le=1.0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_sfx(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        out["cue"] = _coerce_sfx_cue(out.get("cue"))
+        if "at_pct" in out:
+            out["at_pct"] = _clamp_float(out["at_pct"], 0.0, 0.98, 0.1)
+        if "volume" in out:
+            out["volume"] = _clamp_float(out["volume"], 0.05, 1.0, 0.55)
+        return out
 
 
 class Scene(BaseModel):
@@ -359,9 +455,35 @@ class Scene(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def infer_legacy_image_role(cls, value):
-        if isinstance(value, dict) and "visual_role" not in value and len(str(value.get("visual_prompt") or "").strip()) >= 8:
-            return {**value, "visual_role": "image"}
-        return value
+        if not isinstance(value, dict):
+            return value
+        out = dict(value)
+        if "visual_role" not in out and len(str(out.get("visual_prompt") or "").strip()) >= 8:
+            out["visual_role"] = "image"
+        elif out.get("visual_role") not in _VALID_VISUAL_ROLES:
+            out["visual_role"] = "image"
+        if "motion" in out and out.get("motion") not in _VALID_MOTIONS:
+            out["motion"] = "zoom_in"
+        if "camera_angle" in out and out.get("camera_angle") not in _VALID_CAMERA_ANGLES:
+            angle = str(out.get("camera_angle") or "").lower().replace("-", "_").replace(" ", "_")
+            out["camera_angle"] = angle if angle in _VALID_CAMERA_ANGLES else "medium"
+        if out.get("story_beat") is not None and out.get("story_beat") not in _VALID_STORY_BEATS:
+            out["story_beat"] = None
+        if "transition_in" in out and out.get("transition_in") not in _VALID_TRANSITIONS:
+            out["transition_in"] = "cut"
+        if "duration_seconds" in out:
+            out["duration_seconds"] = _clamp_float(out["duration_seconds"], 1.0, 12.0, 4.0)
+        if isinstance(out.get("on_screen_text"), str):
+            out["on_screen_text"] = out["on_screen_text"][:120]
+        if isinstance(out.get("setting_description"), str):
+            out["setting_description"] = out["setting_description"][:320]
+        if isinstance(out.get("action_description"), str):
+            out["action_description"] = out["action_description"][:320]
+        if isinstance(out.get("music_mood"), str):
+            out["music_mood"] = out["music_mood"][:40]
+        if isinstance(out.get("dialogue_speaker"), str):
+            out["dialogue_speaker"] = out["dialogue_speaker"][:40]
+        return out
 
     @model_validator(mode="after")
     def image_beats_need_a_subject(self):

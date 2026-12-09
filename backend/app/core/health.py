@@ -27,12 +27,18 @@ def check_redis(url: str | None = None) -> tuple[bool, str | None]:
 
 
 def health_status() -> tuple[dict, int]:
+    from app.realtime import connection_manager, event_bus
+
     database_ok, database_error = check_database()
     redis_ok, redis_error = check_redis()
     body = {
         "database": database_ok,
         "redis": redis_ok,
         "environment": get_settings().app_env,
+        "realtime": {
+            **event_bus.stats(),
+            **connection_manager.stats(),
+        },
     }
     if database_error:
         body["database_error"] = database_error

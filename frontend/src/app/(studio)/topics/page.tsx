@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Banner, EmptyState, GhostButton, PageHeader, PrimaryButton, StatusBadge, VIDEO_TYPE_LABELS, WorkflowBar } from "@/components/Shell";
 import { api, Topic, VideoType } from "@/lib/api";
+import { useResearchUpdates } from "@/lib/realtime";
 
 const PIPELINE_HINTS: Record<string, string> = {
   "2d_animated": "Articulated 2D characters walking, gesturing & lip-syncing in living animated environments.",
@@ -62,15 +63,26 @@ export default function TopicsPage() {
   const [draftShowTitle, setDraftShowTitle] = useState(false);
   const [draftShowOnScreen, setDraftShowOnScreen] = useState(false);
 
-  async function load() {
+  const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: "300" });
     if (statusFilter !== "active") params.set("status", statusFilter);
     setTopics(await api<Topic[]>(`/api/topics?${params.toString()}`));
-  }
+  }, [statusFilter]);
 
   useEffect(() => {
     load().catch((err) => setError(err.message));
-  }, [statusFilter]);
+  }, [load]);
+
+  useResearchUpdates({
+    onSnapshot: (_snapshot, type) => {
+      if (type === "research.completed") {
+        load().catch(() => {});
+      }
+    },
+    onResync: () => {
+      load().catch(() => {});
+    },
+  });
 
   async function act(id: string, action: "accept" | "dismiss") {
     setError("");

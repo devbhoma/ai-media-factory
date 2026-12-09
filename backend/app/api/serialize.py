@@ -142,16 +142,22 @@ def episode_out(episode: Episode, title: str | None = None) -> dict:
     }
 
 
-def job_out(job: PublishingJob) -> dict:
+def job_out(job: PublishingJob, *, title: str | None = None, progress: int | None = None, stage: str | None = None) -> dict:
+    youtube_url = f"https://www.youtube.com/watch?v={job.youtube_video_id}" if job.youtube_video_id else None
+    resolved_progress = progress if progress is not None else (100 if job.status == "uploaded" else 0)
     return {
         "id": str(job.id),
         "episode_id": str(job.episode_id),
+        "title": title,
         "status": job.status,
         "privacy": job.privacy,
         "scheduled_for": iso(job.scheduled_for),
         "youtube_video_id": job.youtube_video_id,
+        "youtube_url": youtube_url,
         "error": job.error,
         "detail": job.detail,
+        "progress": resolved_progress,
+        "stage": stage,
         "created_at": iso(job.created_at),
     }
 

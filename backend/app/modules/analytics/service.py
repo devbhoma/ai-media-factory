@@ -10,6 +10,7 @@ from app.modules.analytics.recommendations import Performance, build_recommendat
 from app.modules.channels.service import current_channel
 from app.modules.costs.service import record_usage
 from app.modules.publishing.oauth import load_credentials
+from app.realtime import EventType, build_event, publish_event
 
 
 def due_windows(published_at, existing: set[str], now) -> list[str]:
@@ -44,7 +45,7 @@ def collect_channel_analytics(db, client=None, now=None) -> dict:
                 Episode.channel_id == channel.id,
                 Episode.youtube_video_id.is_not(None),
                 Episode.published_at.is_not(None),
-                Episode.state.in_(("uploaded_private", "scheduled", "public")),
+                Episode.state.in_(("uploaded_private", "unlisted", "scheduled", "public")),
             )
         ).all()
     )
@@ -88,6 +89,15 @@ def collect_channel_analytics(db, client=None, now=None) -> dict:
     db.flush()
     created = _store_recommendations(db, channel.id)
     db.commit()
+    publish_event(
+        build_event(
+            EventType.ANALYTICS_COLLECTED,
+            channel_id=channel.id,
+            entity_type="analytics",
+            entity_id=channel.id,
+            payload={"snapshots_added": added, "recommendations": len(created)},
+        )
+    )
     return {"snapshots_added": added, "recommendations": created}
 
 

@@ -68,6 +68,12 @@ class Settings(BaseSettings):
     piper_model: str = ""
     music_bed_path: str = ""
     font_path: str = ""
+    ws_ticket_ttl_seconds: int = 60
+    ws_heartbeat_timeout_seconds: int = 65
+    ws_max_connections_per_user: int = 10
+    ws_stream_maxlen: int = 200
+    ws_stream_ttl_seconds: int = 900
+    ws_max_inbound_bytes: int = 4096
 
     @property
     def cors_origin_list(self) -> list[str]:

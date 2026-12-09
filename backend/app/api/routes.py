@@ -1,8 +1,9 @@
+import logging
 import uuid
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Response, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import case, func, select
@@ -44,7 +45,15 @@ from app.modules.channels.service import (
 from app.modules.content_planning.service import accept_topic, add_topic, calendar, dismiss_topic
 from app.modules.costs.service import cost_summary
 from app.modules.publishing.oauth import authorization_url, build_flow, read_oauth_state, save_token
-from app.modules.publishing.service import publish_episode
+from app.modules.publishing.service import (
+    get_publish_progress,
+    get_publish_settings,
+    live_progress_for,
+    publish_episode,
+    save_custom_thumbnail,
+    start_publish_episode,
+    update_publish_settings,
+)
 from app.modules.script_generation.jobs import latest_drafts, queue_draft, run_draft, start_draft
 from app.modules.script_generation.service import approve_script, reject_script, reopen_script, update_script
 from app.modules.trend_research.service import start_research
@@ -113,6 +122,18 @@ class DraftScriptBody(BaseModel):
 class PublishBody(BaseModel):
     privacy: str = "private"
     publish_at: datetime | None = None
+    title: str | None = None
+    description: str | None = None
+    tags: list[str] | None = None
+    category_id: str | None = None
+    async_upload: bool = False
+
+
+class PublishSettingsBody(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    tags: list[str] | None = None
+    category_id: str | None = None
 
 
 @router.get("/health")
@@ -206,7 +227,7 @@ def overview(db=Depends(get_db), _user: str = Depends(get_current_user)):
             .select_from(Episode)
             .where(
                 Episode.channel_id == channel.id,
-                Episode.state.in_(("uploaded_private", "scheduled", "public")),
+                Episode.state.in_(("uploaded_private", "unlisted", "scheduled", "public")),
             )
         )
         or 0,
@@ -520,10 +541,83 @@ def post_approve_upload(episode_id: uuid.UUID, db=Depends(get_db), _user: str = 
     return episode_out(episode, script.title if script else None)
 
 
+@router.get("/episodes/{episode_id}/publish/settings")
+def get_episode_publish_settings(episode_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    return get_publish_settings(db, episode_id)
+
+
+@router.patch("/episodes/{episode_id}/publish/settings")
+def patch_episode_publish_settings(
+    episode_id: uuid.UUID,
+    body: PublishSettingsBody,
+    db=Depends(get_db),
+    _user: str = Depends(get_current_user),
+):
+    return update_publish_settings(
+        db,
+        episode_id,
+        title=body.title,
+        description=body.description,
+        tags=body.tags,
+        category_id=body.category_id,
+    )
+
+
+@router.post("/episodes/{episode_id}/thumbnail")
+async def post_episode_thumbnail(
+    episode_id: uuid.UUID,
+    file: UploadFile = File(...),
+    db=Depends(get_db),
+    _user: str = Depends(get_current_user),
+):
+    content = await file.read()
+    return save_custom_thumbnail(
+        db,
+        episode_id,
+        content=content,
+        content_type=file.content_type,
+        filename=file.filename,
+    )
+
+
+@router.get("/episodes/{episode_id}/publish/status")
+def get_episode_publish_status(episode_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    return get_publish_progress(db, episode_id)
+
+
 @router.post("/episodes/{episode_id}/publish")
 def post_publish(episode_id: uuid.UUID, body: PublishBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
-    job = publish_episode(db, episode_id, privacy=body.privacy, publish_at=body.publish_at)
-    return job_out(job)
+    if body.async_upload:
+        job = start_publish_episode(
+            db,
+            episode_id,
+            privacy=body.privacy,
+            publish_at=body.publish_at,
+            title=body.title,
+            description=body.description,
+            tags=body.tags,
+            category_id=body.category_id,
+        )
+    else:
+        job = publish_episode(
+            db,
+            episode_id,
+            privacy=body.privacy,
+            publish_at=body.publish_at,
+            title=body.title,
+            description=body.description,
+            tags=body.tags,
+            category_id=body.category_id,
+        )
+    live = live_progress_for(job.episode_id)
+    episode = db.get(Episode, job.episode_id)
+    script = db.get(Script, episode.script_id) if episode else None
+    return job_out(
+        job,
+        title=script.title if script else None,
+        progress=live.get("progress") if live and job.status == "uploading" else None,
+        stage=live.get("stage") if live and job.status == "uploading" else None,
+    )
 
 
 @router.get("/publishing/jobs")
@@ -534,7 +628,24 @@ def list_jobs(db=Depends(get_db), _user: str = Depends(get_current_user)):
         .where(PublishingJob.channel_id == channel.id)
         .order_by(PublishingJob.created_at.desc())
     ).all()
-    return [job_out(row) for row in rows]
+    episodes = {
+        ep.id: ep
+        for ep in db.scalars(select(Episode).where(Episode.channel_id == channel.id)).all()
+    }
+    titles = _titles(db, [ep.script_id for ep in episodes.values()])
+    result = []
+    for row in rows:
+        ep = episodes.get(row.episode_id)
+        live = live_progress_for(row.episode_id)
+        result.append(
+            job_out(
+                row,
+                title=titles.get(ep.script_id) if ep else None,
+                progress=live.get("progress") if live and row.status == "uploading" else None,
+                stage=live.get("stage") if live and row.status == "uploading" else None,
+            )
+        )
+    return result
 
 
 @router.get("/youtube/status")
@@ -560,6 +671,7 @@ def youtube_callback(code: str | None = None, state: str | None = None, error: s
         flow.fetch_token(code=code)
         save_token(db, channel_id, flow.credentials)
     except Exception:
+        logging.getLogger(__name__).exception("YouTube OAuth callback failed")
         return RedirectResponse(f"{settings.frontend_origin}/settings?youtube=error")
     return RedirectResponse(f"{settings.frontend_origin}/settings?youtube=connected")
 

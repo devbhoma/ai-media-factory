@@ -17,6 +17,15 @@ Research about 30–50 signals, score them, draft up to 10 scripts, and render t
 
 ## Setup
 
+That runs the following, from the backend directory:
+
+```bash
+cd backend && ../.venv/bin/uvicorn app.main:app --reload --port 8000
+cd backend && ../.venv/bin/alembic upgrade head
+source .venv/bin/activate
+
+```
+
 ```bash
 cp .env.example .env
 # Set AUTH_SECRET and ADMIN_PASSWORD before anyone else can open the dashboard.

@@ -1,3 +1,7 @@
+import json
+import logging
+import threading
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -5,89 +9,516 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
+from app.api.serialize import episode_out, job_out
+from app.core.config import get_settings
+from app.core.db import get_session, init_engine
 from app.core.errors import AppError
-from app.core.time import as_utc, utcnow
-from app.integrations.youtube_publish import upload_video
+from app.core.time import as_utc, iso, utcnow
+from app.integrations.youtube_publish import VALID_CATEGORY_IDS, YOUTUBE_CATEGORIES, upload_video
 from app.models import Channel, Episode, PublishingJob, Script
 from app.modules.channels.service import current_channel
 from app.modules.costs.service import record_usage
 from app.modules.publishing.oauth import load_credentials
+from app.realtime import EventType, build_event, publish_event
+
+logger = logging.getLogger(__name__)
+
+VALID_PRIVACIES = {"public", "unlisted", "private", "scheduled"}
+MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024  # YouTube thumbnail limit is 2 MB
+ALLOWED_THUMBNAIL_TYPES = {
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+}
+
+UPLOAD_PROGRESS_KEY_PREFIX = "mf:upload_progress:"
+UPLOAD_PROGRESS_TTL_SECONDS = 3600
+PROGRESS_EMIT_MIN_INTERVAL_SECONDS = 0.25
+
+_PROGRESS_LOCK = threading.Lock()
+_UPLOAD_PROGRESS: dict[str, dict] = {}
+_LAST_PROGRESS_EMIT: dict[str, tuple[float, int, str | None]] = {}
+_REDIS_PROGRESS_CLIENT = None
 
 
-def publish_episode(
+def _progress_redis():
+    global _REDIS_PROGRESS_CLIENT
+    settings = get_settings()
+    if settings.app_env == "test":
+        return None
+    if _REDIS_PROGRESS_CLIENT is None:
+        import redis
+
+        _REDIS_PROGRESS_CLIENT = redis.Redis.from_url(
+            settings.redis_url,
+            decode_responses=True,
+            socket_connect_timeout=1.0,
+            socket_timeout=1.0,
+        )
+    return _REDIS_PROGRESS_CLIENT
+
+
+def youtube_url_for(video_id: str | None) -> str | None:
+    return f"https://www.youtube.com/watch?v={video_id}" if video_id else None
+
+
+def _set_progress(episode_id: uuid.UUID, **fields) -> dict:
+    key = str(episode_id)
+    with _PROGRESS_LOCK:
+        entry = dict(_UPLOAD_PROGRESS.get(key, {}))
+        entry.update(fields)
+        entry["updated_at"] = iso(utcnow())
+        _UPLOAD_PROGRESS[key] = entry
+        snapshot = dict(entry)
+    try:
+        client = _progress_redis()
+        if client is not None:
+            client.setex(f"{UPLOAD_PROGRESS_KEY_PREFIX}{key}", UPLOAD_PROGRESS_TTL_SECONDS, json.dumps(snapshot))
+    except Exception:
+        pass
+    return snapshot
+
+
+def live_progress_for(episode_id: uuid.UUID | str) -> dict | None:
+    key = str(episode_id)
+    try:
+        client = _progress_redis()
+        if client is not None:
+            raw = client.get(f"{UPLOAD_PROGRESS_KEY_PREFIX}{key}")
+            if raw:
+                return json.loads(raw)
+    except Exception:
+        pass
+    with _PROGRESS_LOCK:
+        entry = _UPLOAD_PROGRESS.get(key)
+        return dict(entry) if entry else None
+
+
+def _publish_status_payload(
+    episode: Episode,
+    job: PublishingJob,
+    *,
+    status: str,
+    progress: int,
+    stage: str | None,
+    error: str | None = None,
+    detail: str | None = None,
+    youtube_video_id: str | None = None,
+) -> dict:
+    video_id = youtube_video_id or job.youtube_video_id or episode.youtube_video_id
+    return {
+        "episode_id": str(episode.id),
+        "status": status,
+        "progress": progress,
+        "stage": stage,
+        "privacy": job.privacy,
+        "scheduled_for": iso(job.scheduled_for),
+        "youtube_video_id": video_id,
+        "youtube_url": youtube_url_for(video_id),
+        "error": error,
+        "detail": detail,
+    }
+
+
+def _should_emit_progress(episode_id: uuid.UUID, progress: int, stage: str | None) -> bool:
+    key = str(episode_id)
+    now = time.monotonic()
+    with _PROGRESS_LOCK:
+        last = _LAST_PROGRESS_EMIT.get(key)
+        if last is None:
+            _LAST_PROGRESS_EMIT[key] = (now, progress, stage)
+            return True
+        last_ts, last_pct, last_stage = last
+        if (
+            (now - last_ts) >= PROGRESS_EMIT_MIN_INTERVAL_SECONDS
+            or abs(progress - last_pct) >= 2
+            or stage != last_stage
+        ):
+            _LAST_PROGRESS_EMIT[key] = (now, progress, stage)
+            return True
+        return False
+
+
+def _clear_progress_throttle(episode_id: uuid.UUID) -> None:
+    with _PROGRESS_LOCK:
+        _LAST_PROGRESS_EMIT.pop(str(episode_id), None)
+
+
+def _episode_state_for(privacy: str) -> str:
+    if privacy == "scheduled":
+        return "scheduled"
+    if privacy == "public":
+        return "public"
+    if privacy == "unlisted":
+        return "unlisted"
+    return "uploaded_private"
+
+
+def _normalize_tags(tags: list[str] | None) -> list[str]:
+    if tags is None:
+        return []
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in tags:
+        tag = str(raw).strip().lstrip("#")[:30]
+        if not tag:
+            continue
+        lowered = tag.lower()
+        if lowered in seen:
+            continue
+        seen.add(lowered)
+        cleaned.append(tag)
+        if len(cleaned) >= 15:
+            break
+    return cleaned
+
+
+def _apply_metadata_to_script(
+    db,
+    script: Script | None,
+    *,
+    title: str | None = None,
+    description: str | None = None,
+    tags: list[str] | None = None,
+    category_id: str | None = None,
+) -> dict:
+    payload = dict(script.payload) if script and isinstance(script.payload, dict) else {}
+    changed = False
+    if title is not None:
+        cleaned_title = title.strip()
+        if not cleaned_title:
+            raise AppError("Video title cannot be empty")
+        if len(cleaned_title) > 100:
+            raise AppError("Video title must be 100 characters or fewer")
+        payload["title"] = cleaned_title
+        if script is not None:
+            script.title = cleaned_title
+        changed = True
+    if description is not None:
+        cleaned_desc = description.strip()
+        if len(cleaned_desc) > 5000:
+            raise AppError("Video description must be 5,000 characters or fewer")
+        payload["description"] = cleaned_desc
+        changed = True
+    if tags is not None:
+        payload["tags"] = _normalize_tags(tags)
+        changed = True
+    if category_id is not None:
+        if category_id not in VALID_CATEGORY_IDS:
+            raise AppError("Unsupported YouTube category")
+        payload["category_id"] = category_id
+        changed = True
+    if changed and script is not None:
+        script.payload = payload
+        db.add(script)
+    return payload
+
+
+def get_publish_settings(db, episode_id: uuid.UUID) -> dict:
+    channel = current_channel(db)
+    episode = db.get(Episode, episode_id)
+    if episode is None or episode.channel_id != channel.id:
+        raise AppError("Episode not found", 404)
+    script = db.get(Script, episode.script_id)
+    payload = script.payload if script and isinstance(script.payload, dict) else {}
+    job = db.scalars(select(PublishingJob).where(PublishingJob.episode_id == episode.id)).first()
+    live = live_progress_for(episode.id)
+    video_id = episode.youtube_video_id or (job.youtube_video_id if job else None)
+    return {
+        "episode_id": str(episode.id),
+        "state": episode.state,
+        "title": payload.get("title") or (script.title if script else "") or "",
+        "description": payload.get("description") or "",
+        "tags": list(payload.get("tags") or []),
+        "category_id": payload.get("category_id") if payload.get("category_id") in VALID_CATEGORY_IDS else "24",
+        "made_for_kids": bool(channel.made_for_kids),
+        "has_thumbnail": bool(episode.thumbnail_path and Path(episode.thumbnail_path).is_file()),
+        "has_video": bool(episode.video_path and Path(episode.video_path).is_file()),
+        "duration_seconds": episode.duration_seconds,
+        "youtube_video_id": video_id,
+        "youtube_url": youtube_url_for(video_id),
+        "job": {
+            "id": str(job.id),
+            "status": job.status,
+            "privacy": job.privacy,
+            "scheduled_for": iso(job.scheduled_for),
+            "youtube_video_id": job.youtube_video_id,
+            "youtube_url": youtube_url_for(job.youtube_video_id),
+            "error": job.error,
+            "detail": job.detail,
+            "progress": live.get("progress") if live and job.status == "uploading" else (100 if job.status == "uploaded" else 0),
+            "stage": live.get("stage") if live and job.status == "uploading" else None,
+        }
+        if job
+        else None,
+        "categories": YOUTUBE_CATEGORIES,
+    }
+
+
+def update_publish_settings(
+    db,
+    episode_id: uuid.UUID,
+    *,
+    title: str | None = None,
+    description: str | None = None,
+    tags: list[str] | None = None,
+    category_id: str | None = None,
+) -> dict:
+    channel = current_channel(db)
+    episode = db.get(Episode, episode_id)
+    if episode is None or episode.channel_id != channel.id:
+        raise AppError("Episode not found", 404)
+    script = db.get(Script, episode.script_id)
+    if script is None:
+        raise AppError("Script not found for episode", 404)
+    _apply_metadata_to_script(
+        db,
+        script,
+        title=title,
+        description=description,
+        tags=tags,
+        category_id=category_id,
+    )
+    db.commit()
+    return get_publish_settings(db, episode_id)
+
+
+def save_custom_thumbnail(
+    db,
+    episode_id: uuid.UUID,
+    *,
+    content: bytes,
+    content_type: str | None,
+    filename: str | None,
+) -> dict:
+    channel = current_channel(db)
+    episode = db.get(Episode, episode_id)
+    if episode is None or episode.channel_id != channel.id:
+        raise AppError("Episode not found", 404)
+    if not content:
+        raise AppError("Thumbnail file is empty")
+    if len(content) > MAX_THUMBNAIL_BYTES:
+        raise AppError("Thumbnail must be 2 MB or smaller")
+    ext = ALLOWED_THUMBNAIL_TYPES.get((content_type or "").lower())
+    if ext is None and filename:
+        suffix = Path(filename).suffix.lower()
+        if suffix in {".jpg", ".jpeg"}:
+            ext = ".jpg"
+        elif suffix in {".png", ".webp"}:
+            ext = suffix
+    if ext is None:
+        raise AppError("Thumbnail must be a JPG, PNG, or WebP image")
+    root = get_settings().storage_path / "thumbnails"
+    root.mkdir(parents=True, exist_ok=True)
+    target = root / f"{episode.id}-custom{ext}"
+    target.write_bytes(content)
+    episode.thumbnail_path = str(target)
+    db.commit()
+    return {"episode_id": str(episode.id), "has_thumbnail": True}
+
+
+def _validate_and_prepare_job(
     db,
     episode_id: uuid.UUID,
     *,
     privacy: str,
     publish_at: datetime | None,
-    uploader=None,
-) -> PublishingJob:
+    title: str | None = None,
+    description: str | None = None,
+    tags: list[str] | None = None,
+    category_id: str | None = None,
+) -> tuple[Channel, Episode, PublishingJob, dict, bool]:
     channel = current_channel(db)
     episode = db.get(Episode, episode_id)
     if episode is None or episode.channel_id != channel.id:
         raise AppError("Episode not found", 404)
-    if privacy not in {"private", "scheduled"}:
-        raise AppError("Uploads stay private or scheduled. Public auto-publish is off.")
+    if privacy not in VALID_PRIVACIES:
+        raise AppError("Visibility must be public, unlisted, private, or scheduled")
     if privacy == "scheduled":
         if publish_at is None or as_utc(publish_at) <= utcnow():
             raise AppError("Schedule time must be in the future")
     job = db.scalars(select(PublishingJob).where(PublishingJob.episode_id == episode.id)).first()
     if job and job.youtube_video_id:
-        return job
+        return channel, episode, job, {}, True
     if episode.state != "approved_for_upload":
         raise AppError("Approve the video for upload after quality checks pass", 409)
     if not episode.video_path or not Path(episode.video_path).is_file():
         raise AppError("Rendered video file is missing", 409)
+
+    script = db.get(Script, episode.script_id)
+    payload = _apply_metadata_to_script(
+        db,
+        script,
+        title=title,
+        description=description,
+        tags=tags,
+        category_id=category_id,
+    )
+    resolved_title = (payload.get("title") or (script.title if script else "") or "").strip()
+    if not resolved_title:
+        raise AppError("Video title is required before publishing")
+
+    metadata = {
+        "title": resolved_title,
+        "description": payload.get("description") or "",
+        "tags": list(payload.get("tags") or []),
+        "category_id": payload.get("category_id") if payload.get("category_id") in VALID_CATEGORY_IDS else "24",
+    }
+
     if job is None:
         job = PublishingJob(
             episode_id=episode.id,
             channel_id=channel.id,
             status="pending",
             privacy=privacy,
-            scheduled_for=publish_at,
+            scheduled_for=publish_at if privacy == "scheduled" else None,
         )
         db.add(job)
         try:
             db.commit()
         except IntegrityError:
             db.rollback()
-            job = db.scalars(
-                select(PublishingJob).where(PublishingJob.episode_id == episode.id)
-            ).one()
+            job = db.scalars(select(PublishingJob).where(PublishingJob.episode_id == episode.id)).one()
             if job.youtube_video_id:
-                return job
+                return channel, episode, job, metadata, True
     if job.status == "uploading":
         raise AppError("Upload already in progress", 409)
     job.status = "uploading"
     job.privacy = privacy
-    job.scheduled_for = publish_at
+    job.scheduled_for = publish_at if privacy == "scheduled" else None
     job.error = None
+    job.detail = None
     db.commit()
-    script = db.get(Script, episode.script_id)
-    payload = script.payload if script else {}
-    try:
-        if uploader is None:
-            uploader = _real_uploader(db, channel)
-        result = uploader(
-            video_path=episode.video_path,
-            thumbnail_path=episode.thumbnail_path,
-            title=payload.get("title") or script.title,
-            description=payload.get("description") or "",
-            tags=payload.get("tags") or [],
-            made_for_kids=channel.made_for_kids,
-            privacy=privacy,
-            publish_at=publish_at,
+    return channel, episode, job, metadata, False
+
+
+def _execute_upload(
+    db,
+    channel: Channel,
+    episode: Episode,
+    job: PublishingJob,
+    metadata: dict,
+    *,
+    privacy: str,
+    publish_at: datetime | None,
+    uploader,
+) -> PublishingJob:
+    _clear_progress_throttle(episode.id)
+    _set_progress(episode.id, status="uploading", progress=5, stage="Preparing upload…", error=None, detail=None)
+    publish_event(
+        build_event(
+            EventType.PUBLISH_STARTED,
+            channel_id=channel.id,
+            entity_type="publish_job",
+            entity_id=episode.id,
+            payload=_publish_status_payload(
+                episode,
+                job,
+                status="uploading",
+                progress=5,
+                stage="Preparing upload…",
+            ),
         )
-    except AppError:
+    )
+
+    def _on_progress(pct: int, stage: str) -> None:
+        _set_progress(episode.id, status="uploading", progress=pct, stage=stage)
+        if _should_emit_progress(episode.id, pct, stage):
+            publish_event(
+                build_event(
+                    EventType.PUBLISH_PROGRESS,
+                    channel_id=channel.id,
+                    entity_type="publish_job",
+                    entity_id=episode.id,
+                    payload=_publish_status_payload(
+                        episode,
+                        job,
+                        status="uploading",
+                        progress=pct,
+                        stage=stage,
+                    ),
+                )
+            )
+
+    try:
+        kwargs = {
+            "video_path": episode.video_path,
+            "thumbnail_path": episode.thumbnail_path,
+            "title": metadata["title"],
+            "description": metadata["description"],
+            "tags": metadata["tags"],
+            "made_for_kids": channel.made_for_kids,
+            "privacy": privacy,
+            "publish_at": publish_at if privacy == "scheduled" else None,
+            "category_id": metadata["category_id"],
+        }
+        try:
+            result = uploader(**kwargs, progress_callback=_on_progress)
+        except TypeError:
+            # Support test doubles that don't accept progress_callback or category_id
+            try:
+                result = uploader(**kwargs)
+            except TypeError:
+                kwargs.pop("category_id", None)
+                result = uploader(**kwargs)
+    except AppError as exc:
         job.status = "failed"
-        job.error = "Upload did not start"
+        job.error = str(exc) or "Upload did not start"
         db.commit()
+        db.refresh(job)
+        _clear_progress_throttle(episode.id)
+        _set_progress(episode.id, status="failed", progress=0, stage="Upload failed", error=job.error)
+        status_payload = _publish_status_payload(
+            episode,
+            job,
+            status="failed",
+            progress=0,
+            stage="Upload failed",
+            error=job.error,
+        )
+        publish_event(
+            build_event(
+                EventType.PUBLISH_FAILED,
+                channel_id=channel.id,
+                entity_type="publish_job",
+                entity_id=episode.id,
+                payload={
+                    "status": status_payload,
+                    "job": job_out(job, title=metadata.get("title"), progress=0, stage="Upload failed"),
+                },
+            )
+        )
         raise
     except Exception as exc:
         job.status = "failed"
         job.error = str(exc)
         db.commit()
+        db.refresh(job)
+        _clear_progress_throttle(episode.id)
+        _set_progress(episode.id, status="failed", progress=0, stage="Upload failed", error=job.error)
+        status_payload = _publish_status_payload(
+            episode,
+            job,
+            status="failed",
+            progress=0,
+            stage="Upload failed",
+            error=job.error,
+        )
+        publish_event(
+            build_event(
+                EventType.PUBLISH_FAILED,
+                channel_id=channel.id,
+                entity_type="publish_job",
+                entity_id=episode.id,
+                payload={
+                    "status": status_payload,
+                    "job": job_out(job, title=metadata.get("title"), progress=0, stage="Upload failed"),
+                },
+            )
+        )
         raise AppError(f"YouTube upload failed: {exc}", 502) from exc
+
     if isinstance(result, tuple):
         video_id, warning = result
     else:
@@ -96,7 +527,7 @@ def publish_episode(
     job.status = "uploaded"
     job.detail = warning
     episode.youtube_video_id = video_id
-    episode.state = "scheduled" if privacy == "scheduled" else "uploaded_private"
+    episode.state = _episode_state_for(privacy)
     episode.published_at = utcnow()
     record_usage(
         db,
@@ -106,11 +537,326 @@ def publish_episode(
         operation="videos.insert",
         units=1,
         estimated_cost_usd=0,
-        detail={"video_id": video_id},
+        detail={"video_id": video_id, "privacy": privacy},
     )
     db.commit()
     db.refresh(job)
+    db.refresh(episode)
+    _clear_progress_throttle(episode.id)
+    _set_progress(
+        episode.id,
+        status="uploaded",
+        progress=100,
+        stage="Published to YouTube",
+        youtube_video_id=video_id,
+        youtube_url=youtube_url_for(video_id),
+        detail=warning,
+        error=None,
+    )
+    status_payload = _publish_status_payload(
+        episode,
+        job,
+        status="uploaded",
+        progress=100,
+        stage="Published to YouTube",
+        detail=warning,
+        youtube_video_id=video_id,
+    )
+    publish_event(
+        build_event(
+            EventType.PUBLISH_COMPLETED,
+            channel_id=channel.id,
+            entity_type="publish_job",
+            entity_id=episode.id,
+            payload={
+                "status": status_payload,
+                "job": job_out(job, title=metadata.get("title"), progress=100, stage="Published to YouTube"),
+                "episode_state": episode.state,
+            },
+        )
+    )
+    publish_event(
+        build_event(
+            EventType.EPISODE_STATE_CHANGED,
+            channel_id=channel.id,
+            entity_type="episode",
+            entity_id=episode.id,
+            payload=episode_out(episode, metadata.get("title")),
+        )
+    )
     return job
+
+
+def publish_episode(
+    db,
+    episode_id: uuid.UUID,
+    *,
+    privacy: str,
+    publish_at: datetime | None,
+    title: str | None = None,
+    description: str | None = None,
+    tags: list[str] | None = None,
+    category_id: str | None = None,
+    uploader=None,
+) -> PublishingJob:
+    channel, episode, job, metadata, already_uploaded = _validate_and_prepare_job(
+        db,
+        episode_id,
+        privacy=privacy,
+        publish_at=publish_at,
+        title=title,
+        description=description,
+        tags=tags,
+        category_id=category_id,
+    )
+    if already_uploaded:
+        return job
+    if uploader is None:
+        try:
+            uploader = _real_uploader(db, channel)
+        except AppError as exc:
+            job.status = "failed"
+            job.error = str(exc)
+            db.commit()
+            db.refresh(job)
+            _set_progress(episode.id, status="failed", progress=0, stage="Upload failed", error=job.error)
+            status_payload = _publish_status_payload(
+                episode,
+                job,
+                status="failed",
+                progress=0,
+                stage="Upload failed",
+                error=job.error,
+            )
+            publish_event(
+                build_event(
+                    EventType.PUBLISH_FAILED,
+                    channel_id=channel.id,
+                    entity_type="publish_job",
+                    entity_id=episode.id,
+                    payload={
+                        "status": status_payload,
+                        "job": job_out(job, title=metadata.get("title"), progress=0, stage="Upload failed"),
+                    },
+                )
+            )
+            raise
+    return _execute_upload(
+        db,
+        channel,
+        episode,
+        job,
+        metadata,
+        privacy=privacy,
+        publish_at=publish_at,
+        uploader=uploader,
+    )
+
+
+def start_publish_episode(
+    db,
+    episode_id: uuid.UUID,
+    *,
+    privacy: str,
+    publish_at: datetime | None,
+    title: str | None = None,
+    description: str | None = None,
+    tags: list[str] | None = None,
+    category_id: str | None = None,
+) -> PublishingJob:
+    channel, episode, job, metadata, already_uploaded = _validate_and_prepare_job(
+        db,
+        episode_id,
+        privacy=privacy,
+        publish_at=publish_at,
+        title=title,
+        description=description,
+        tags=tags,
+        category_id=category_id,
+    )
+    if already_uploaded:
+        return job
+    try:
+        credentials = load_credentials(db, channel.id)
+    except AppError as exc:
+        job.status = "failed"
+        job.error = str(exc)
+        db.commit()
+        db.refresh(job)
+        _set_progress(episode.id, status="failed", progress=0, stage="Upload failed", error=job.error)
+        status_payload = _publish_status_payload(
+            episode,
+            job,
+            status="failed",
+            progress=0,
+            stage="Upload failed",
+            error=job.error,
+        )
+        publish_event(
+            build_event(
+                EventType.PUBLISH_FAILED,
+                channel_id=channel.id,
+                entity_type="publish_job",
+                entity_id=episode.id,
+                payload={
+                    "status": status_payload,
+                    "job": job_out(job, title=metadata.get("title"), progress=0, stage="Upload failed"),
+                },
+            )
+        )
+        raise
+
+    _set_progress(episode.id, status="uploading", progress=5, stage="Starting upload…", error=None, detail=None)
+    publish_event(
+        build_event(
+            EventType.PUBLISH_STARTED,
+            channel_id=channel.id,
+            entity_type="publish_job",
+            entity_id=episode.id,
+            payload=_publish_status_payload(
+                episode,
+                job,
+                status="uploading",
+                progress=5,
+                stage="Starting upload…",
+            ),
+        )
+    )
+    channel_id = channel.id
+    ep_id = episode.id
+    job_id = job.id
+
+    if not get_settings().run_jobs_inline:
+        from app.workers.tasks import publish_episode_task
+
+        try:
+            publish_episode_task.delay(
+                str(channel_id),
+                str(ep_id),
+                str(job_id),
+                metadata,
+                privacy,
+                iso(publish_at),
+            )
+            return job
+        except Exception as exc:
+            logger.warning("Could not enqueue publish task for %s: %s", ep_id, type(exc).__name__)
+            # Fall back to background thread if Celery broker is unreachable
+
+    def _run_in_background() -> None:
+        bg_db = get_session()
+        try:
+            bg_channel = bg_db.get(Channel, channel_id)
+            bg_episode = bg_db.get(Episode, ep_id)
+            bg_job = bg_db.get(PublishingJob, job_id)
+            if bg_channel is None or bg_episode is None or bg_job is None:
+                return
+
+            def _uploader(**kwargs):
+                return upload_video(credentials, **kwargs)
+
+            _execute_upload(
+                bg_db,
+                bg_channel,
+                bg_episode,
+                bg_job,
+                metadata,
+                privacy=privacy,
+                publish_at=publish_at,
+                uploader=_uploader,
+            )
+        except Exception:
+            logger.exception("Background YouTube upload failed for episode %s", ep_id)
+        finally:
+            bg_db.close()
+
+    threading.Thread(target=_run_in_background, name=f"yt-upload-{ep_id}", daemon=True).start()
+    return job
+
+
+def execute_publish_job(
+    channel_id: str,
+    episode_id: str,
+    job_id: str,
+    metadata: dict,
+    privacy: str,
+    publish_at_iso: str | None = None,
+) -> None:
+    init_engine()
+    bg_db = get_session()
+    try:
+        bg_channel = bg_db.get(Channel, uuid.UUID(channel_id))
+        bg_episode = bg_db.get(Episode, uuid.UUID(episode_id))
+        bg_job = bg_db.get(PublishingJob, uuid.UUID(job_id))
+        if bg_channel is None or bg_episode is None or bg_job is None:
+            return
+        credentials = load_credentials(bg_db, bg_channel.id)
+        publish_at = datetime.fromisoformat(publish_at_iso) if publish_at_iso else None
+
+        def _uploader(**kwargs):
+            return upload_video(credentials, **kwargs)
+
+        _execute_upload(
+            bg_db,
+            bg_channel,
+            bg_episode,
+            bg_job,
+            metadata,
+            privacy=privacy,
+            publish_at=publish_at,
+            uploader=_uploader,
+        )
+    except Exception:
+        logger.exception("Celery YouTube upload failed for episode %s", episode_id)
+    finally:
+        bg_db.close()
+
+
+def get_publish_progress(db, episode_id: uuid.UUID) -> dict:
+    channel = current_channel(db)
+    episode = db.get(Episode, episode_id)
+    if episode is None or episode.channel_id != channel.id:
+        raise AppError("Episode not found", 404)
+    job = db.scalars(select(PublishingJob).where(PublishingJob.episode_id == episode.id)).first()
+    live = live_progress_for(episode.id)
+    if job is None:
+        return {
+            "episode_id": str(episode.id),
+            "status": "idle",
+            "progress": 0,
+            "stage": None,
+            "privacy": None,
+            "scheduled_for": None,
+            "youtube_video_id": episode.youtube_video_id,
+            "youtube_url": youtube_url_for(episode.youtube_video_id),
+            "error": None,
+            "detail": None,
+        }
+    video_id = job.youtube_video_id or episode.youtube_video_id
+    if job.status == "uploaded":
+        progress = 100
+        stage = "Published to YouTube"
+    elif job.status == "uploading" and live:
+        progress = int(live.get("progress") or 5)
+        stage = live.get("stage") or "Uploading video…"
+    elif job.status == "uploading":
+        progress = 10
+        stage = "Uploading video…"
+    else:
+        progress = 0
+        stage = live.get("stage") if live else None
+    return {
+        "episode_id": str(episode.id),
+        "status": job.status,
+        "progress": progress,
+        "stage": stage,
+        "privacy": job.privacy,
+        "scheduled_for": iso(job.scheduled_for),
+        "youtube_video_id": video_id,
+        "youtube_url": youtube_url_for(video_id),
+        "error": job.error,
+        "detail": job.detail,
+    }
 
 
 def _real_uploader(db, channel: Channel):

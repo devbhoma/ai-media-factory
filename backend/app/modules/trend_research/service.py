@@ -8,6 +8,8 @@ from sqlalchemy import select
 from app.core.config import get_settings
 from app.core.db import get_session, init_engine
 from app.core.time import utcnow
+from app.api.serialize import snapshot_out
+from app.realtime import EventType, build_event, publish_event
 from app.integrations.llm import extract_json, llm_cost, maybe_llm
 from app.integrations.rss_news import RssNewsCollector
 from app.integrations.youtube_data import YouTubeSearchCollector
@@ -89,6 +91,15 @@ def open_snapshot(db, channel_id: uuid.UUID) -> TrendSnapshot:
     db.add(snapshot)
     db.commit()
     db.refresh(snapshot)
+    publish_event(
+        build_event(
+            EventType.RESEARCH_STARTED,
+            channel_id=snapshot.channel_id,
+            entity_type="snapshot",
+            entity_id=snapshot.id,
+            payload=snapshot_out(snapshot) or {},
+        )
+    )
     return snapshot
 
 
@@ -143,8 +154,28 @@ def run_snapshot(db, snapshot_id: uuid.UUID, collectors=None, llm="auto") -> Tre
             snapshot.error = str(exc)
             snapshot.finished_at = utcnow()
             db.commit()
+            db.refresh(snapshot)
+            publish_event(
+                build_event(
+                    EventType.RESEARCH_FAILED,
+                    channel_id=snapshot.channel_id,
+                    entity_type="snapshot",
+                    entity_id=snapshot.id,
+                    payload=snapshot_out(snapshot) or {},
+                )
+            )
         raise
     db.refresh(snapshot)
+    event_type = EventType.RESEARCH_COMPLETED if snapshot.status == "completed" else EventType.RESEARCH_FAILED
+    publish_event(
+        build_event(
+            event_type,
+            channel_id=snapshot.channel_id,
+            entity_type="snapshot",
+            entity_id=snapshot.id,
+            payload=snapshot_out(snapshot) or {},
+        )
+    )
     return snapshot
 
 

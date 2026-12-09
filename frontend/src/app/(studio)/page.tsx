@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Banner, PageHeader, PrimaryButton, StatusBadge, VIDEO_TYPE_LABELS, WorkflowBar } from "@/components/Shell";
 import { api, Episode, Snapshot } from "@/lib/api";
+import { useRealtimeEvent, useResearchUpdates } from "@/lib/realtime";
 
 type Overview = {
   channel_name: string;
@@ -24,7 +25,7 @@ const COUNT_CARDS: Array<{ key: string; label: string; href: string; hint: strin
 ];
 
 function stateTone(state: string): "good" | "warn" | "bad" | "accent" | "neutral" {
-  if (state === "qc_passed" || state === "approved_for_upload" || state === "uploaded_private") return "good";
+  if (["qc_passed", "approved_for_upload", "uploaded_private", "unlisted", "scheduled", "public"].includes(state)) return "good";
   if (state === "rendering") return "accent";
   if (state === "qc_failed") return "bad";
   return "neutral";
@@ -35,23 +36,42 @@ export default function OverviewPage() {
   const [error, setError] = useState("");
   const [running, setRunning] = useState(false);
 
-  async function load() {
+  const load = useCallback(async () => {
     const next = await api<Overview>("/api/overview");
     setData(next);
     return next;
-  }
-
-  useEffect(() => {
-    load().catch((err) => setError(err.message));
   }, []);
 
   useEffect(() => {
-    if (data?.snapshot?.status !== "running") return;
-    const timer = setInterval(() => {
+    load().catch((err) => setError(err.message));
+  }, [load]);
+
+  useResearchUpdates({
+    onSnapshot: (snapshot, type) => {
+      setData((current) => (current ? { ...current, snapshot } : current));
+      if (type !== "research.started") {
+        load().catch((err) => setError(err.message));
+      }
+    },
+    onResync: () => {
       load().catch((err) => setError(err.message));
-    }, 2000);
-    return () => clearInterval(timer);
-  }, [data?.snapshot?.status]);
+    },
+  });
+
+  useRealtimeEvent(
+    [
+      "script_draft.completed",
+      "script.status_changed",
+      "render.queued",
+      "render.completed",
+      "render.failed",
+      "episode.state_changed",
+      "publish.completed",
+    ] as const,
+    () => {
+      load().catch(() => {});
+    },
+  );
 
   async function research() {
     setRunning(true);

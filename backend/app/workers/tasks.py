@@ -5,6 +5,7 @@ from sqlalchemy import select
 from app.core.db import get_session, init_engine
 from app.models import Channel
 from app.modules.analytics.service import collect_channel_analytics
+from app.modules.publishing.service import execute_publish_job
 from app.modules.script_generation.jobs import execute_draft
 from app.modules.trend_research.service import execute_snapshot, open_snapshot
 from app.modules.video_rendering.service import execute_render
@@ -45,6 +46,18 @@ def render_episode(episode_id: str, started_at: str | None = None) -> None:
 @celery_app.task(name="app.workers.tasks.draft_script")
 def draft_script(run_id: str) -> None:
     execute_draft(run_id)
+
+
+@celery_app.task(name="app.workers.tasks.publish_episode_task")
+def publish_episode_task(
+    channel_id: str,
+    episode_id: str,
+    job_id: str,
+    metadata: dict,
+    privacy: str,
+    publish_at_iso: str | None = None,
+) -> None:
+    execute_publish_job(channel_id, episode_id, job_id, metadata, privacy, publish_at_iso)
 
 
 @celery_app.task(name="app.workers.tasks.collect_due_analytics")
