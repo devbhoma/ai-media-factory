@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.content_routes import router as content_router
 from app.api.routes import router
 from app.core.config import ensure_storage, get_settings
 from app.core.db import get_session, init_engine
@@ -12,6 +13,7 @@ from app.core.errors import AppError
 from app.core.logging import configure_logging
 from app.modules.channels.service import seed_if_needed
 from app.modules.channels.topic_catalog import ensure_topic_catalog
+from app.modules.content_library.backfill import ensure_content_library
 from app.realtime import connection_manager, event_bus, realtime_router
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,7 @@ async def lifespan(_app: FastAPI):
         seed_if_needed(db)
         if settings.app_env != "test":
             ensure_topic_catalog(db)
+            ensure_content_library(db)
     except Exception:
         logger.exception("Database is not ready. Run alembic upgrade head.")
     finally:
@@ -62,6 +65,7 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.message})
 
     app.include_router(router, prefix="/api")
+    app.include_router(content_router, prefix="/api")
     app.include_router(realtime_router, prefix="/api")
     return app
 

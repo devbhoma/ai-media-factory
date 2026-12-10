@@ -84,7 +84,7 @@ export default function ProductionPage() {
   return (
     <div>
       <PageHeader
-        kicker="Step 3 · Animation & Rendering"
+        kicker="Step 4 · Animation & Rendering"
         title="Production"
         subtitle="Render approved scripts, watch live progress, preview finished videos, and approve for upload."
         action={
@@ -93,7 +93,7 @@ export default function ProductionPage() {
           </Link>
         }
       />
-      <WorkflowBar activeStep={3} />
+      <WorkflowBar activeStep={4} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
 
       <div className="mb-4 flex flex-wrap gap-2">

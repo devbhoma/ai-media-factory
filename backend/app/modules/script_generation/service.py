@@ -1,4 +1,5 @@
 import json
+import logging
 import uuid
 from pathlib import Path
 
@@ -8,9 +9,10 @@ from sqlalchemy import func, select, update
 from app.api.serialize import draft_run_out, episode_out
 from app.core.config import ensure_storage, get_settings
 from app.core.errors import AppError
+from app.modules.script_generation.repair import validate_with_repair
 from app.core.time import ist_day_start, utcnow
 from app.integrations.llm import extract_json, llm_cost, maybe_llm
-from app.models import AIRecommendation, Channel, Character, Episode, Script, ScriptDraftRun, TopicIdea
+from app.models import AIRecommendation, Channel, Character, Episode, Script, ScriptDraftRun, Story, TopicIdea
 from app.modules.channels.service import channel_profile, current_channel, narration_language
 from app.modules.costs.service import record_usage
 from app.modules.video_types import default_render_config, get_pipeline_spec, resolve_video_type
@@ -18,6 +20,8 @@ from app.modules.video_types.story_planner import plan_story_assets
 from app.realtime import EventType, build_event, publish_event
 from app.schemas.script import NarrationLanguage, ScriptPayload
 from app.textutil import BLOCKLIST, contains_devanagari
+
+logger = logging.getLogger(__name__)
 
 SCRIPT_SYSTEM_BASE = (
     "Write an original, complete, engaging story-driven YouTube Short in the requested language and return one JSON object. "
@@ -33,7 +37,10 @@ SCRIPT_SYSTEM_BASE = (
     "Pick costume from: casual, doctor_coat, lab_coat, detective_coat, uniform, cape, apron, armor, scarf_outfit, none. "
     "ALL color fields (skin_color, outfit_color, accent, hair_color) MUST be #RRGGBB hex colors (e.g. '#8B5A2B', '#F8FAFC', '#2563EB') — accent is a HEX COLOR, never a language name! "
     "Define original topic-matched environments in stage_backgrounds: [{id, theme, time_of_day, weather, description, prompt, elements}] "
-    "using themes from: modern_room, forest, forest_clinic, clinic, hospital, park, garden, river, beach, kitchen, library, market, city_street, classroom, office, space_station, underwater, mountain_valley, desert, village, laboratory, cafe, stage. "
+    "using themes from: modern_room, forest, forest_clinic, clinic, hospital, park, garden, river, beach, kitchen, library, market, city_street, classroom, office, space_station, underwater, mountain_valley, desert, village, laboratory, cafe, stage, swamp, race_track, road, stadium, harbor, airport "
+    "(pick the theme that matches the description; never a different place). "
+    "time_of_day exactly one of: morning, day, sunset, night; weather exactly one of: clear, clouds, rain, snow, windy, stars, bubbles, sparks "
+    "(describe fog, mud, dust or storms in description and prompt instead). "
     "Every scene must strictly align visuals with its spoken narration: include EVERY character mentioned in that scene's narration/action inside actors, "
     "ground standing/walking/sitting actors on the floor plane (y between 0.68 and 0.75, NEVER 0.5), face interacting characters toward each other, "
     "and include ONLY story-relevant props actually described in the scene (never unrelated decorative props). "
@@ -44,7 +51,16 @@ SCRIPT_SYSTEM_BASE = (
     "transition_in (cut|fade|whip_pan|zoom_punch), on_screen_text (empty string unless explicitly needed), "
     "actors: [{character_id, x, y, target_x, target_y, scale, facing, pose (idle|walk|run|sit|climb|jump|hop|wave|point|throw|think|talk|celebrate|fall|carry|work|hug|examine|write|hand_over|kneel|reach|lie_down|fly), "
     "expression (neutral|happy|laughing|shocked|angry|skeptical|sad|proud|excited|confused|determined), talking, dialogue, interact_with}], "
-    "props: [{kind (stethoscope|prescription|carrot|medicine|bandage|bird_injured|nest|clipboard|apple|food|bag|key|umbrella|book|phone|cup|ball|box|laptop|lightbulb|heart|exclamation|star|coin|flower|gift|arrow), label, from_x, from_y, to_x, to_y, trigger_at_pct}], "
+    "props: [{kind, label, entity_id, action, color, rider, attach_to, from_x, from_y, to_x, to_y, trigger_at_pct}] where kind is one of "
+    "small items (stethoscope|prescription|carrot|medicine|bandage|bird_injured|nest|clipboard|apple|food|bag|key|umbrella|book|phone|cup|ball|box|laptop|lightbulb|heart|exclamation|star|coin|flower|gift|arrow), "
+    "vehicles (car|truck|bus|motorcycle|bicycle|train|airplane|helicopter|boat|rocket|tractor), "
+    "landmarks (finish_flag|ramp|house|bridge|tent|ladder), objects (trophy|rock|sword|shield|crown|treasure_chest|map|camera|guitar|kite|balloon|torch|wheel), "
+    "effects (fire|smoke|explosion|splash|debris|lightning), or custom_object with a short label for anything else; "
+    "action is one of none|drive|fly|jump|crash|stuck|float|burn|rise|burst|flash|pulse|wave|fall|spin; rider is the character_id driving or riding a vehicle; "
+    "attach_to is the entity_id an effect comes from (flames from the truck's hood -> attach_to the truck). "
+    "EVERY vehicle, landmark, object and effect a scene's narration, action_description or visual_prompt mentions MUST be in that scene's props — "
+    "the renderer draws only what is listed, so a story about a truck with no truck prop renders without a truck. "
+    "Declare recurring things once in story_entities: [{id, kind, label, color (#RRGGBB)}] and reuse the same entity_id and color in every scene they appear in. "
     "and sfx: [{cue, at_pct, volume}]. "
     "Keep character names, species, outfits, colors, and environments 100% consistent across all scenes. "
     "Include voice {tone, speed, emotion}, music_mood, title, description, tags, thumbnail_concept, cta, "
@@ -125,6 +141,48 @@ def draft_topic(db, channel_id: uuid.UUID, topic_id: uuid.UUID, *, lock: bool = 
     return topic
 
 
+def draft_story(db, channel_id: uuid.UUID, topic_id: uuid.UUID, story_id: uuid.UUID, *, lock: bool = False) -> tuple[TopicIdea, Story]:
+    topic = db.get(TopicIdea, topic_id, with_for_update=lock, populate_existing=lock)
+    if topic is None or topic.channel_id != channel_id:
+        raise AppError("Topic not found", 404)
+    if topic.status not in ("accepted", "scripted"):
+        raise AppError("Accept the topic before writing a script", 409)
+    story = db.get(Story, story_id, populate_existing=lock)
+    if story is None or story.channel_id != channel_id or story.topic_id != topic.id:
+        raise AppError("Story not found", 404)
+    if story.status != "approved":
+        raise AppError("Approve the story before writing its script", 409)
+    active = db.scalars(
+        select(Script.id).where(Script.story_id == story.id, Script.status.in_(("draft", "approved")))
+    ).first()
+    if active:
+        raise AppError("This story already has an active script", 409)
+    return topic, story
+
+
+def draft_target(db, channel_id, topic_id, story_id=None, *, lock: bool = False) -> tuple[TopicIdea, Story | None]:
+    if story_id is not None:
+        return draft_story(db, channel_id, topic_id, story_id, lock=lock)
+    return draft_topic(db, channel_id, topic_id, lock=lock), None
+
+
+def _story_brief(story: Story) -> dict:
+    return {
+        "title": story.title,
+        "summary": story.summary,
+        "concept": story.concept,
+        "opening_hook": story.hook,
+        "characters": story.characters or [],
+        "setting": story.setting,
+        "progression": story.progression or [],
+        "conflict": story.conflict,
+        "climax": story.climax,
+        "ending": story.ending,
+        "content_nature": story.content_nature,
+        "estimated_duration_s": story.estimated_duration_s,
+    }
+
+
 def generate_script(
     db,
     topic_id: uuid.UUID,
@@ -133,10 +191,16 @@ def generate_script(
     draft_run_id: uuid.UUID | None = None,
     video_type: str | None = None,
     render_config: dict | None = None,
+    story_id: uuid.UUID | None = None,
 ) -> Script:
+    from app.modules.content_config.service import prompt_brief, render_config_for, resolve_config
+
     channel = current_channel(db)
-    topic = draft_topic(db, channel.id, topic_id)
+    topic, story = draft_target(db, channel.id, topic_id, story_id)
     assert_script_cap(db, channel)
+    content_config = resolve_config(db, channel, topic=topic, story=story)["config"]
+    if content_config.get("format") == "long":
+        raise AppError("Long-form scripts aren't supported by the renderer yet. Switch this topic's format to Shorts.", 422)
 
     def report(phase: str) -> None:
         if draft_run_id is not None:
@@ -155,15 +219,22 @@ def generate_script(
                 )
 
     profile = channel_profile(db, channel)
-    audience = profile.audience if profile else "General English-speaking audience"
-    language = narration_language(channel)
-    requested_type = video_type or (render_config or {}).get("video_type") or getattr(channel, "default_video_type", "2d_animated")
+    audience = content_config.get("target_audience") or (profile.audience if profile else "General English-speaking audience")
+    language = content_config.get("language") or narration_language(channel)
+    configured_type = content_config.get("video_type") if content_config.get("video_type") != "auto" else None
+    requested_type = (
+        video_type
+        or (render_config or {}).get("video_type")
+        or configured_type
+        or getattr(channel, "default_video_type", "2d_animated")
+    )
+    subject = story.title if story else topic.title
     resolved_video_type = resolve_video_type(
         requested_type,
         series=topic.series or "",
-        title=topic.title or "",
+        title=subject or "",
     )
-    merged_rc = {**(getattr(channel, "render_config", None) or {}), **(render_config or {})}
+    merged_rc = {**render_config_for(db, channel, content_config), **(render_config or {})}
     resolved_render_config = default_render_config(
         merged_rc,
         video_type=resolved_video_type,
@@ -175,16 +246,20 @@ def generate_script(
         if language == "hi":
             raise AppError("Configure a script model to generate a Hindi draft", 422)
         report("using_template")
-        payload = build_template_script(topic.title, topic.series or "what_if", topic.angle or "", audience)
+        payload = build_template_script(
+            subject, topic.series or "what_if", (story.summary if story else topic.angle) or "", audience,
+        )
     else:
         try:
             payload = _from_model(
                 db, channel.id, topic, audience, model, pattern_brief(db, channel.id),
                 language=language,
                 visual_style=profile.visual_style if profile else "",
-                voice_style=profile.voice_style if profile else "",
+                voice_style=content_config.get("voice_style") or (profile.voice_style if profile else ""),
                 video_type=resolved_video_type,
                 report=report,
+                story=_story_brief(story) if story else None,
+                preferences=prompt_brief(content_config),
             )
         finally:
             close = getattr(model, "close", None)
@@ -201,8 +276,11 @@ def generate_script(
     parsed = plan_story_assets(parsed, resolved_video_type)
     report("saving")
     channel = db.get(Channel, channel.id, with_for_update=True, populate_existing=True)
-    topic = draft_topic(db, channel.id, topic_id, lock=True)
+    topic, story = draft_target(db, channel.id, topic_id, story_id, lock=True)
     assert_script_cap(db, channel)
+    if story is None:
+        story = _legacy_story(db, channel.id, topic, parsed)
+    version = (db.scalar(select(func.count()).select_from(Script).where(Script.story_id == story.id)) or 0) + 1
     script = Script(
         channel_id=channel.id,
         topic_id=topic.id,
@@ -213,6 +291,9 @@ def generate_script(
         video_type=parsed.video_type,
         render_config=(parsed.render_config.model_dump() if parsed.render_config else resolved_render_config),
         facts_acknowledged=False,
+        story_id=story.id,
+        version=version,
+        content_config=content_config,
     )
     db.add(script)
     db.flush()
@@ -250,6 +331,38 @@ def generate_script(
                 )
             )
     return script
+
+
+def _legacy_story(db, channel_id: uuid.UUID, topic: TopicIdea, parsed: ScriptPayload) -> Story:
+    """Scripts drafted straight from a topic still get a Story so every script has one."""
+
+    arc = parsed.story_arc
+    story = Story(
+        channel_id=channel_id,
+        topic_id=topic.id,
+        status="approved",
+        source="legacy",
+        title=parsed.title,
+        summary=(parsed.description or "")[:1200],
+        concept=topic.angle or "",
+        hook=parsed.hook,
+        characters=[
+            {"name": c.name, "kind": "custom", "description": c.appearance_prompt or c.personality or "", "role": c.role}
+            for c in parsed.characters
+        ],
+        setting=arc.introduction if arc else "",
+        progression=[scene.narration for scene in parsed.scenes][:8],
+        conflict=arc.development if arc else "",
+        climax=arc.climax if arc else "",
+        ending=parsed.ending,
+        estimated_duration_s=parsed.duration_target_seconds,
+        content_nature="factual" if parsed.fact_claims else "fiction",
+        production_style={}, config_overrides={}, quality_flags=[], score_breakdown={},
+        approved_at=utcnow(),
+    )
+    db.add(story)
+    db.flush()
+    return story
 
 
 def _sync_characters(db, channel_id: uuid.UUID, parsed: ScriptPayload) -> None:
@@ -378,6 +491,7 @@ def _emit_script_status_changed(script: Script, episode: Episode | None) -> None
             payload={
                 "script_id": str(script.id),
                 "topic_id": str(script.topic_id),
+                "story_id": str(script.story_id) if script.story_id else None,
                 "status": script.status,
                 "episode_id": str(episode.id) if episode else None,
                 "episode_state": episode.state if episode else None,
@@ -409,7 +523,10 @@ def reject_script(db, script_id: uuid.UUID) -> Script:
     if episode:
         episode.state = "rejected"
     topic = db.get(TopicIdea, script.topic_id)
-    if topic and topic.status == "scripted":
+    others = db.scalars(select(Script.id).where(
+        Script.topic_id == script.topic_id, Script.id != script.id, Script.status.in_(("draft", "approved")),
+    )).first()
+    if topic and topic.status == "scripted" and others is None:
         topic.status = "accepted"
     db.commit()
     db.refresh(script)
@@ -540,12 +657,22 @@ def _role(scene: dict, visual_prompt: str) -> str:
 def _from_model(
     db, channel_id, topic: TopicIdea, audience: str, model, patterns: str, *,
     language: NarrationLanguage, visual_style: str, voice_style: str, video_type: str = "2d_animated", report,
+    story: dict | None = None, preferences: dict | None = None,
 ) -> dict:
     banned = ", ".join(BLOCKLIST[:12])
     system_prompt = _script_system_for(video_type)
+    if story:
+        system_prompt += (
+            "\n\nSTORY BRIEF: Script exactly the supplied story brief. Keep its title idea, opening hook, cast, setting, "
+            "beats, conflict, climax and ending. Every character in characters must come from the brief, with matching "
+            "appearance, clothing, colours, proportions and personality in every scene. Do not add unrelated characters, "
+            "props or reused assets. Follow production_preferences for duration, narration, music, sound effects and subtitles."
+        )
     user = json.dumps(
         {
             "topic": topic.title,
+            "story": story,
+            "production_preferences": preferences or {},
             "angle": topic.angle,
             "source_urls": topic.source_urls or [],
             "series": topic.series,
@@ -585,7 +712,9 @@ def _from_model(
             if not isinstance(payload, dict):
                 raise ValueError("Expected a script object")
             payload = _normalize_model_script(payload, topic.title, topic.series or "what_if", audience, language)
-            parsed = ScriptPayload.model_validate(payload)
+            parsed, repairs = validate_with_repair(ScriptPayload, payload)
+            if repairs:
+                logger.info("Repaired %d script fields from the writing model: %s", len(repairs), "; ".join(repairs[:12]))
         except ValidationError as exc:
             last_error = _validation_message(exc)
             continue

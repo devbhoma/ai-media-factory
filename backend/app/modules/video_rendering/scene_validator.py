@@ -15,14 +15,26 @@ from typing import Any
 
 from app.modules.video_rendering.probe import probe_duration
 from app.modules.video_types.presets import RenderableVideoType
+from app.modules.video_types.entities import (
+    VEHICLE_KINDS,
+    build_entity_registry,
+    extract_scene_entities,
+    scene_text_of,
+    story_vehicle_of,
+)
 from app.modules.video_types.scene_director import (
     GROUND_Y_MAX,
     GROUND_Y_MIN,
+    bind_scene_backgrounds,
     reconcile_backgrounds,
     reconcile_characters,
     reconcile_scene,
+    story_entity_registry,
 )
 from app.modules.video_types.semantics import (
+    THEME_HINTS,
+    theme_supported,
+    themes_compatible,
     ANIMAL_RIGS,
     character_mentioned_in_text,
     extract_story_props,
@@ -39,6 +51,7 @@ def validate_scene_spec(
     payload: ScriptPayload,
     scene_index: int,
     video_type: RenderableVideoType,
+    registry: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Validate one scene's mapping against its narration, cast, setting, props, and grounding."""
     scene = payload.scenes[scene_index]
@@ -55,6 +68,7 @@ def validate_scene_spec(
         "spatial_grounding": True,
         "environment_match": True,
         "prop_relevance": True,
+        "entity_coverage": True,
     }
 
     # 1. Character presence & no orphan actors
@@ -116,6 +130,16 @@ def validate_scene_spec(
         if bg.theme in {"laboratory", "lab"} and inferred_theme in {"forest_clinic", "clinic", "hospital"}:
             checks["environment_match"] = False
             issues.append(f"Scene describes '{inferred_theme}' but background theme is '{bg.theme}'")
+        own_text = f"{bg.description} {bg.prompt} {' '.join(bg.elements)}"
+        own_theme, _, _, _ = infer_environment_rich(own_text)
+        if (
+            own_theme in THEME_HINTS
+            and theme_supported(own_theme, own_text)
+            and not themes_compatible(bg.theme, own_theme)
+            and not theme_supported(bg.theme, own_text)
+        ):
+            checks["environment_match"] = False
+            issues.append(f"Background is described as '{own_theme}' but would render as '{bg.theme}'")
         if bg.theme == "cliff_climb" and not any(w in (payload.topic + " " + payload.title).lower() for w in ("cliff", "climb", "mountain")):
             checks["environment_match"] = False
             issues.append("Unrelated legacy 'cliff_climb' background assigned")
@@ -130,13 +154,43 @@ def validate_scene_spec(
         checks["prop_relevance"] = False
         issues.append(f"Story prop(s) {expected_props} mentioned in script not mapped in scene")
 
-    score = round(100.0 * (sum(1 for ok in checks.values() if ok) / max(1, len(checks))), 1)
+    # 6. Entity coverage: every vehicle, landmark, object and effect the scene text names must be on screen
+    if registry is None:
+        registry = build_entity_registry(
+            [s.model_dump() for s in payload.scenes],
+            story_text=f"{payload.topic} {payload.title}",
+            declared=[e.model_dump() for e in payload.story_entities],
+        )
+    expected_entities = extract_scene_entities(
+        scene_text_of(scene.model_dump()), limit=4, story_vehicle=story_vehicle_of(registry)
+    )
+    present_kinds = {p.kind for p in scene.props}
+    covered = [
+        k for k in expected_entities
+        if k in present_kinds or (k in VEHICLE_KINDS and present_kinds & VEHICLE_KINDS)
+    ]
+    coverage = len(covered) / len(expected_entities) if expected_entities else 1.0
+    missing_entities = [k for k in expected_entities if k not in covered]
+    if missing_entities:
+        checks["entity_coverage"] = False
+        issues.append(f"Script mentions {missing_entities} but the scene does not show them")
+    rider_ids = {p.rider for p in scene.props if p.rider}
+    for rid in rider_ids:
+        if rid not in present_set:
+            checks["entity_coverage"] = False
+            issues.append(f"Vehicle rider '{rid}' is not an actor in this scene")
+
+    weights = {name: (coverage if name == "entity_coverage" else (1.0 if ok else 0.0)) for name, ok in checks.items()}
+    score = round(100.0 * sum(weights.values()) / max(1, len(weights)), 1)
     return {
         "scene_index": scene_index,
         "passed": len(issues) == 0,
         "score": score,
         "checks": checks,
         "issues": issues,
+        "entities_expected": expected_entities,
+        "entities_present": sorted(present_kinds),
+        "entity_coverage": round(coverage, 3),
     }
 
 
@@ -161,6 +215,8 @@ def repair_scene_for_regeneration(
         title=payload.title,
         scenes=data["scenes"],
     )
+    registry = story_entity_registry(data)
+    bind_scene_backgrounds(data)
     repaired_scene, blueprint = reconcile_scene(
         data["scenes"][scene_index],
         scene_index=scene_index,
@@ -168,6 +224,7 @@ def repair_scene_for_regeneration(
         characters=data.get("characters") or [],
         backgrounds=data["stage_backgrounds"],
         video_type=video_type,
+        entities=registry,
     )
     data["scenes"][scene_index] = repaired_scene
     return ScriptPayload.model_validate(data), blueprint

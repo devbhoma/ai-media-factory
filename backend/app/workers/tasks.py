@@ -5,6 +5,8 @@ from sqlalchemy import select
 from app.core.db import get_session, init_engine
 from app.models import Channel
 from app.modules.analytics.service import collect_channel_analytics
+from app.modules.automation.service import execute_run_by_id, scheduled_run_all
+from app.modules.stories.service import execute_story_run
 from app.modules.publishing.service import execute_publish_job
 from app.modules.script_generation.jobs import execute_draft
 from app.modules.trend_research.service import execute_snapshot, open_snapshot
@@ -71,3 +73,18 @@ def collect_due_analytics() -> None:
         db.rollback()
     finally:
         db.close()
+
+
+@celery_app.task(name="app.workers.tasks.generate_stories_task")
+def generate_stories_task(run_id: str) -> None:
+    execute_story_run(run_id)
+
+
+@celery_app.task(name="app.workers.tasks.automation_run_task")
+def automation_run_task(run_id: str) -> None:
+    execute_run_by_id(run_id)
+
+
+@celery_app.task(name="app.workers.tasks.run_content_automation")
+def run_content_automation() -> None:
+    scheduled_run_all()
