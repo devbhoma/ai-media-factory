@@ -42,6 +42,49 @@ class Channel(Base):
     voice_provider: Mapped[str] = mapped_column(String(32), default="auto")
     default_video_type: Mapped[str] = mapped_column(String(32), default="2d_animated")
     render_config: Mapped[dict] = mapped_column(JSON, default=dict)
+    automation: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class Category(Base):
+    __tablename__ = "categories"
+    __table_args__ = (UniqueConstraint("channel_id", "slug", name="uq_category_channel_slug"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), index=True
+    )
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("categories.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    slug: Mapped[str] = mapped_column(String(400))
+    depth: Mapped[int] = mapped_column(Integer, default=0)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    description: Mapped[str] = mapped_column(Text, default="")
+    content_type: Mapped[str] = mapped_column(String(24), default="entertainment")
+    is_evergreen: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    automation_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    preferences: Mapped[dict] = mapped_column(JSON, default=dict)
+    source: Mapped[str] = mapped_column(String(16), default="seed")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class ContentTemplate(Base):
+    __tablename__ = "content_templates"
+    __table_args__ = (UniqueConstraint("channel_id", "name", name="uq_content_template_name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    description: Mapped[str] = mapped_column(Text, default="")
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="active")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -159,6 +202,109 @@ class TopicIdea(Base):
     latest_breakdown: Mapped[dict] = mapped_column(JSON, default=dict)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    category_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("categories.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    description: Mapped[str | None] = mapped_column(Text, nullable=True, default="")
+    keywords: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
+    template_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("content_templates.id", ondelete="SET NULL"), nullable=True
+    )
+    config: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    automation: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    last_story_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class TopicCategory(Base):
+    """Related (secondary) categories of a topic. The primary one is TopicIdea.category_id."""
+
+    __tablename__ = "topic_categories"
+    __table_args__ = (UniqueConstraint("topic_id", "category_id", name="uq_topic_category"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    topic_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("topic_ideas.id", ondelete="CASCADE"), index=True
+    )
+    category_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("categories.id", ondelete="CASCADE"), index=True
+    )
+
+
+class StoryGenerationRun(Base):
+    __tablename__ = "story_generation_runs"
+    __table_args__ = (
+        Index(
+            "uq_active_story_run", "topic_id", unique=True,
+            postgresql_where=text("status IN ('queued', 'running')"),
+            sqlite_where=text("status IN ('queued', 'running')"),
+        ),
+        UniqueConstraint("channel_id", "idempotency_key", name="uq_story_run_idempotency"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), index=True
+    )
+    topic_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("topic_ideas.id", ondelete="CASCADE")
+    )
+    status: Mapped[str] = mapped_column(String(16), default="queued")
+    trigger: Mapped[str] = mapped_column(String(16), default="manual")
+    requested: Mapped[int] = mapped_column(Integer, default=1)
+    created_count: Mapped[int] = mapped_column(Integer, default=0)
+    skipped_duplicates: Mapped[int] = mapped_column(Integer, default=0)
+    guidance: Mapped[str] = mapped_column(Text, default="")
+    idempotency_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    story_ids: Mapped[list] = mapped_column(JSON, default=list)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class Story(Base):
+    __tablename__ = "stories"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), index=True
+    )
+    topic_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("topic_ideas.id", ondelete="CASCADE"), index=True
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("story_generation_runs.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(16), default="draft", index=True)
+    title: Mapped[str] = mapped_column(Text)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    concept: Mapped[str] = mapped_column(Text, default="")
+    hook: Mapped[str] = mapped_column(Text, default="")
+    characters: Mapped[list] = mapped_column(JSON, default=list)
+    setting: Mapped[str] = mapped_column(Text, default="")
+    progression: Mapped[list] = mapped_column(JSON, default=list)
+    conflict: Mapped[str] = mapped_column(Text, default="")
+    climax: Mapped[str] = mapped_column(Text, default="")
+    ending: Mapped[str] = mapped_column(Text, default="")
+    estimated_duration_s: Mapped[int] = mapped_column(Integer, default=45)
+    target_audience: Mapped[str] = mapped_column(String(200), default="")
+    production_style: Mapped[dict] = mapped_column(JSON, default=dict)
+    content_nature: Mapped[str] = mapped_column(String(16), default="fiction")
+    config_overrides: Mapped[dict] = mapped_column(JSON, default=dict)
+    fingerprint: Mapped[str] = mapped_column(String(200), default="", index=True)
+    originality_score: Mapped[float] = mapped_column(Float, default=1.0)
+    similar_to_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    predicted_engagement: Mapped[float] = mapped_column(Float, default=0)
+    priority_score: Mapped[float] = mapped_column(Float, default=0)
+    score_breakdown: Mapped[dict] = mapped_column(JSON, default=dict)
+    quality_flags: Mapped[list] = mapped_column(JSON, default=list)
+    source: Mapped[str] = mapped_column(String(16), default="ai")
+    prompt_version: Mapped[str] = mapped_column(String(32), default="")
+    gen_model: Mapped[str] = mapped_column(String(80), default="")
+    gen_cost_usd: Mapped[float] = mapped_column(Float, default=0)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class TopicScore(Base):
@@ -198,6 +344,11 @@ class Script(Base):
     video_type: Mapped[str] = mapped_column(String(32), default="2d_animated")
     render_config: Mapped[dict] = mapped_column(JSON, default=dict)
     facts_acknowledged: Mapped[bool] = mapped_column(Boolean, default=False)
+    story_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("stories.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    version: Mapped[int | None] = mapped_column(Integer, nullable=True, default=1)
+    content_config: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -205,8 +356,9 @@ class Script(Base):
 class ScriptDraftRun(Base):
     __tablename__ = "script_draft_runs"
     __table_args__ = (
+        # One active draft per scope: "topic:<id>" for legacy topic drafts, "story:<id>" for story drafts.
         Index(
-            "uq_active_script_draft", "topic_id", unique=True,
+            "uq_active_script_draft_scope", "scope_key", unique=True,
             postgresql_where=text("status IN ('queued', 'running')"),
             sqlite_where=text("status IN ('queued', 'running')"),
         ),
@@ -221,6 +373,10 @@ class ScriptDraftRun(Base):
     script_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("scripts.id", ondelete="SET NULL"), nullable=True
     )
+    story_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("stories.id", ondelete="SET NULL"), nullable=True
+    )
+    scope_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="queued")
     phase: Mapped[str] = mapped_column(String(24), default="queued")
     video_type: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -386,3 +542,44 @@ class SceneRender(Base):
     qc_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=1)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PerformanceRollup(Base):
+    """Aggregated actual YouTube performance per dimension (category, topic, video type, ...)."""
+
+    __tablename__ = "performance_rollups"
+    __table_args__ = (UniqueConstraint("channel_id", "dimension", "key", name="uq_rollup_dimension_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), index=True
+    )
+    dimension: Mapped[str] = mapped_column(String(40))
+    key: Mapped[str] = mapped_column(String(400))
+    label: Mapped[str] = mapped_column(String(300), default="")
+    sample_count: Mapped[int] = mapped_column(Integer, default=0)
+    metrics: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AutomationRun(Base):
+    __tablename__ = "automation_runs"
+    __table_args__ = (
+        Index(
+            "uq_scheduled_automation_day", "channel_id", "run_date", unique=True,
+            postgresql_where=text("trigger = 'scheduled'"),
+            sqlite_where=text("trigger = 'scheduled'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), index=True
+    )
+    trigger: Mapped[str] = mapped_column(String(16), default="manual")
+    run_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default="queued")
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

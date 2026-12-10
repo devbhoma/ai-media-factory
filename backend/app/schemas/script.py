@@ -3,6 +3,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.modules.video_types.presets import RenderConfig, SceneEngine, VideoType
+from app.modules.video_types.entities import normalize_prop_kind, normalize_theme
 from app.modules.video_types.semantics import parse_color_hex, resolve_color_hex
 from app.textutil import contains_devanagari
 
@@ -129,6 +130,12 @@ EnvironmentTheme = Literal[
     "ocean",
     "room",
     "cliff_climb",
+    "swamp",
+    "race_track",
+    "road",
+    "stadium",
+    "harbor",
+    "airport",
     "custom",
 ]
 TimeOfDay = Literal["morning", "day", "sunset", "night"]
@@ -173,6 +180,47 @@ PropKind = Literal[
     "label_pin",
     "spark",
     "warning",
+    # Story entities (vehicles, landmarks, objects, effects): see app/modules/video_types/entities.py
+    "car",
+    "truck",
+    "bus",
+    "motorcycle",
+    "bicycle",
+    "train",
+    "airplane",
+    "helicopter",
+    "boat",
+    "rocket",
+    "tractor",
+    "finish_flag",
+    "ramp",
+    "house",
+    "bridge",
+    "tent",
+    "ladder",
+    "trophy",
+    "rock",
+    "sword",
+    "shield",
+    "crown",
+    "treasure_chest",
+    "map",
+    "camera",
+    "guitar",
+    "kite",
+    "balloon",
+    "torch",
+    "wheel",
+    "fire",
+    "smoke",
+    "explosion",
+    "splash",
+    "debris",
+    "lightning",
+    "custom_object",
+]
+PropAction = Literal[
+    "none", "drive", "fly", "jump", "crash", "stuck", "float", "burn", "rise", "burst", "flash", "pulse", "wave", "fall", "spin"
 ]
 
 _VALID_RIGS = set(RigType.__args__)  # type: ignore[attr-defined]
@@ -180,6 +228,7 @@ _VALID_POSES = set(Pose.__args__)  # type: ignore[attr-defined]
 _VALID_EXPRESSIONS = set(Expression.__args__)  # type: ignore[attr-defined]
 _VALID_THEMES = set(EnvironmentTheme.__args__)  # type: ignore[attr-defined]
 _VALID_PROPS = set(PropKind.__args__)  # type: ignore[attr-defined]
+_VALID_PROP_ACTIONS = set(PropAction.__args__)  # type: ignore[attr-defined]
 _VALID_ACCESSORIES = set(AccessoryKind.__args__)  # type: ignore[attr-defined]
 _VALID_COSTUMES = set(CostumeKind.__args__)  # type: ignore[attr-defined]
 _VALID_HAIR = set(HairStyle.__args__)  # type: ignore[attr-defined]
@@ -261,7 +310,7 @@ class StageBackground(BaseModel):
     @classmethod
     def coerce_theme(cls, data: Any) -> Any:
         if isinstance(data, dict) and data.get("theme") not in _VALID_THEMES:
-            return {**data, "theme": "modern_room"}
+            return {**data, "theme": normalize_theme(data.get("theme"), _VALID_THEMES) or "modern_room"}
         return data
 
 
@@ -360,6 +409,13 @@ class PropBeat(BaseModel):
     to_x: float = Field(default=0.62, ge=0.0, le=1.0)
     to_y: float = Field(default=0.60, ge=0.0, le=1.0)
     trigger_at_pct: float = Field(default=0.15, ge=0.0, le=0.95)
+    # Story-entity fields (all optional; older scripts keep working unchanged)
+    entity_id: str | None = Field(default=None, max_length=40)
+    action: PropAction = "none"
+    color: str = Field(default="", max_length=9)
+    scale: float = Field(default=1.0, ge=0.3, le=3.0)
+    rider: str | None = Field(default=None, max_length=40)
+    attach_to: str | None = Field(default=None, max_length=40)
 
     @model_validator(mode="before")
     @classmethod
@@ -368,7 +424,26 @@ class PropBeat(BaseModel):
             return data
         out = dict(data)
         if out.get("kind") not in _VALID_PROPS:
-            out["kind"] = "book"
+            raw_kind = out.get("kind")
+            mapped = normalize_prop_kind(raw_kind, _VALID_PROPS) or normalize_prop_kind(out.get("label"), _VALID_PROPS)
+            if mapped:
+                out["kind"] = mapped
+            else:
+                # Keep an unknown story object visible (labelled) instead of silently turning it into a book.
+                out["kind"] = "custom_object"
+                if not out.get("label") and isinstance(raw_kind, str):
+                    out["label"] = raw_kind.replace("_", " ")
+        if out.get("action") not in _VALID_PROP_ACTIONS:
+            out["action"] = "none"
+        color = parse_color_hex(out.get("color") or "")
+        out["color"] = color or ""
+        if "scale" in out:
+            out["scale"] = _clamp_float(out["scale"], 0.3, 3.0, 1.0)
+        for key in ("entity_id", "rider", "attach_to"):
+            if isinstance(out.get(key), str):
+                out[key] = out[key].strip()[:40] or None
+            elif key in out and out[key] is not None:
+                out[key] = None
         if isinstance(out.get("label"), str):
             out["label"] = out["label"][:48]
         for key, default in (("from_x", 0.35), ("from_y", 0.64), ("to_x", 0.62), ("to_y", 0.60)):
@@ -495,6 +570,38 @@ class Scene(BaseModel):
         return self
 
 
+class StoryEntity(BaseModel):
+    """A non-character thing the story is about (vehicle, landmark, object), kept identical across scenes."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(min_length=1, max_length=40)
+    kind: PropKind = "custom_object"
+    label: str = Field(default="", max_length=48)
+    color: str = Field(default="", max_length=9)
+    scenes: list[int] = Field(default_factory=list, max_length=12)
+    primary: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_entity(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        if out.get("kind") not in _VALID_PROPS:
+            out["kind"] = normalize_prop_kind(out.get("kind"), _VALID_PROPS) or "custom_object"
+        out["color"] = parse_color_hex(out.get("color") or "") or ""
+        if isinstance(out.get("id"), str):
+            out["id"] = out["id"].strip()[:40] or f"{out['kind']}_1"
+        elif not out.get("id"):
+            out["id"] = f"{out['kind']}_1"
+        if isinstance(out.get("label"), str):
+            out["label"] = out["label"][:48]
+        scenes = out.get("scenes")
+        out["scenes"] = [int(i) for i in scenes if isinstance(i, (int, float))][:12] if isinstance(scenes, list) else []
+        return out
+
+
 class VoiceDirection(BaseModel):
     tone: str = Field(min_length=2, max_length=40)
     speed: str = Field(min_length=2, max_length=40)
@@ -518,6 +625,7 @@ class ScriptPayload(BaseModel):
     hook_banner: str = Field(default="", max_length=80)
     characters: list[CharacterSpec] = Field(default_factory=list)
     stage_backgrounds: list[StageBackground] = Field(default_factory=list)
+    story_entities: list[StoryEntity] = Field(default_factory=list, max_length=16)
     duration_target_seconds: int = Field(ge=20, le=60)
     hook: str = ""
     narration: str = ""

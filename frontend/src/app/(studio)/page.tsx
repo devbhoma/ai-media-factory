@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Banner, PageHeader, PrimaryButton, StatusBadge, VIDEO_TYPE_LABELS, WorkflowBar } from "@/components/Shell";
-import { api, Episode, Snapshot } from "@/lib/api";
-import { useRealtimeEvent, useResearchUpdates } from "@/lib/realtime";
+import { api, AutomationRun, Episode, Snapshot } from "@/lib/api";
+import { useAutomationUpdates, useRealtimeEvent, useResearchUpdates } from "@/lib/realtime";
 
 type Overview = {
   channel_name: string;
@@ -14,14 +14,18 @@ type Overview = {
   recent_episodes?: Episode[];
   last_upload: { youtube_video_id: string | null; privacy: string; created_at: string | null } | null;
   month_cost_usd: number;
+  last_automation?: AutomationRun | null;
 };
 
 const COUNT_CARDS: Array<{ key: string; label: string; href: string; hint: string }> = [
-  { key: "new_topics", label: "New topics", href: "/topics", hint: "Review & accept" },
-  { key: "accepted", label: "Accepted", href: "/scripts", hint: "Ready to draft" },
+  { key: "new_topics", label: "New topics", href: "/topics?status=new", hint: "Review & accept" },
+  { key: "active_topics", label: "Active topics", href: "/topics", hint: "Generate stories" },
+  { key: "draft_stories", label: "Stories to review", href: "/stories", hint: "Approve the best" },
+  { key: "approved_stories", label: "Approved stories", href: "/stories", hint: "Ready to script" },
   { key: "draft_scripts", label: "Draft scripts", href: "/scripts", hint: "Edit & approve" },
   { key: "ready_to_publish", label: "Ready to publish", href: "/publishing", hint: "Preview passed" },
   { key: "published", label: "Uploaded", href: "/analytics", hint: "Track metrics" },
+  { key: "categories", label: "Categories", href: "/categories", hint: "Organise library" },
 ];
 
 function stateTone(state: string): "good" | "warn" | "bad" | "accent" | "neutral" {
@@ -67,11 +71,20 @@ export default function OverviewPage() {
       "render.failed",
       "episode.state_changed",
       "publish.completed",
+      "story_run.completed",
+      "story.changed",
     ] as const,
     () => {
       load().catch(() => {});
     },
   );
+
+  useAutomationUpdates({
+    onRun: (run) => {
+      setData((current) => (current ? { ...current, last_automation: run } : current));
+      if (run.status === "completed") load().catch(() => {});
+    },
+  });
 
   async function research() {
     setRunning(true);
@@ -91,7 +104,7 @@ export default function OverviewPage() {
       <PageHeader
         kicker="Studio Overview"
         title="Production desk"
-        subtitle="Track every video from topic discovery to 2D/hybrid rendering and private YouTube upload."
+        subtitle="Track every video from topic and story to rendering and private YouTube upload."
         action={
           <>
             <Link className="rounded-full border border-line bg-card px-4 py-2 text-sm hover:border-ink/40" href="/topics">
@@ -108,7 +121,7 @@ export default function OverviewPage() {
       {data?.snapshot?.warnings?.length ? <Banner>{data.snapshot.warnings.join(" ")}</Banner> : null}
       {data?.snapshot?.error ? <Banner tone="bad">{data.snapshot.error}</Banner> : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {COUNT_CARDS.map((card) => (
           <Link
             key={card.key}
@@ -116,7 +129,7 @@ export default function OverviewPage() {
             className="desk-card block p-5 transition hover:-translate-y-0.5 hover:border-ink/40"
           >
             <p className="text-xs uppercase tracking-[0.16em] text-muted">{card.label}</p>
-            <p className="mt-1 font-display text-5xl">{data?.counts[card.key] ?? "–"}</p>
+            <p className="mt-1 font-display text-4xl">{data?.counts[card.key] ?? "–"}</p>
             <p className="mt-2 text-xs text-muted">{card.hint} →</p>
           </Link>
         ))}
@@ -165,6 +178,30 @@ export default function OverviewPage() {
               </p>
             ) : (
               <p className="mt-2 text-sm text-muted">No research run yet. Use the button above to scan feeds.</p>
+            )}
+          </section>
+          <section className="desk-card p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-2xl">Automation</h2>
+              <Link className="text-sm underline" href="/automation">Settings</Link>
+            </div>
+            {data?.last_automation ? (
+              <div className="mt-2 text-sm text-muted">
+                <p>
+                  Last run{" "}
+                  <StatusBadge tone={data.last_automation.status === "completed" ? "good" : data.last_automation.status === "failed" ? "bad" : "accent"}>
+                    {data.last_automation.status}
+                  </StatusBadge>{" "}
+                  {data.last_automation.started_at ? new Date(data.last_automation.started_at).toLocaleString() : ""}
+                </p>
+                {data.last_automation.status === "completed" ? (
+                  <p className="mt-1">
+                    {data.last_automation.summary.stories_created ?? 0} stories · {data.last_automation.summary.scripts_drafted?.length ?? 0} scripts
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="mt-2 text-sm text-muted">No automation runs yet.</p>
             )}
           </section>
           <section className="desk-card p-5">

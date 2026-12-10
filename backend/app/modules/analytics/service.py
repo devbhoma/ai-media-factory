@@ -89,6 +89,9 @@ def collect_channel_analytics(db, client=None, now=None) -> dict:
     db.flush()
     created = _store_recommendations(db, channel.id)
     db.commit()
+    from app.modules.analytics.rollups import compute_rollups
+
+    compute_rollups(db, channel)
     publish_event(
         build_event(
             EventType.ANALYTICS_COLLECTED,

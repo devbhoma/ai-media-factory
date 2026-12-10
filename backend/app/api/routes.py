@@ -42,7 +42,7 @@ from app.modules.channels.service import (
     update_settings,
     youtube_connected,
 )
-from app.modules.content_planning.service import accept_topic, add_topic, calendar, dismiss_topic
+from app.modules.content_planning.service import accept_topic, add_topic, calendar, dismiss_topic, enrich_topics
 from app.modules.costs.service import cost_summary
 from app.modules.publishing.oauth import authorization_url, build_flow, read_oauth_state, save_token
 from app.modules.publishing.service import (
@@ -107,7 +107,16 @@ class ManualTopicBody(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
     title: str = Field(min_length=3, max_length=300)
     angle: str = Field(default="", max_length=1000)
-    series: str = "what_if"
+    series: str | None = None
+    description: str | None = Field(default=None, max_length=4000)
+    category_id: uuid.UUID | None = None
+    related_category_ids: list[uuid.UUID] | None = None
+    keywords: list[str] | None = None
+    template_id: uuid.UUID | None = None
+    config: dict | None = None
+    automation: dict | None = None
+    accept: bool = False
+    allow_similar: bool = False
 
 
 class ApproveBody(BaseModel):
@@ -209,8 +218,16 @@ def overview(db=Depends(get_db), _user: str = Depends(get_current_user)):
         .where(TrendSnapshot.channel_id == channel.id)
         .order_by(TrendSnapshot.started_at.desc())
     ).first()
+    from app.models import Category, Story
+
     counts = {
         "new_topics": _count(db, TopicIdea, channel.id, TopicIdea.status, "new"),
+        "active_topics": db.scalar(select(func.count()).select_from(TopicIdea).where(
+            TopicIdea.channel_id == channel.id, TopicIdea.status.in_(("accepted", "scripted")),
+        )) or 0,
+        "draft_stories": _count(db, Story, channel.id, Story.status, "draft"),
+        "approved_stories": _count(db, Story, channel.id, Story.status, "approved"),
+        "categories": _count(db, Category, channel.id, Category.status, "active"),
         "accepted": _count(db, TopicIdea, channel.id, TopicIdea.status, "accepted"),
         "draft_scripts": _count(db, Script, channel.id, Script.status, "draft"),
         "ready_to_publish": db.scalar(
@@ -253,7 +270,18 @@ def overview(db=Depends(get_db), _user: str = Depends(get_current_user)):
         "recent_episodes": [episode_out(row, recent_titles.get(row.script_id)) for row in recent_rows],
         "last_upload": job_out(job) if job else None,
         "month_cost_usd": cost_summary(db, channel.id)["month_to_date_usd"],
+        "last_automation": _last_automation(db, channel.id),
     }
+
+
+def _last_automation(db, channel_id) -> dict | None:
+    from app.models import AutomationRun
+    from app.modules.automation.service import run_out
+
+    run = db.scalars(
+        select(AutomationRun).where(AutomationRun.channel_id == channel_id).order_by(AutomationRun.started_at.desc())
+    ).first()
+    return run_out(run) if run else None
 
 
 @router.get("/settings")
@@ -328,24 +356,39 @@ def get_research_run(snapshot_id: uuid.UUID, db=Depends(get_db), _user: str = De
 @router.get("/topics")
 def list_topics(
     status: str | None = None,
+    category_id: uuid.UUID | None = None,
+    q: str | None = None,
+    automated: bool | None = None,
     limit: int = Query(default=100, ge=1, le=300),
     db=Depends(get_db),
     _user: str = Depends(get_current_user),
 ):
+    from app.modules.categories.service import CategoryIndex
+
     channel = current_channel(db)
     query = select(TopicIdea).where(TopicIdea.channel_id == channel.id)
-    if status:
+    if status == "active":
+        query = query.where(TopicIdea.status.in_(("accepted", "scripted")))
+    elif status:
         query = query.where(TopicIdea.status == status)
     else:
         query = query.where(TopicIdea.status != "dismissed")
+    if category_id:
+        query = query.where(TopicIdea.category_id.in_(CategoryIndex.load(db, channel.id).subtree_ids(category_id)))
+    if q:
+        needle = f"%{q.strip().lower()}%"
+        query = query.where(func.lower(TopicIdea.title).like(needle) | func.lower(TopicIdea.angle).like(needle))
     manual_first = case((TopicIdea.cluster_key.like("manual-%"), 0), else_=1)
-    rows = db.scalars(query.order_by(manual_first, TopicIdea.latest_score.desc(), TopicIdea.last_seen_at.desc()).limit(limit)).all()
-    return [topic_out(row) for row in rows]
+    rows = list(db.scalars(query.order_by(manual_first, TopicIdea.latest_score.desc(), TopicIdea.last_seen_at.desc()).limit(limit)).all())
+    if automated is not None:
+        rows = [row for row in rows if bool((row.automation or {}).get("enabled")) == automated]
+    return enrich_topics(db, channel.id, rows, topic_out)
 
 
 @router.post("/topics", status_code=201)
 def post_topic(body: ManualTopicBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
-    return topic_out(add_topic(db, **body.model_dump()))
+    topic = add_topic(db, **body.model_dump())
+    return enrich_topics(db, topic.channel_id, [topic], topic_out)[0]
 
 
 @router.get("/topics/{topic_id}")
@@ -354,7 +397,7 @@ def get_topic(topic_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_
     topic = db.get(TopicIdea, topic_id)
     if topic is None or topic.channel_id != channel.id:
         raise AppError("Topic not found", 404)
-    return topic_out(topic)
+    return enrich_topics(db, channel.id, [topic], topic_out)[0]
 
 
 @router.post("/topics/{topic_id}/accept")

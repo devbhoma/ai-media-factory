@@ -44,6 +44,354 @@ export type Topic = {
   }>;
   first_seen_at: string | null;
   last_seen_at: string | null;
+  category_id?: string | null;
+  description?: string;
+  keywords?: string[];
+  template_id?: string | null;
+  config?: ContentConfig;
+  automation?: Partial<TopicAutomation>;
+  last_story_at?: string | null;
+  category_path?: string[];
+  related_categories?: Array<{ id: string; path: string[] }>;
+  template_name?: string | null;
+  stats?: Partial<TopicStats>;
+  performance?: ActualPerformance | null;
+};
+
+/* ------------------------------------------------------------------ content library */
+
+export type Option = { id: string; label: string; video_type?: string; hint?: string };
+
+export type ContentOptions = {
+  production_styles: Option[];
+  character_types: Option[];
+  visual_styles: Option[];
+  storytelling_styles: Option[];
+  music_moods: Option[];
+  formats: Option[];
+  aspect_ratios: Option[];
+  languages: Option[];
+};
+
+export type ContentConfig = {
+  production_style?: string | null;
+  character_types?: string[] | null;
+  custom_characters?: string | null;
+  visual_style?: string | null;
+  storytelling_styles?: string[] | null;
+  format?: "short" | "long" | null;
+  duration_min_s?: number | null;
+  duration_max_s?: number | null;
+  aspect_ratio?: "9:16" | "16:9" | "1:1" | null;
+  narration?: boolean | null;
+  narration_style?: string | null;
+  voice_style?: string | null;
+  music?: string | null;
+  sound_effects?: boolean | null;
+  subtitles?: boolean | null;
+  language?: "en" | "hi" | null;
+  target_audience?: string | null;
+  objectives?: string | null;
+};
+
+export type TopicAutomation = {
+  enabled: boolean;
+  stories_per_run: number;
+  max_stories_per_day: number;
+  frequency_days: number;
+  require_approval: boolean;
+  auto_script: boolean;
+};
+
+export type TopicStats = {
+  stories_total: number;
+  stories_draft: number;
+  stories_approved: number;
+  stories_rejected: number;
+  scripts: number;
+  published: number;
+};
+
+/** Measured results only. Predictions live on stories and are labelled separately. */
+export type ActualPerformance = {
+  videos: number;
+  avg_views: number | null;
+  avg_view_percentage: number | null;
+  basis: "actual";
+};
+
+export type Category = {
+  id: string;
+  parent_id: string | null;
+  name: string;
+  slug: string;
+  depth: number;
+  sort_order: number;
+  description: string;
+  content_type: string;
+  is_evergreen: boolean;
+  status: "active" | "archived";
+  automation_enabled: boolean;
+  preferences: ContentConfig;
+  source: string;
+  path: string[];
+  topic_count: number;
+  performance: ActualPerformance | null;
+};
+
+export type ContentTemplate = {
+  id: string;
+  name: string;
+  description: string;
+  config: ContentConfig;
+  status: "active" | "archived";
+  topic_count: number;
+  updated_at: string | null;
+};
+
+export type StoryCharacter = { name: string; kind?: string; description?: string; role?: string };
+
+export type StoryStage =
+  | "not_scripted"
+  | "scripting"
+  | "script_draft"
+  | "script_approved"
+  | "script_rejected"
+  | "script_failed"
+  | "rendering"
+  | "qc_failed"
+  | "ready"
+  | "published";
+
+export type Story = {
+  id: string;
+  topic_id: string;
+  topic_title: string | null;
+  status: "draft" | "approved" | "rejected" | "archived";
+  title: string;
+  summary: string | null;
+  concept: string | null;
+  hook: string | null;
+  characters: StoryCharacter[];
+  setting: string | null;
+  progression: string[];
+  conflict: string | null;
+  climax: string | null;
+  ending: string | null;
+  estimated_duration_s: number | null;
+  target_audience: string | null;
+  production_style: Record<string, unknown>;
+  content_nature: string | null;
+  config_overrides: ContentConfig;
+  originality_score: number;
+  similar_to_id: string | null;
+  predicted_engagement: number;
+  priority_score: number;
+  score_breakdown: Record<string, number | string>;
+  quality_flags: string[];
+  source: "ai" | "manual" | "legacy";
+  prompt_version: string | null;
+  gen_model: string | null;
+  gen_cost_usd: number;
+  approved_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  production: {
+    stage: StoryStage;
+    script_versions: number;
+    script_id?: string | null;
+    script_status?: string | null;
+    episode_id?: string | null;
+    episode_state?: string | null;
+    youtube_video_id?: string | null;
+    draft?: StoryDraftAttempt | null;
+  };
+  category_path?: string[];
+  resolved_config?: ResolvedConfig;
+};
+
+/** The latest script-draft attempt for a story, so progress and failures show on the story itself. */
+export type StoryDraftAttempt = {
+  id: string;
+  status: "queued" | "running" | "completed" | "failed";
+  phase: string;
+  error: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+export type StoryRun = {
+  id: string;
+  topic_id: string;
+  status: "queued" | "running" | "completed" | "partial" | "failed";
+  trigger: string;
+  requested: number;
+  created_count: number;
+  skipped_duplicates: number;
+  story_ids: string[];
+  cost_usd: number;
+  error: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+export type ConfigSource = { kind: "default" | "channel" | "category" | "template" | "topic" | "story" | "request"; name: string };
+
+export type ResolvedConfig = {
+  config: ContentConfig & { video_type?: string };
+  sources: Record<string, ConfigSource>;
+  layers: Array<{ kind: string; name: string; values: ContentConfig }>;
+};
+
+export type TopicHistoryRow = {
+  script_id: string;
+  story_id: string | null;
+  story_title: string | null;
+  title: string;
+  version: number;
+  script_status: string;
+  video_type: string | null;
+  episode_id: string | null;
+  episode_state: string | null;
+  youtube_video_id: string | null;
+  published_at: string | null;
+  created_at: string | null;
+};
+
+export type RollupMetrics = {
+  videos?: number;
+  views_total?: number;
+  avg_views?: number;
+  avg_view_percentage?: number | null;
+  avg_view_duration_s?: number | null;
+  watch_minutes_total?: number;
+  likes_total?: number;
+  comments_total?: number;
+  shares_total?: number;
+  subscribers_gained?: number;
+  impressions_total?: number;
+  avg_ctr?: number | null;
+  revenue_total?: number;
+  engagement_rate?: number | null;
+  cost_total_usd?: number;
+  cost_per_1k_views?: number | null;
+};
+
+export type Rollup = {
+  dimension: string;
+  dimension_label: string;
+  key: string;
+  label: string;
+  videos: number;
+  metrics: RollupMetrics;
+  basis: "actual";
+  updated_at: string | null;
+};
+
+export type Insight = {
+  id: string;
+  kind: string;
+  dimension: string;
+  key: string;
+  label: string;
+  summary: string;
+  action: string;
+  basis: "actual" | "exploration";
+  confidence: "high" | "medium" | "low" | "none";
+  evidence: {
+    videos?: number;
+    avg_views?: number | null;
+    channel_avg_views?: number;
+    ratio?: number;
+    avg_view_percentage?: number | null;
+    engagement_rate?: number | null;
+    cost_per_1k_views?: number | null;
+  };
+};
+
+export type InsightReport = {
+  generated_at: string;
+  baseline: { videos?: number; avg_views?: number; avg_view_percentage?: number | null; avg_ctr?: number | null; cost_per_1k_views?: number | null };
+  insights: Insight[];
+  calibration: {
+    stories_with_actuals: number;
+    high_prediction_count?: number;
+    high_prediction_hit_rate?: number | null;
+    note?: string;
+  };
+};
+
+export type ChannelAutomation = {
+  enabled: boolean;
+  run_hour_ist: number;
+  daily_story_cap: number;
+  max_topics_per_run: number;
+  max_pending_stories: number;
+  explore_ratio: number;
+  auto_accept_topics: boolean;
+  auto_accept_min_score: number;
+  auto_approve_min_score: number;
+  auto_script: boolean;
+  auto_produce: boolean;
+  monthly_budget_usd: number;
+};
+
+export type AutomationSettingsView = {
+  settings: ChannelAutomation;
+  daily_script_cap: number;
+  daily_render_cap: number;
+  approval_required: boolean;
+  month_spend_usd: number;
+  stories_today: number;
+  pending_stories: number;
+};
+
+export type PlanItem = {
+  topic_id: string;
+  title: string;
+  category_path: string[];
+  score: number;
+  bucket: "proven" | "experimental" | "underperforming";
+  evergreen: boolean;
+  basis: "actual" | "prior";
+  reasons: string[];
+  stories_per_run: number;
+  remaining_today: number;
+  require_approval: boolean;
+  auto_script: boolean;
+  count?: number;
+};
+
+export type AutomationPlan = {
+  selected: PlanItem[];
+  candidates: PlanItem[];
+  notes: string[];
+  story_slots: number;
+  budget_left_usd: number | null;
+  pending_stories?: number;
+};
+
+export type AutomationRun = {
+  id: string;
+  trigger: "manual" | "scheduled";
+  run_date: string | null;
+  status: "queued" | "running" | "completed" | "failed";
+  summary: {
+    rollups?: number;
+    topics_accepted?: Array<{ topic_id: string; title: string; score: number }>;
+    decisions?: Array<PlanItem & { created: number; duplicates_skipped: number }>;
+    skipped?: Array<{ topic_id: string; title: string; reason: string }>;
+    notes?: string[];
+    stories_created?: number;
+    stories_approved?: string[];
+    scripts_drafted?: string[];
+    renders_started?: string[];
+    cost_usd?: number;
+    publishing?: string;
+  };
+  error: string | null;
+  started_at: string | null;
+  finished_at: string | null;
 };
 
 export type ScriptRecord = {
@@ -62,6 +410,7 @@ export type ScriptRecord = {
 export type ScriptDraftRun = {
   id: string;
   topic_id: string;
+  story_id?: string | null;
   script_id: string | null;
   status: "queued" | "running" | "completed" | "failed";
   phase: string;

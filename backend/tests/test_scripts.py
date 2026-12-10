@@ -155,3 +155,23 @@ def test_unusable_model_draft_returns_readable_validation_error(db):
     assert "at least 4 items" in failed.value.message
     assert "input_value" not in failed.value.message
     assert "pydantic.dev" not in failed.value.message
+
+
+def test_script_repair_maps_enum_synonyms_and_trims():
+    from app.modules.script_generation.fallback import build_template_script
+    from app.modules.script_generation.repair import validate_with_repair
+    from app.schemas.script import ScriptPayload
+
+    payload = build_template_script("Mud Monsters Night Rally", "gaming", "angle", "General")
+    payload["stage_backgrounds"] = [
+        {"id": "swamp", "theme": "forest", "time_of_day": "dusk", "weather": "thick fog", "description": "Iron swamp"},
+        {"id": "pit", "theme": "desert", "time_of_day": "Midnight", "weather": "mud", "description": "Pit lane"},
+        {"id": "x", "theme": "forest", "time_of_day": "teatime", "weather": "volcanic"},
+    ]
+    payload["music_mood"] = "dark, pounding, industrial engine-driven rhythm that builds to a triumphant finale"
+    parsed, notes = validate_with_repair(ScriptPayload, payload)
+    backgrounds = parsed.stage_backgrounds
+    assert (backgrounds[0].time_of_day, backgrounds[0].weather) == ("sunset", "clouds")
+    assert (backgrounds[1].time_of_day, backgrounds[1].weather) == ("night", "rain")
+    assert (backgrounds[2].time_of_day, backgrounds[2].weather) == ("day", "clouds")  # unknown -> schema default
+    assert len(parsed.music_mood) <= 60 and notes

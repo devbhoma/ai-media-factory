@@ -19,6 +19,10 @@ celery_app.conf.update(
             "task": "app.workers.tasks.research_all_channels",
             "schedule": crontab(hour=6, minute=0),
         },
+        "content-automation": {
+            "task": "app.workers.tasks.run_content_automation",
+            "schedule": crontab(minute=15),
+        },
         "evening-analytics": {
             "task": "app.workers.tasks.collect_due_analytics",
             "schedule": crontab(hour=20, minute=0),

@@ -13,16 +13,49 @@ import {
 const WORKFLOW_LINKS: Array<[string, string, string]> = [
   ["/", "Overview", "Home"],
   ["/topics", "Topics", "1"],
-  ["/scripts", "Scripts", "2"],
-  ["/production", "Production", "3"],
-  ["/publishing", "Publishing", "4"],
+  ["/stories", "Stories", "2"],
+  ["/scripts", "Scripts", "3"],
+  ["/production", "Production", "4"],
+  ["/publishing", "Publishing", "5"],
+];
+
+const LIBRARY_LINKS: Array<[string, string]> = [
+  ["/categories", "Categories"],
+  ["/templates", "Content profiles"],
 ];
 
 const STUDIO_LINKS: Array<[string, string]> = [
-  ["/calendar", "Calendar"],
+  ["/automation", "Automation"],
   ["/analytics", "Analytics"],
+  ["/calendar", "Calendar"],
   ["/settings", "Settings"],
 ];
+
+function NavGroup({ title, links, pathname }: { title: string; links: Array<[string, string]>; pathname: string }) {
+  return (
+    <>
+      <p className="hidden px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#a99e8d] lg:mt-5 lg:block">
+        {title}
+      </p>
+      <nav className="flex gap-1 lg:flex-col">
+        {links.map(([href, label]) => {
+          const active = pathname.startsWith(href);
+          return (
+            <Link
+              key={href}
+              href={href}
+              className={`shrink-0 rounded-full px-3 py-2 text-sm transition lg:rounded-xl ${
+                active ? "bg-white/15 font-medium text-white" : "text-[#d7cbb8] hover:bg-white/5"
+              }`}
+            >
+              {label}
+            </Link>
+          );
+        })}
+      </nav>
+    </>
+  );
+}
 
 export const VIDEO_TYPE_LABELS: Record<string, string> = {
   auto: "Auto (AI picks format)",
@@ -116,7 +149,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                 <Link
                   key={href}
                   href={href}
-                  className={`flex items-center justify-between rounded-full px-3 py-2 text-sm transition lg:rounded-xl ${
+                  className={`flex shrink-0 items-center justify-between rounded-full px-3 py-2 text-sm transition lg:rounded-xl ${
                     active ? "bg-white/15 font-medium text-white" : "text-[#d7cbb8] hover:bg-white/5"
                   }`}
                 >
@@ -131,25 +164,8 @@ export function Shell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
 
-          <p className="hidden px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#a99e8d] lg:mt-5 lg:block">
-            Studio
-          </p>
-          <nav className="flex gap-1 lg:flex-col">
-            {STUDIO_LINKS.map(([href, label]) => {
-              const active = pathname.startsWith(href);
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  className={`rounded-full px-3 py-2 text-sm transition lg:rounded-xl ${
-                    active ? "bg-white/15 font-medium text-white" : "text-[#d7cbb8] hover:bg-white/5"
-                  }`}
-                >
-                  {label}
-                </Link>
-              );
-            })}
-          </nav>
+          <NavGroup title="Library" links={LIBRARY_LINKS} pathname={pathname} />
+          <NavGroup title="Studio" links={STUDIO_LINKS} pathname={pathname} />
 
           <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0 lg:mt-auto lg:flex-col lg:items-stretch">
             <ConnectionBadge />
@@ -195,15 +211,16 @@ export function PageHeader({
   );
 }
 
-export function WorkflowBar({ activeStep }: { activeStep: 1 | 2 | 3 | 4 }) {
-  const steps: Array<{ step: 1 | 2 | 3 | 4; label: string; href: string }> = [
-    { step: 1, label: "1. Discover & Accept Topics", href: "/topics" },
-    { step: 2, label: "2. Script & Storyboard", href: "/scripts" },
-    { step: 3, label: "3. Animate & Render", href: "/production" },
-    { step: 4, label: "4. Approve & Publish", href: "/publishing" },
+export function WorkflowBar({ activeStep }: { activeStep: 1 | 2 | 3 | 4 | 5 }) {
+  const steps: Array<{ step: 1 | 2 | 3 | 4 | 5; label: string; href: string }> = [
+    { step: 1, label: "1. Topics", href: "/topics" },
+    { step: 2, label: "2. Stories", href: "/stories" },
+    { step: 3, label: "3. Script & Storyboard", href: "/scripts" },
+    { step: 4, label: "4. Animate & Render", href: "/production" },
+    { step: 5, label: "5. Approve & Publish", href: "/publishing" },
   ];
   return (
-    <div className="mb-5 grid gap-2 sm:grid-cols-4">
+    <div className="mb-5 grid gap-2 sm:grid-cols-5">
       {steps.map((item) => {
         const current = item.step === activeStep;
         const done = item.step < activeStep;

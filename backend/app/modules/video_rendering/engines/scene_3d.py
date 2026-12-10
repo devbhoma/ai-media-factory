@@ -15,6 +15,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from app.modules.video_rendering.engines.entities_2d import draw_entities_behind, draw_entities_front, rider_ids
 from app.modules.video_rendering.lipsync import LipFrame, analyze_wav_lipsync
 from app.modules.video_rendering.overlays import apply_overlays
 from app.modules.video_types.presets import RenderConfig
@@ -117,6 +118,16 @@ def _world_palette(theme: str, tod: str) -> tuple[tuple[int, int, int], tuple[in
         return (8, 12, 34), (26, 22, 64), (44, 52, 74), (112, 138, 214)
     if theme in {"underwater", "ocean"}:
         return (10, 58, 108), (34, 146, 182), (168, 152, 112), (226, 102, 118)
+    if theme == "swamp":
+        night = tod == "night"
+        return ((14, 20, 44), (40, 54, 70), (62, 56, 38), (58, 46, 36)) if night else ((96, 130, 120), (170, 186, 150), (92, 84, 56), (70, 58, 42))
+    if theme in {"race_track", "road", "airport"}:
+        night = tod == "night"
+        return ((14, 20, 44), (40, 54, 96), (58, 60, 68), (90, 98, 120)) if night else ((82, 158, 232), (192, 226, 246), (88, 90, 98), (120, 140, 170))
+    if theme == "stadium":
+        return (16, 22, 48), (44, 58, 102), (52, 150, 74), (90, 98, 126)
+    if theme == "harbor":
+        return (82, 158, 232), (192, 226, 246), (40, 120, 180), (140, 98, 60)
     if theme == "forest_clinic":
         return (126, 86, 52), (168, 120, 76), (156, 108, 66), (112, 74, 46)
     if theme in {"clinic", "hospital"}:
@@ -377,6 +388,8 @@ def render_3d_scene(
         )
     ]
 
+    riders = rider_ids(scene.props)
+
     # Orbit / dolly camera path driven by camera_angle
     angle = scene.camera_angle
     yaw_start = -0.22 if angle == "orbit" else (-0.10 if scene_index % 2 == 0 else 0.10)
@@ -422,12 +435,28 @@ def render_3d_scene(
                 wz = 4.6 + (idx * 0.75) + (0.4 - actor.y) * 1.8
                 actor_world.append((wz, wx, actor))
 
+            # Story landmarks stand behind the cast; vehicles, objects and effects come in front.
+            draw_entities_behind(draw, scene.props, w, h, pct, t)
             for wz, wx, actor in sorted(actor_world, key=lambda item: -item[0]):
+                if actor.character_id in riders:
+                    continue
                 spec = cast.get(actor.character_id) or CharacterSpec(id=actor.character_id, name=actor.character_id, rig_type="stylized_hero")
                 _draw_3d_character(
                     draw, cam, wx, wz, actor.scale, spec,
                     actor.pose, actor.expression, actor.facing, t, actor.talking, lip,
                 )
+
+            def draw_rider(cid: str, rx: float, ry: float, runit: float, facing: str, _lip=lip, _t=t, _draw=draw) -> None:
+                from app.modules.video_rendering.engines.puppet_2d import draw_character
+
+                beat = next((a for a in actors if a.character_id == cid), None)
+                spec = cast.get(cid) or CharacterSpec(id=cid, name=cid)
+                draw_character(
+                    _draw, rx, ry, runit / (min(w, h) * 0.115), spec, "sit",
+                    beat.expression if beat else "determined", facing, _t, bool(beat and beat.talking), lip=_lip,
+                )
+
+            draw_entities_front(draw, scene.props, w, h, pct, t, rider=draw_rider)
 
             if scene.transition_in == "fade" and f < int(fps * 0.25):
                 fade_a = _ease(f / max(1, int(fps * 0.25)))

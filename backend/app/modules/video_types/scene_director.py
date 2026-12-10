@@ -9,8 +9,20 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.modules.video_types.entities import (
+    AIR_VEHICLES,
+    ENTITY_BY_KIND,
+    VEHICLE_KINDS,
+    build_entity_registry,
+    entity_group,
+    extract_scene_entities,
+    infer_entity_action,
+    scene_text_of,
+    story_vehicle_of,
+)
 from app.modules.video_types.presets import RenderableVideoType, resolve_video_type
 from app.modules.video_types.semantics import (
+    THEME_HINTS,
     ANIMAL_RIGS,
     character_mentioned_in_text,
     extract_story_props,
@@ -19,6 +31,8 @@ from app.modules.video_types.semantics import (
     infer_environment_rich,
     infer_pose_and_expression,
     infer_rig_and_costume,
+    theme_supported,
+    themes_compatible,
 )
 from app.schemas.script import (
     ActorBeat,
@@ -144,8 +158,20 @@ def reconcile_backgrounds(
         # Upgrade mismatched themes:
         # - e.g. "animal clinic inside a tree trunk" forced into "laboratory" -> "forest_clinic"
         # - e.g. "cliff_climb" when story isn't about cliffs -> story environment
+        own_text = f"{bg.get('description', '')} {bg.get('prompt', '')} {' '.join(bg.get('elements') or [])}"
+        own_theme, _, _, own_elems = infer_environment_rich(own_text)
+        # The writer described one place but had to pick another theme (e.g. a swamp drawn as a desert).
+        described_elsewhere = (
+            own_theme in THEME_HINTS
+            and theme_supported(own_theme, own_text)
+            and not themes_compatible(current_theme, own_theme)
+            and not theme_supported(current_theme, own_text)
+        )
+        if described_elsewhere:
+            best_theme, best_elems = own_theme, own_elems
         should_upgrade = (
-            (current_theme == "cliff_climb" and not topic_mentions_cliff)
+            described_elsewhere
+            or (current_theme == "cliff_climb" and not topic_mentions_cliff)
             or (current_theme in {"laboratory", "lab"} and best_theme in {"forest_clinic", "clinic", "hospital"})
             or (current_theme in {"modern_room", "room", "custom"} and best_theme != "modern_room")
             or (current_theme == "forest" and best_theme == "forest_clinic")
@@ -278,6 +304,7 @@ def reconcile_scene(
     characters: list[dict[str, Any]],
     backgrounds: list[dict[str, Any]],
     video_type: RenderableVideoType,
+    entities: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Reconcile a single scene against its narration, characters, actions, props, and environment.
 
@@ -445,8 +472,12 @@ def reconcile_scene(
     story_prop_kinds = extract_story_props(scene_text, limit=2)
     kept_props: list[dict[str, Any]] = []
     kept_kinds: set[str] = set()
+    written_entity_props: list[dict[str, Any]] = []
     for raw_p in sc.get("props") or []:
         if not isinstance(raw_p, dict):
+            continue
+        if str(raw_p.get("kind") or "") in ENTITY_BY_KIND or raw_p.get("kind") == "custom_object":
+            written_entity_props.append(raw_p)
             continue
         kind = str(raw_p.get("kind") or "")
         # Drop unrelated generic filler props (like auto-injected yellow 'spark' circles!)
@@ -464,7 +495,30 @@ def reconcile_scene(
             kept_props.append(_place_prop_for_scene(skind, sc["actors"], cast_map, scene_text))
             kept_kinds.add(skind)
 
-    sc["props"] = kept_props
+    # 4b. Story entities (vehicles, landmarks, objects, effects) the scene text asks to be seen
+    entity_text = scene_text_of(sc)
+    registry = entities if entities is not None else build_entity_registry([sc])
+    entity_props, expected_entities, entity_camera = _reconcile_entity_props(
+        written_entity_props,
+        entity_text,
+        registry=registry,
+        actors=sc["actors"],
+        cast_map=cast_map,
+        camera_angle=str(sc.get("camera_angle") or "medium"),
+        theme=str(bg_spec.get("theme") or ""),
+    )
+    sc["props"] = kept_props + entity_props
+    if entity_camera:
+        # Follow the moving vehicle; keep an authored camera's zoom, only re-aim and add impact shake.
+        authored = sc.get("camera") if isinstance(sc.get("camera"), dict) else None
+        if authored:
+            entity_camera = {
+                **entity_camera,
+                "start_zoom": authored.get("start_zoom", entity_camera["start_zoom"]),
+                "end_zoom": authored.get("end_zoom", entity_camera["end_zoom"]),
+                "shake": max(float(authored.get("shake") or 0.0), entity_camera["shake"]),
+            }
+        sc["camera"] = entity_camera
 
     # 5. Camera framing aligned with camera_angle and grounded actors
     angle = sc.get("camera_angle") or "medium"
@@ -501,11 +555,19 @@ def reconcile_scene(
         for a in sc["actors"]
         if a["character_id"] in cast_map
     )
+    entity_names = [
+        f"{p.get('label') or p['kind'].replace('_', ' ')} ({p['action']})" if p.get("action") not in {None, "none"}
+        else (p.get("label") or p["kind"].replace("_", " "))
+        for p in entity_props
+    ]
     if len(visual_prompt) < 16:
         sc["visual_prompt"] = (
             f"Original {video_type.replace('_', ' ')} scene in {bg_spec.get('description') or bg_spec['theme']}. "
             f"Characters: {char_anchors}. Action: {action_desc or narration[:140]}. No text or watermarks."
         )
+    missing_names = [n for n, p in zip(entity_names, entity_props) if p["kind"].replace("_", " ") not in sc["visual_prompt"].lower()]
+    if missing_names:
+        sc["visual_prompt"] = f"{sc['visual_prompt'].rstrip('. ')}. Must show: {', '.join(missing_names)}."
 
     # 8. Build structured Scene-Level Mapping Blueprint
     blueprint = {
@@ -533,6 +595,17 @@ def reconcile_scene(
             if a["character_id"] in cast_map
         ],
         "props": [p["kind"] for p in sc["props"]],
+        "entities_expected": expected_entities,
+        "entities": [
+            {
+                "kind": p["kind"],
+                "entity_id": p.get("entity_id"),
+                "action": p.get("action"),
+                "rider": p.get("rider"),
+                "attach_to": p.get("attach_to"),
+            }
+            for p in entity_props
+        ],
         "camera_angle": angle,
     }
     return sc, blueprint
@@ -575,6 +648,16 @@ def build_story_blueprint(
         scenes=data["scenes"],
     )
 
+    # Story entities: one identity (id, color) per vehicle/object across every scene
+    registry = story_entity_registry(data)
+    data["story_entities"] = [
+        {k: v for k, v in entry.items() if k in {"id", "kind", "label", "color", "scenes", "primary"}}
+        for entry in list(registry.values())[:16]
+    ]
+
+    # Scenes whose own setting names a different place get a matching environment (continuity of time/weather)
+    bind_scene_backgrounds(data)
+
     # Scenes + structured mapping
     blueprints: list[dict[str, Any]] = []
     reconciled_scenes: list[dict[str, Any]] = []
@@ -587,9 +670,250 @@ def build_story_blueprint(
             characters=data.get("characters") or [],
             backgrounds=data["stage_backgrounds"],
             video_type=resolved,
+            entities=registry,
         )
         reconciled_scenes.append(sc)
         blueprints.append(bp)
 
     data["scenes"] = reconciled_scenes
     return ScriptPayload.model_validate(data), blueprints
+
+
+# ---------------------------------------------------------------------------
+# Story entities: placement, motion, riders, attached effects, continuity
+# ---------------------------------------------------------------------------
+
+VEHICLE_GROUND_Y = 0.80  # wheel line on the 1.35x stage (horizon at 0.72)
+MAX_ENTITY_PROPS = 4
+
+_RIDER_ROLE_WORDS = ("driver", "racer", "pilot", "rider", "captain", "astronaut", "trucker", "chauffeur", "sailor",
+                     "ड्राइवर", "चालक", "पायलट")
+_RIDING_WORDS = ("drive", "drives", "driving", "steer", "steering", "cockpit", "cabin", "behind the wheel", "inside",
+                 "grip", "grips", "pedal", "rides", "riding", "pilot", "flies the", "accelerat", "चला", "स्टीयरिंग",
+                 "एक्सीलेटर")
+_EXIT_WORDS = ("rolls out", "jumps out", "climbs out", "steps out", "crawls out", "escapes", "ejects", "thrown out",
+               "बाहर निकल", "बाहर कूद")
+_HANDHELD = {"trophy", "sword", "shield", "crown", "map", "camera", "guitar", "torch", "kite", "balloon", "wheel",
+             "custom_object"}
+_STRUCTURE_X = {"finish_flag": 0.80, "ramp": 0.50, "house": 0.20, "bridge": 0.50, "tent": 0.24, "ladder": 0.72}
+# Where the water surface is on each painted background, so boats float on water instead of sand.
+_WATERLINE_Y = {"beach": 0.70, "river": 0.84, "harbor": 0.78, "ocean": 0.80, "underwater": 0.80}
+_VEHICLE_SCALE = {"bicycle": 0.72, "motorcycle": 0.8, "bus": 1.25, "train": 1.35, "tractor": 0.95}
+
+
+def story_entity_registry(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Registry for a payload dict, honouring entities the writer (or an earlier pass) declared."""
+    return build_entity_registry(
+        data.get("scenes") or [],
+        story_text=f"{data.get('topic', '')} {data.get('title', '')}",
+        declared=data.get("story_entities") or [],
+    )
+
+
+def bind_scene_backgrounds(data: dict[str, Any]) -> None:
+    """Give a scene whose setting names a different place (a race track after a swamp) its own environment."""
+    backgrounds = data.get("stage_backgrounds") or []
+    if not backgrounds:
+        return
+    by_id = {b["id"]: b for b in backgrounds}
+    main = backgrounds[0]
+    for scene in data.get("scenes") or []:
+        setting = f"{scene.get('setting_description', '')} {scene.get('visual_prompt', '')}"
+        theme, tod, weather, elements = infer_environment_rich(setting)
+        if theme not in THEME_HINTS or not theme_supported(theme, setting):
+            continue
+        bound = by_id.get(scene.get("background_id") or "") or main
+        bound_text = f"{bound.get('description', '')} {bound.get('prompt', '')}"
+        if themes_compatible(bound["theme"], theme) or theme_supported(theme, bound_text):
+            continue
+        match = next((b for b in backgrounds if themes_compatible(b["theme"], theme)), None)
+        if match is None:
+            if len(backgrounds) >= 6:
+                continue
+            match = StageBackground(
+                id=f"env_{theme}"[:40],
+                theme=theme,  # type: ignore[arg-type]
+                time_of_day=bound.get("time_of_day") or tod,  # type: ignore[arg-type]
+                weather=bound.get("weather") or weather,  # type: ignore[arg-type]
+                palette=list(bound.get("palette") or [])[:6],
+                description=str(scene.get("setting_description") or "")[:400],
+                prompt=f"{theme.replace('_', ' ')} setting, same time of day and weather as the rest of the story",
+                elements=elements,
+            ).model_dump()
+            backgrounds.append(match)
+            by_id[match["id"]] = match
+        scene["background_id"] = match["id"]
+    data["stage_backgrounds"] = backgrounds
+
+
+def _vehicle_path(kind: str, action: str, text: str) -> tuple[float, float, float, float]:
+    lower = text.lower()
+    if kind in AIR_VEHICLES or action == "fly":
+        if kind == "rocket" and any(w in lower for w in ("launch", "lift", "take off", "takes off", "blast off", "उड़ान")):
+            return 0.50, 0.78, 0.52, 0.22
+        if kind == "helicopter":
+            return 0.38, 0.36, 0.62, 0.30
+        return 0.12, 0.34, 0.86, 0.24
+    if action == "stuck":
+        return 0.50, VEHICLE_GROUND_Y + 0.01, 0.52, VEHICLE_GROUND_Y + 0.015
+    if action == "crash":
+        return 0.22, VEHICLE_GROUND_Y, 0.66, VEHICLE_GROUND_Y
+    if action == "jump":
+        return 0.16, VEHICLE_GROUND_Y, 0.84, VEHICLE_GROUND_Y
+    if action == "float":
+        return 0.30, VEHICLE_GROUND_Y, 0.62, VEHICLE_GROUND_Y
+    if action == "drive":
+        return 0.18, VEHICLE_GROUND_Y, 0.78, VEHICLE_GROUND_Y
+    return 0.56, VEHICLE_GROUND_Y, 0.56, VEHICLE_GROUND_Y
+
+
+def _pick_rider(
+    vehicle_kind: str,
+    action: str,
+    text: str,
+    actors: list[dict[str, Any]],
+    cast_map: dict[str, dict[str, Any]],
+) -> str | None:
+    lower = text.lower()
+    if not actors or any(w in lower for w in _EXIT_WORDS):
+        return None
+    for actor in actors:
+        spec = cast_map.get(actor["character_id"], {})
+        role = f"{spec.get('role', '')} {spec.get('appearance_prompt', '')}".lower()
+        clause = _actor_clause_for(spec, text).lower() if spec else lower
+        if any(w in role for w in _RIDER_ROLE_WORDS) or any(w in clause for w in _RIDING_WORDS):
+            return actor["character_id"]
+    if len(actors) == 1 and vehicle_kind in VEHICLE_KINDS and action in {"drive", "jump", "stuck", "fly", "float"}:
+        return actors[0]["character_id"]
+    return None
+
+
+def _reconcile_entity_props(
+    written: list[dict[str, Any]],
+    text: str,
+    *,
+    registry: dict[str, dict[str, Any]],
+    actors: list[dict[str, Any]],
+    cast_map: dict[str, dict[str, Any]],
+    camera_angle: str,
+    theme: str = "",
+) -> tuple[list[dict[str, Any]], list[str], dict[str, Any] | None]:
+    """Place every entity the scene mentions, keeping each one's story identity (id, color)."""
+    story_vehicle = story_vehicle_of(registry)
+    expected = extract_scene_entities(text, limit=MAX_ENTITY_PROPS, story_vehicle=story_vehicle)
+
+    by_kind: dict[str, dict[str, Any]] = {}
+    for raw in written:
+        kind = str(raw.get("kind") or "")
+        if kind not in by_kind:
+            by_kind[kind] = dict(raw)
+    ordered_kinds = list(dict.fromkeys(expected + [k for k in by_kind if k not in expected]))
+    # Keep vehicles first, effects last; never more than MAX_ENTITY_PROPS on screen.
+    ordered_kinds.sort(key=lambda k: {"vehicle": 0, "structure": 1, "object": 2, "effect": 3}.get(entity_group(k), 2))
+    ordered_kinds = ordered_kinds[:MAX_ENTITY_PROPS]
+
+    vehicle_prop: dict[str, Any] | None = None
+    placed: list[dict[str, Any]] = []
+    actor_x = [float(a.get("target_x") if a.get("target_x") is not None else a.get("x", 0.5)) for a in actors]
+    for kind in ordered_kinds:
+        raw = by_kind.get(kind, {})
+        entry = registry.get(kind, {})
+        action = str(raw.get("action") or "none")
+        if action == "none":
+            action = infer_entity_action(kind, text) if kind in ENTITY_BY_KIND else "none"
+        color = raw.get("color") or entry.get("color") or (ENTITY_BY_KIND[kind].color if kind in ENTITY_BY_KIND else "")
+        base = {
+            "kind": kind,
+            "label": str(raw.get("label") or entry.get("label") or "")[:48],
+            "entity_id": raw.get("entity_id") or entry.get("id") or f"{kind}_1",
+            "color": color,
+            "action": action,
+            "trigger_at_pct": 0.0,
+            "scale": 1.0,
+        }
+        group = entity_group(kind)
+        if group == "vehicle" and vehicle_prop is None:
+            fx, fy, tx, ty = _vehicle_path(kind, action, text)
+            if kind == "boat" and theme in _WATERLINE_Y:
+                fy = ty = _WATERLINE_Y[theme]
+            base.update(from_x=fx, from_y=fy, to_x=tx, to_y=ty, scale=_VEHICLE_SCALE.get(kind, 1.0))
+            base["rider"] = _pick_rider(kind, action, text, actors, cast_map)
+            vehicle_prop = base
+        elif group == "vehicle":
+            # A second vehicle (a rival) runs on a parallel, slightly farther lane.
+            fx, fy, tx, ty = _vehicle_path(kind, action, text)
+            base.update(from_x=max(0.05, fx - 0.10), from_y=fy - 0.04, to_x=max(0.1, tx - 0.12), to_y=ty - 0.04, scale=0.82)
+        elif group == "structure":
+            x = _STRUCTURE_X.get(kind, 0.7)
+            base.update(from_x=x, from_y=VEHICLE_GROUND_Y, to_x=x, to_y=VEHICLE_GROUND_Y)
+        elif group == "effect":
+            if kind == "lightning":
+                base.update(from_x=0.66, from_y=0.12, to_x=0.66, to_y=0.12)
+            else:
+                anchor_x = vehicle_prop["to_x"] if vehicle_prop else (actor_x[0] + 0.14 if actor_x else 0.5)
+                base.update(from_x=anchor_x, from_y=VEHICLE_GROUND_Y, to_x=anchor_x, to_y=VEHICLE_GROUND_Y)
+            if vehicle_prop is not None and kind != "lightning":
+                base["attach_to"] = vehicle_prop["entity_id"]
+            if kind in {"explosion", "debris"} and vehicle_prop is not None and vehicle_prop["action"] == "crash":
+                base["trigger_at_pct"] = 0.55
+            elif kind == "fire" and vehicle_prop is not None:
+                base["trigger_at_pct"] = 0.2
+        else:  # objects
+            if kind in _HANDHELD and actors and not (vehicle_prop and vehicle_prop.get("rider") == actors[0]["character_id"]):
+                owner = actors[0]
+                ox = actor_x[0]
+                sign = 1.0 if owner.get("facing", "right") == "right" else -1.0
+                hy = _clamp(float(owner.get("y", GROUND_Y_DEFAULT)) - 0.02, 0.5, 0.76)
+                base.update(from_x=_clamp(ox + sign * 0.08, 0.12, 0.88), from_y=hy, to_x=_clamp(ox + sign * 0.08, 0.12, 0.88), to_y=hy - 0.02)
+                base["trigger_at_pct"] = 0.1
+            else:
+                x = 0.70 if not actor_x or actor_x[0] < 0.55 else 0.30
+                base.update(from_x=x, from_y=VEHICLE_GROUND_Y, to_x=x, to_y=VEHICLE_GROUND_Y)
+        placed.append(PropBeat.model_validate(base).model_dump())
+
+    # A rider sits inside the vehicle; other actors step aside so the vehicle's path stays clear.
+    if vehicle_prop is not None:
+        moving_right = vehicle_prop["to_x"] >= vehicle_prop["from_x"]
+        ground_vehicle = vehicle_prop["kind"] not in AIR_VEHICLES and vehicle_prop["action"] != "fly"
+        side = 0
+        for actor in actors:
+            if actor["character_id"] == vehicle_prop.get("rider"):
+                actor["pose"] = "sit"
+                actor["x"] = vehicle_prop["from_x"]
+                actor["target_x"] = vehicle_prop["to_x"]
+            elif ground_vehicle:
+                lo, hi = sorted((vehicle_prop["from_x"], vehicle_prop["to_x"]))
+                ax = float(actor.get("target_x") if actor.get("target_x") is not None else actor.get("x", 0.5))
+                if lo - 0.12 <= ax <= hi + 0.12:
+                    x = (0.86 - side * 0.10) if moving_right and hi <= 0.72 else (0.14 + side * 0.10)
+                    actor["x"] = actor["target_x"] = x
+                    actor["facing"] = "left" if x > 0.5 else "right"
+                    side += 1
+        # Hand-held objects follow their (possibly moved) holder.
+        holder = next((a for a in actors if a["character_id"] != vehicle_prop.get("rider")), None)
+        if holder is not None:
+            sign = 1.0 if holder.get("facing", "right") == "right" else -1.0
+            hx = _clamp(float(holder.get("target_x") if holder.get("target_x") is not None else holder["x"]) + sign * 0.08, 0.12, 0.88)
+            for prop in placed:
+                if prop["kind"] in _HANDHELD and prop["from_y"] < VEHICLE_GROUND_Y:
+                    prop["from_x"] = prop["to_x"] = hx
+
+    camera = None
+    if vehicle_prop is not None and vehicle_prop["action"] in {"drive", "jump", "crash", "fly", "stuck", "float"}:
+        start_x = _clamp(vehicle_prop["from_x"] + 0.06, 0.36, 0.64)
+        end_x = _clamp(vehicle_prop["to_x"] - 0.04, 0.36, 0.64)
+        mid_y = _clamp((vehicle_prop["from_y"] + vehicle_prop["to_y"]) / 2 - 0.12, 0.3, 0.66)
+        zoom = {"close_up": 1.34, "wide": 0.98, "low_angle": 1.08}.get(camera_angle, 1.06)
+        if vehicle_prop["action"] == "stuck":
+            start_x = end_x = _clamp(vehicle_prop["from_x"], 0.4, 0.6)
+        camera = CameraKeyframes(
+            start_x=start_x,
+            start_y=mid_y + (0.04 if camera_angle == "low_angle" else 0.0),
+            start_zoom=zoom,
+            end_x=end_x,
+            end_y=mid_y,
+            end_zoom=zoom + (0.10 if vehicle_prop["action"] in {"crash", "jump"} else 0.05),
+            shake=0.35 if vehicle_prop["action"] in {"crash", "stuck"} else (0.12 if vehicle_prop["action"] == "drive" else 0.0),
+        ).model_dump()
+
+    return placed, expected, camera
