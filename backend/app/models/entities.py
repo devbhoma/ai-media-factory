@@ -40,6 +40,8 @@ class Channel(Base):
     seed_keywords: Mapped[list] = mapped_column(JSON, default=list)
     image_provider: Mapped[str] = mapped_column(String(32), default="placeholder")
     voice_provider: Mapped[str] = mapped_column(String(32), default="auto")
+    # "v1" = classic renderer; "v2" = enhanced pipeline (multi-voice dialogue, caching, music library)
+    pipeline_version: Mapped[str] = mapped_column(String(8), default="v1", server_default="v1")
     default_video_type: Mapped[str] = mapped_column(String(32), default="2d_animated")
     render_config: Mapped[dict] = mapped_column(JSON, default=dict)
     automation: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
@@ -519,6 +521,7 @@ class Character(Base):
     rig_type: Mapped[str] = mapped_column(String(32), default="stick_bean")
     palette: Mapped[dict] = mapped_column(JSON, default=dict)
     voice_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    voice_profile: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     appearance_prompt: Mapped[str] = mapped_column(Text, default="")
     reference_sheet_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -541,6 +544,7 @@ class SceneRender(Base):
     qc_passed: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     qc_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     attempts: Mapped[int] = mapped_column(Integer, default=1)
+    input_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 

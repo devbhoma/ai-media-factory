@@ -36,6 +36,22 @@ class Settings(BaseSettings):
     admin_password: str = "change-me"
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     storage_root: str = ""
+    # Mount point of an external drive that holds storage (e.g. /Volumes/MediaSSD). When set,
+    # renders refuse to start unless it is mounted, so files never land on the internal disk.
+    storage_volume: str = ""
+    min_free_storage_gb: float = 5.0
+    render_cache_enabled: bool = True
+    cache_max_age_days: int = 21
+    work_dir_max_age_hours: int = 24
+    # Local AI models (Kokoro voice, Whisper alignment). Defaults to <storage>/models.
+    models_dir: str = ""
+    kokoro_model: str = ""
+    kokoro_voices: str = ""
+    # Word timings: auto (Whisper when installed, else estimate), estimate, mlx, faster_whisper
+    alignment_engine: str = "auto"
+    whisper_model: str = "small"
+    # Enhanced pipeline narration pace multiplier (1.0 = provider default)
+    narration_pace: float = 1.06
     openai_api_key: str = ""
     openai_base_url: str = "https://api.openai.com/v1"
     openai_model: str = "gpt-4o-mini"
@@ -84,6 +100,12 @@ class Settings(BaseSettings):
         if self.storage_root:
             return Path(self.storage_root)
         return ROOT / "storage"
+
+    @property
+    def models_path(self) -> Path:
+        if self.models_dir:
+            return Path(self.models_dir)
+        return self.storage_path / "models"
 
     @property
     def resolved_ffmpeg(self) -> str:

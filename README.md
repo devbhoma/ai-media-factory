@@ -67,6 +67,22 @@ Choose the script language and narrator in **Settings**. Hindi draft generation 
 
 For Azure Speech, set `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` in `.env`, restart the API and any worker, and choose **Azure Speech** in Settings. Set `AZURE_SPEECH_EN_VOICE` or `AZURE_SPEECH_HI_VOICE` to change the narrator. `AZURE_SPEECH_COST_PER_MILLION_CHARS` enables estimated cost tracking using your regional rate.
 
+## Enhanced pipeline (beta)
+
+Switch **Settings → Production pipeline** to **Enhanced** to turn on:
+
+- per-character voices for dialogue;
+- emotion-aware delivery (speaking styles, pace and pitch per line);
+- automatic speed-up when a Short runs past 60 seconds;
+- word-timed captions;
+- a mood-based music and sound-effects library;
+- a render cache, so unchanged voice lines, pictures and scenes are reused on re-render.
+
+The **Classic** pipeline is unchanged and stays the default.
+
+Free local voices: `make local-ai && make models` (Kokoro). For running on a Mac mini with an external SSD,
+see [docs/mac-setup.md](docs/mac-setup.md).
+
 ## Machine tools
 
 - FFmpeg and ffprobe on `PATH`, or `FFMPEG_BIN` / `FFPROBE_BIN`.

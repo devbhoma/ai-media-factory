@@ -82,6 +82,7 @@ class SettingsBody(BaseModel):
     daily_render_cap: int | None = Field(default=None, ge=1, le=5)
     image_provider: str | None = None
     voice_provider: str | None = None
+    pipeline_version: str | None = None
     default_video_type: str | None = None
     render_config: dict | None = None
     youtube_search_enabled: bool | None = None

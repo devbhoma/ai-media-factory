@@ -124,7 +124,7 @@ def update_settings(db, payload: dict) -> Channel:
             raise AppError("Image provider must be illustrated, placeholder, or openai")
         channel.image_provider = payload["image_provider"]
     voice_provider = payload.get("voice_provider") or channel.voice_provider
-    if voice_provider not in {"auto", "piper", "espeak", "hindi", "azure"}:
+    if voice_provider not in {"auto", "piper", "espeak", "hindi", "azure", "kokoro", "edge"}:
         raise AppError("Choose a supported voice provider")
     language = payload.get("language") or narration_language(channel)
     if voice_provider == "hindi":
@@ -136,6 +136,10 @@ def update_settings(db, payload: dict) -> Channel:
             language = "hi"
     channel.language = language
     channel.voice_provider = voice_provider
+    if payload.get("pipeline_version") is not None:
+        if payload["pipeline_version"] not in {"v1", "v2"}:
+            raise AppError("Pipeline must be v1 (classic) or v2 (enhanced)")
+        channel.pipeline_version = payload["pipeline_version"]
     if payload.get("default_video_type"):
         if payload["default_video_type"] not in ALL_VIDEO_TYPES:
             raise AppError(f"Video type must be one of: {', '.join(ALL_VIDEO_TYPES)}")

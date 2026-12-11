@@ -50,3 +50,33 @@ def build_srt(spoken_lines: list[str], timeline: list[BeatTiming]) -> str:
             f"{index}\n{format_timestamp(start)} --> {format_timestamp(end)}\n{text}\n"
         )
     return "\n".join(blocks)
+
+
+def build_word_srt(beat_words: list[list[dict]], timeline: list[BeatTiming], *, max_words: int = 4, max_gap: float = 0.35) -> str:
+    """Short caption cues (a few words each) timed from word alignments, for faster-paced Shorts."""
+    cues: list[tuple[float, float, str]] = []
+    for words, beat in zip(beat_words, timeline, strict=True):
+        offset = beat.start_frame / FPS
+        beat_end = offset + beat.frames / FPS
+        chunk: list[dict] = []
+
+        def flush() -> None:
+            if chunk:
+                text = clean_caption(" ".join(w["word"] for w in chunk))
+                start = offset + chunk[0]["start"]
+                end = min(beat_end, offset + chunk[-1]["end"])
+                if text and end > start:
+                    cues.append((start, end, text))
+                chunk.clear()
+
+        for word in words:
+            if chunk and (len(chunk) >= max_words or word["start"] - chunk[-1]["end"] > max_gap):
+                flush()
+            chunk.append(word)
+            if word["word"].endswith((".", "!", "?", ",", ";", ":", "।", "—")):
+                flush()
+        flush()
+    blocks = []
+    for index, (start, end, text) in enumerate(cues, start=1):
+        blocks.append(f"{index}\n{format_timestamp(start)} --> {format_timestamp(end)}\n{text}\n")
+    return "\n".join(blocks)
