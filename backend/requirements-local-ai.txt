@@ -1,0 +1,6 @@
+# Optional local AI for the enhanced pipeline. Install with `make local-ai`.
+# Kokoro: free, natural local voices (English + Hindi), runs on CPU / Apple Silicon.
+kokoro-onnx>=0.4.7
+# Word timings and script-vs-audio transcripts. Apple Silicon uses mlx-whisper; elsewhere faster-whisper.
+mlx-whisper>=0.4.2; sys_platform == "darwin" and platform_machine == "arm64"
+faster-whisper>=1.1.0; sys_platform != "darwin" or platform_machine != "arm64"

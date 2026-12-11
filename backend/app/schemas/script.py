@@ -1,3 +1,4 @@
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -243,6 +244,74 @@ class StoryArc(BaseModel):
     conclusion: str = Field(default="", max_length=400)
 
 
+VoiceGender = Literal["female", "male", "neutral", ""]
+VoiceAge = Literal["child", "young", "adult", "elder", ""]
+LinePace = Literal["slow", "normal", "fast", ""]
+
+
+class CharacterVoice(BaseModel):
+    """How a character sounds. Empty fields are inferred by voice casting."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    gender: VoiceGender = ""
+    age: VoiceAge = ""
+    voice_id: str = Field(default="", max_length=64)
+    pitch: str = Field(default="", max_length=8)
+    style: str = Field(default="", max_length=60)
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_voice(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return {}
+        out = dict(data)
+        gender = str(out.get("gender") or "").strip().lower()
+        out["gender"] = {"f": "female", "woman": "female", "girl": "female", "m": "male", "man": "male", "boy": "male"}.get(gender, gender)
+        if out["gender"] not in {"female", "male", "neutral", ""}:
+            out["gender"] = ""
+        age = str(out.get("age") or "").strip().lower()
+        out["age"] = {"kid": "child", "teen": "young", "teenager": "young", "old": "elder", "senior": "elder"}.get(age, age)
+        if out["age"] not in {"child", "young", "adult", "elder", ""}:
+            out["age"] = ""
+        pitch = str(out.get("pitch") or "").strip()
+        out["pitch"] = pitch if re.fullmatch(r"[+-]\d{1,2}%", pitch) else ""
+        for key, limit in (("voice_id", 64), ("style", 60)):
+            out[key] = str(out.get(key) or "").strip()[:limit]
+        return out
+
+
+class SpokenLine(BaseModel):
+    """One spoken line inside a scene: who says it and how."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    speaker: str = Field(default="narrator", max_length=40)
+    text: str = Field(min_length=1, max_length=400)
+    emotion: str = Field(default="", max_length=30)
+    intensity: float = Field(default=0.5, ge=0.0, le=1.0)
+    pace: LinePace = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_line(cls, data: Any) -> Any:
+        if isinstance(data, str):
+            return {"text": data}
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        if not out.get("text"):
+            out["text"] = out.get("line") or out.get("dialogue") or out.get("narration") or ""
+        out["text"] = str(out["text"]).strip()[:400]
+        speaker = str(out.get("speaker") or out.get("character_id") or "narrator").strip()[:40]
+        out["speaker"] = speaker or "narrator"
+        out["emotion"] = str(out.get("emotion") or "").strip().lower()[:30]
+        out["intensity"] = _clamp_float(out.get("intensity", 0.5), 0.0, 1.0, 0.5)
+        pace = str(out.get("pace") or "").strip().lower()
+        out["pace"] = pace if pace in {"slow", "normal", "fast"} else ""
+        return out
+
+
 class CharacterSpec(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -260,6 +329,7 @@ class CharacterSpec(BaseModel):
     accessory: AccessoryKind = "none"
     personality: str = Field(default="", max_length=160)
     appearance_prompt: str = Field(default="", max_length=400)
+    voice: CharacterVoice | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -526,6 +596,9 @@ class Scene(BaseModel):
     camera: CameraKeyframes | None = None
     transition_in: TransitionKind = "cut"
     sfx: list[SfxEvent] = Field(default_factory=list)
+    # Optional speaker-attributed lines. When their text matches narration, the enhanced
+    # pipeline voices each line with its speaker's voice; otherwise narration is used.
+    lines: list[SpokenLine] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode="before")
     @classmethod
@@ -558,6 +631,16 @@ class Scene(BaseModel):
             out["music_mood"] = out["music_mood"][:40]
         if isinstance(out.get("dialogue_speaker"), str):
             out["dialogue_speaker"] = out["dialogue_speaker"][:40]
+        lines = out.get("lines")
+        if isinstance(lines, list):
+            out["lines"] = [line for line in lines if (isinstance(line, str) and line.strip()) or (isinstance(line, dict) and any(str(line.get(k) or "").strip() for k in ("text", "line", "dialogue", "narration")))][:12]
+        elif lines is not None:
+            out["lines"] = []
+        if not str(out.get("narration") or "").strip() and out.get("lines"):
+            out["narration"] = " ".join(
+                str(line if isinstance(line, str) else (line.get("text") or line.get("line") or line.get("dialogue") or line.get("narration") or "")).strip()
+                for line in out["lines"]
+            )[:400]
         return out
 
     @model_validator(mode="after")

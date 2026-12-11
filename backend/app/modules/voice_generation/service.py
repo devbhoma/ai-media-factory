@@ -3,6 +3,9 @@ import os
 import re
 import shutil
 import subprocess
+import threading
+import wave
+from dataclasses import dataclass
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
@@ -18,24 +21,58 @@ class VoiceError(RuntimeError):
     pass
 
 
+@dataclass(frozen=True)
+class Prosody:
+    """Per-line delivery. Percentages are relative to the voice's default."""
+
+    rate_pct: int = 0
+    pitch_pct: int = 0
+    style: str = ""
+    style_degree: float = 1.0
+
+    @property
+    def rate(self) -> str:
+        return f"{self.rate_pct:+d}%"
+
+    @property
+    def pitch(self) -> str:
+        return f"{self.pitch_pct:+d}%"
+
+
 def synthesize(
     text: str,
     out_path: Path,
     voice: dict | None = None,
     provider: str = "auto",
     language: str = "en",
+    *,
+    voice_name: str | None = None,
+    prosody: Prosody | None = None,
 ) -> tuple[str, float]:
+    """Speak text into a WAV file. Returns (voice used, estimated cost in USD).
+
+    Without voice_name/prosody this behaves exactly like the classic single-narrator path.
+    """
     settings = get_settings()
     voice = voice or {}
     speed = str(voice.get("speed") or "").lower()
     out_path.parent.mkdir(parents=True, exist_ok=True)
     choice = provider or "auto"
+    rate = prosody.rate if prosody else NEURAL_RATES.get(speed, "+0%")
     if choice == "azure":
-        name = _azure_neural(text, out_path, settings, language, NEURAL_RATES.get(speed, "+0%"))
+        name = _azure_neural(text, out_path, settings, language, rate, voice_name=voice_name, prosody=prosody)
         return name, len(text) * settings.azure_speech_cost_per_million_chars / 1_000_000
+    if choice == "kokoro":
+        name = _kokoro(text, out_path, settings, language, voice_name, prosody)
+        return name, 0.0
+    if choice == "edge":
+        name = voice_name or (settings.hindi_voice if language.lower().startswith("hi") else settings.azure_speech_en_voice)
+        _edge_neural(text, out_path, settings, name, rate, prosody)
+        return name, 0.0
     if choice == "hindi" or (choice == "auto" and language.lower().startswith("hi")):
-        _hindi_neural(text, out_path, settings, NEURAL_RATES.get(speed, "+0%"))
-        return settings.hindi_voice, 0.0
+        name = voice_name or settings.hindi_voice
+        _edge_neural(text, out_path, settings, name, rate, prosody)
+        return name, 0.0
     if choice in {"auto", "piper"} and settings.piper_model and shutil.which(settings.piper_bin):
         _piper(text, out_path, settings.piper_bin, settings.piper_model)
         return "piper", 0.0
@@ -49,16 +86,31 @@ def synthesize(
     )
 
 
-def _azure_neural(text: str, out_path: Path, settings, language: str, rate: str) -> str:
+def azure_ssml(text: str, name: str, rate: str, prosody: Prosody | None = None) -> str:
+    locale = "-".join(name.split("-")[:2])
+    attrs = f"rate={quoteattr(rate)}"
+    if prosody and prosody.pitch_pct:
+        attrs += f" pitch={quoteattr(prosody.pitch)}"
+    body = f"<prosody {attrs}>{escape(text)}</prosody>"
+    if prosody and prosody.style:
+        degree = max(0.01, min(2.0, prosody.style_degree))
+        # Voices without this style ignore it and speak normally.
+        body = f"<mstts:express-as style={quoteattr(prosody.style)} styledegree={quoteattr(f'{degree:.2f}')}>{body}</mstts:express-as>"
+    return (
+        f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
+        f'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang={quoteattr(locale)}>'
+        f"<voice name={quoteattr(name)}>{body}</voice></speak>"
+    )
+
+
+def _azure_neural(
+    text: str, out_path: Path, settings, language: str, rate: str, *, voice_name: str | None = None, prosody: Prosody | None = None
+) -> str:
     region = settings.azure_speech_region.strip().lower()
     if not settings.azure_speech_key or not re.fullmatch(r"[a-z0-9]+", region):
         raise VoiceError("Set AZURE_SPEECH_KEY and AZURE_SPEECH_REGION before using Azure Speech")
-    name = settings.azure_speech_hi_voice if language.startswith("hi") else settings.azure_speech_en_voice
-    locale = "-".join(name.split("-")[:2])
-    ssml = (
-        f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang={quoteattr(locale)}>'
-        f'<voice name={quoteattr(name)}><prosody rate={quoteattr(rate)}>{escape(text)}</prosody></voice></speak>'
-    )
+    name = voice_name or (settings.azure_speech_hi_voice if language.startswith("hi") else settings.azure_speech_en_voice)
+    ssml = azure_ssml(text, name, rate, prosody)
     response = httpx.post(
         f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1",
         headers={
@@ -78,11 +130,13 @@ def _azure_neural(text: str, out_path: Path, settings, language: str, rate: str)
     return name
 
 
-def _hindi_neural(text: str, out_path: Path, settings, rate: str) -> None:
+def _edge_neural(text: str, out_path: Path, settings, voice_name: str, rate: str, prosody: Prosody | None = None) -> None:
     import edge_tts
 
     spoken = out_path.with_suffix(".spoken.mp3")
-    communicate = edge_tts.Communicate(text, settings.hindi_voice, rate=rate)
+    # edge-tts takes pitch in Hz; ~1.5 Hz per percent is close for typical speaking voices.
+    pitch = f"{int(round((prosody.pitch_pct if prosody else 0) * 1.5)):+d}Hz"
+    communicate = edge_tts.Communicate(text, voice_name, rate=rate, pitch=pitch)
     try:
         asyncio.run(communicate.save(str(spoken)))
         completed = subprocess.run(
@@ -92,9 +146,76 @@ def _hindi_neural(text: str, out_path: Path, settings, rate: str) -> None:
             check=False,
         )
         if completed.returncode or not out_path.is_file():
-            raise VoiceError("Could not decode the Hindi voice recording")
+            raise VoiceError("Could not decode the neural voice recording")
     finally:
         spoken.unlink(missing_ok=True)
+
+
+def _hindi_neural(text: str, out_path: Path, settings, rate: str) -> None:
+    _edge_neural(text, out_path, settings, settings.hindi_voice, rate)
+
+
+_KOKORO_LOCK = threading.Lock()
+_KOKORO_MODELS: dict[tuple[str, str], object] = {}
+KOKORO_DEFAULT_VOICE = {"en": "af_heart", "hi": "hf_alpha"}
+
+
+def kokoro_paths(settings) -> tuple[Path, Path]:
+    models = settings.models_path / "kokoro"
+    model = Path(settings.kokoro_model) if settings.kokoro_model else next(
+        (p for p in (models / "kokoro-v1.0.onnx", models / "kokoro-v1.0.int8.onnx") if p.is_file()),
+        models / "kokoro-v1.0.onnx",
+    )
+    voices = Path(settings.kokoro_voices) if settings.kokoro_voices else models / "voices-v1.0.bin"
+    return model, voices
+
+
+def kokoro_available(settings=None) -> bool:
+    settings = settings or get_settings()
+    model, voices = kokoro_paths(settings)
+    if not (model.is_file() and voices.is_file()):
+        return False
+    try:
+        import kokoro_onnx  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _kokoro_model(settings):
+    model_path, voices_path = kokoro_paths(settings)
+    if not (model_path.is_file() and voices_path.is_file()):
+        raise VoiceError(f"Kokoro model files are missing in {model_path.parent}. Run `make local-ai`.")
+    try:
+        from kokoro_onnx import Kokoro
+    except ImportError as exc:
+        raise VoiceError("Install local voice support with `make local-ai` (kokoro-onnx)") from exc
+    key = (str(model_path), str(voices_path))
+    with _KOKORO_LOCK:
+        if key not in _KOKORO_MODELS:
+            _KOKORO_MODELS[key] = Kokoro(str(model_path), str(voices_path))
+        return _KOKORO_MODELS[key]
+
+
+def _kokoro(text: str, out_path: Path, settings, language: str, voice_name: str | None, prosody: Prosody | None) -> str:
+    import numpy as np
+
+    hindi = language.lower().startswith("hi")
+    model = _kokoro_model(settings)
+    name = voice_name or KOKORO_DEFAULT_VOICE["hi" if hindi else "en"]
+    if name not in model.get_voices():
+        name = KOKORO_DEFAULT_VOICE["hi" if hindi else "en"]
+    speed = max(0.7, min(1.45, 1.0 + (prosody.rate_pct if prosody else 0) / 100))
+    lang = "hi" if hindi else ("en-gb" if name.startswith(("bf_", "bm_")) else "en-us")
+    with _KOKORO_LOCK:  # onnxruntime sessions are shared; keep one synthesis at a time per process
+        samples, sample_rate = model.create(text, voice=name, speed=speed, lang=lang)
+    pcm = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2")
+    with wave.open(str(out_path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(sample_rate)
+        handle.writeframes(pcm.tobytes())
+    return f"kokoro:{name}"
 
 
 def _espeak(text: str, out_path: Path, binary: str, rate: str, settings, language: str) -> None:

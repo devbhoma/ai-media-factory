@@ -1,4 +1,4 @@
-.PHONY: up backend worker frontend test
+.PHONY: up backend worker frontend test mac-setup local-ai models storage-check cleanup
 
 up:
 	docker compose up -d
@@ -7,10 +7,40 @@ backend:
 	cd backend && ../.venv/bin/uvicorn app.main:app --reload --port 8000
 
 worker:
-	cd backend && ../.venv/bin/celery -A app.workers.celery_app worker --beat --loglevel=info
+	cd backend && ../.venv/bin/celery -A app.workers.celery_app worker --beat --loglevel=info --concurrency=$${WORKER_CONCURRENCY:-2}
 
 frontend:
 	cd frontend && npm run dev
 
 test:
 	cd backend && ../.venv/bin/pytest
+
+# --- Mac mini (Apple Silicon) setup -------------------------------------------------------------
+# See docs/mac-setup.md. Safe to re-run.
+mac-setup:
+	@command -v brew >/dev/null || (echo "Install Homebrew first: https://brew.sh" && exit 1)
+	brew install python@3.12 node ffmpeg espeak-ng
+	test -d .venv || python3.12 -m venv .venv
+	.venv/bin/pip install -U pip
+	.venv/bin/pip install -r backend/requirements.txt
+	cd frontend && npm install
+	test -f .env || cp .env.example .env
+	@echo "Next: edit .env (STORAGE_ROOT, STORAGE_VOLUME, passwords), then run: make local-ai && make models"
+
+# Optional local voices (Kokoro) and Whisper word timings.
+local-ai:
+	.venv/bin/pip install -r backend/requirements-local-ai.txt
+
+# Downloads the Kokoro voice model (~120 MB) into MODELS_DIR (default: <storage>/models).
+models:
+	@DIR=$$(cd backend && ../.venv/bin/python -c "from app.core.config import get_settings; print(get_settings().models_path)") && \
+	mkdir -p "$$DIR/kokoro" && cd "$$DIR/kokoro" && \
+	(test -f kokoro-v1.0.int8.onnx || curl -fL -o kokoro-v1.0.int8.onnx https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx) && \
+	(test -f voices-v1.0.bin || curl -fL -o voices-v1.0.bin https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin) && \
+	echo "Kokoro model ready in $$DIR/kokoro"
+
+storage-check:
+	cd backend && ../.venv/bin/python -c "from app.core.storage_guard import storage_status; print(storage_status().as_dict())"
+
+cleanup:
+	cd backend && ../.venv/bin/python -c "from app.workers.tasks import prune_render_storage; print(prune_render_storage())"

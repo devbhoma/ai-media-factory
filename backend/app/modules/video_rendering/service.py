@@ -2,6 +2,7 @@ import logging
 import subprocess
 import uuid
 from datetime import datetime
+from math import ceil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -11,6 +12,7 @@ from app.api.serialize import episode_out
 from app.core.config import ensure_storage, get_settings
 from app.core.db import get_session
 from app.core.errors import AppError
+from app.core.storage_guard import StorageUnavailable, require_storage
 from app.core.time import as_utc, iso, ist_day_start, utcnow
 from app.models import Asset, Episode, SceneRender, Script
 from app.modules.channels.service import current_channel
@@ -21,7 +23,9 @@ from app.modules.image_generation.service import (
     render_caption_overlay,
     render_thumbnail,
 )
-from app.modules.video_rendering.captions import FPS, build_srt, build_timeline
+from app.modules.video_rendering.audio_library import episode_mood, pick_music, pick_sfx_variant
+from app.modules.video_rendering.cache import ArtifactCache, engine_code_version, file_hash, stable_hash
+from app.modules.video_rendering.captions import BEAT_PAUSE, FPS, build_srt, build_timeline, build_word_srt
 from app.modules.video_rendering.engines import (
     build_stage_background,
     render_3d_scene,
@@ -44,6 +48,8 @@ from app.modules.video_rendering.sfx import resolve_sfx_path
 from app.modules.video_types import default_render_config, get_pipeline_spec, resolve_scene_engine, resolve_video_type
 from app.modules.video_types.scene_director import build_story_blueprint
 from app.modules.video_types.story_planner import plan_story_assets, validate_character_consistency
+from app.modules.voice_generation.alignment import align
+from app.modules.voice_generation.performance import plan_episode_voice, render_beat_voice, resolve_provider
 from app.modules.voice_generation.service import synthesize
 from app.schemas.script import ScriptPayload
 
@@ -121,6 +127,11 @@ def execute_render(episode_id: str, started_at: str | None = None) -> None:
             return
         attempt_started_at = episode.render_started_at
         try:
+            try:
+                require_storage()
+            except StorageUnavailable as exc:
+                _fail(db, episode, f"Render paused: {exc}", started_at=attempt_started_at)
+                return
             _report(db, episode, "preparing")
             root = ensure_storage()
             with TemporaryDirectory(prefix=f"{episode.id}-", dir=root / "work") as work_dir:
@@ -194,29 +205,45 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     voice_clips = []
     speech_durations = []
     voice_cost = 0.0
+    enhanced = (getattr(channel, "pipeline_version", None) or "v1") == "v2"
+    cache = ArtifactCache(root, enabled=enhanced and settings.render_cache_enabled)
+    voice_report: dict | None = None
+    beat_words: list[list[dict]] | None = None
     try:
         _report(db, episode, "narration", completed=0, total=total)
-        for index, line in enumerate(spoken_lines):
-            voice_path = work / f"voice-{index}.wav"
-            voice_name, cost = synthesize(line, voice_path, direction, provider=voice_choice, language=language)
-            voice_cost += cost
-            record_usage(
-                db, channel_id=channel.id, episode_id=episode.id, provider=voice_name,
-                operation="voice", units=1, estimated_cost_usd=cost, detail={"beat": index + 1},
+        if enhanced:
+            voice_clips, speech_durations, voice_cost, voice_report, beat_words = _enhanced_narration(
+                db, episode, channel, parsed, work, cache, settings, voice_choice, language
             )
-            duration = probe_duration(ffprobe, voice_path)
-            if duration <= 0:
-                raise RuntimeError(f"Beat {index + 1} did not produce playable narration")
-            voice_clips.append(str(voice_path))
-            speech_durations.append(duration)
-            _report(db, episode, "narration", completed=index + 1, total=total)
-        timeline = build_timeline([scene.duration_seconds for scene in parsed.scenes], speech_durations)
-        timeline_frames = sum(beat.frames for beat in timeline)
-        timeline_seconds = timeline_frames / FPS
-        if timeline_seconds > 60:
-            _fail(db, episode, f"The narrated timeline runs {timeline_seconds:.1f}s. Shorten the spoken lines or planned beats to fit 60s.")
-            return
-        _run(narration_command(ffmpeg, voice_clips, timeline, str(audio)))
+            timeline = build_timeline([scene.duration_seconds for scene in parsed.scenes], speech_durations)
+            timeline_frames = sum(beat.frames for beat in timeline)
+            timeline_seconds = timeline_frames / FPS
+            if timeline_seconds > 60:
+                _fail(db, episode, f"The narrated timeline runs {timeline_seconds:.1f}s even at the fastest clear pace. Shorten the spoken lines to fit 60s.")
+                return
+            _run(narration_command(ffmpeg, voice_clips, timeline, str(audio)))
+        else:
+            for index, line in enumerate(spoken_lines):
+                voice_path = work / f"voice-{index}.wav"
+                voice_name, cost = synthesize(line, voice_path, direction, provider=voice_choice, language=language)
+                voice_cost += cost
+                record_usage(
+                    db, channel_id=channel.id, episode_id=episode.id, provider=voice_name,
+                    operation="voice", units=1, estimated_cost_usd=cost, detail={"beat": index + 1},
+                )
+                duration = probe_duration(ffprobe, voice_path)
+                if duration <= 0:
+                    raise RuntimeError(f"Beat {index + 1} did not produce playable narration")
+                voice_clips.append(str(voice_path))
+                speech_durations.append(duration)
+                _report(db, episode, "narration", completed=index + 1, total=total)
+            timeline = build_timeline([scene.duration_seconds for scene in parsed.scenes], speech_durations)
+            timeline_frames = sum(beat.frames for beat in timeline)
+            timeline_seconds = timeline_frames / FPS
+            if timeline_seconds > 60:
+                _fail(db, episode, f"The narrated timeline runs {timeline_seconds:.1f}s. Shorten the spoken lines or planned beats to fit 60s.")
+                return
+            _run(narration_command(ffmpeg, voice_clips, timeline, str(audio)))
     except RenderSuperseded:
         raise
     except Exception as exc:
@@ -228,7 +255,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     assets = []
     video = work / "finished.mp4"
     thumbnail = work / "thumbnail.jpg"
-    captions = build_srt(spoken_lines, timeline)
+    captions = build_word_srt(beat_words, timeline) if enhanced and beat_words else build_srt(spoken_lines, timeline)
     manifest = work / "scenes.ffconcat"
     resolved_type = resolve_video_type(
         parsed.video_type or getattr(episode, "video_type", None) or getattr(channel, "default_video_type", "2d_animated"),
@@ -250,6 +277,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     stage_bg_cache = {}
     sfx_tracks: list[tuple[str, int, float]] = []
     scene_render_rows: list[SceneRender] = []
+    scene_cache_hits = 0
     scene_alignment_reports: list[dict] = []
     try:
         def report_image_wait(wait_seconds: int) -> None:
@@ -275,6 +303,8 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             return " ".join(p for p in parts if p).strip()
 
         provider = image_provider_for(channel, on_wait=report_image_wait)
+        if cache.enabled:
+            provider = _CachedImages(provider, cache)
         first_picture = last_picture = None
         clips = []
         title_display = parsed.hook_banner or parsed.title
@@ -289,6 +319,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             pre_report: dict = {}
             post_report: dict = {}
             engine = "2d_puppet"
+            scene_key = None
 
             for attempt in range(1, MAX_SCENE_REGEN_ATTEMPTS + 1):
                 attempts_used = attempt
@@ -311,8 +342,24 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 bg_id = scene.background_id or (parsed.stage_backgrounds[0].id if parsed.stage_backgrounds else "default")
                 bg_spec = next((b for b in parsed.stage_backgrounds if b.id == bg_id), None)
 
-                # 2. Render ONLY this scene via its dedicated engine
-                if engine in {"2d_puppet", "cartoon_2d"}:
+                # 2. Render ONLY this scene via its dedicated engine (procedural clips are reused when nothing changed)
+                scene_key = None
+                if cache.enabled and engine in PROCEDURAL_ENGINES:
+                    scene_key = stable_hash(
+                        "scene", engine_code_version(), engine, index, beat.frames, beat_start_s, title_display,
+                        config.model_dump(), scene.model_dump(), bg_spec.model_dump() if bg_spec else None,
+                        {cid: spec.model_dump() for cid, spec in sorted(cast.items())},
+                        file_hash(beat_voice),
+                    )
+                if scene_key and cache.fetch("scenes", scene_key, ".mp4", clip):
+                    scene_cache_hits += 1
+                    if engine in {"2d_puppet", "cartoon_2d"} and first_picture is None:
+                        if bg_id not in stage_bg_cache:
+                            stage_bg_cache[bg_id] = build_stage_background(config.width, config.height, bg_spec)
+                        thumb_src = image_dir / "stage-bg.png"
+                        stage_bg_cache[bg_id].save(thumb_src, format="PNG")
+                        first_picture = thumb_src
+                elif engine in {"2d_puppet", "cartoon_2d"}:
                     _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
                     if bg_id not in stage_bg_cache:
                         stage_bg_cache[bg_id] = build_stage_background(config.width, config.height, bg_spec)
@@ -428,6 +475,11 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 )
                 scene_issues = [*pre_report.get("issues", []), *post_report.get("issues", [])]
                 scene_passed = bool(pre_report.get("passed")) and bool(post_report.get("passed"))
+                if scene_key:
+                    if post_report.get("passed"):
+                        cache.store("scenes", scene_key, ".mp4", clip)
+                    else:
+                        cache.discard("scenes", scene_key, ".mp4")
                 if scene_passed:
                     break
                 logger.warning(
@@ -444,7 +496,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             if config.audio_mode != "narration_only":
                 for ev in scene.sfx:
                     delay_ms = int(((beat.start_frame + ev.at_pct * beat.frames) / FPS) * 1000)
-                    sfx_path = resolve_sfx_path(root, ev.cue)
+                    sfx_path = (pick_sfx_variant(root, ev.cue, f"{episode.id}:{index}:{ev.at_pct}") if enhanced else None) or resolve_sfx_path(root, ev.cue)
                     sfx_tracks.append((str(sfx_path), delay_ms, ev.volume))
 
             if engine in {"image_to_video", "image_based"}:
@@ -483,6 +535,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     qc_passed=scene_passed,
                     qc_notes="; ".join(scene_issues) if scene_issues else f"Aligned (score {pre_report.get('score', 100.0)}, motion {post_report.get('motion_delta', 0.0)})",
                     attempts=attempts_used,
+                    input_hash=scene_key,
                 )
             )
             clips.append(clip.name)
@@ -494,6 +547,12 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         picture = work / "picture.mp4"
         _run(concat_command(ffmpeg, str(manifest), str(picture)))
         bed = _music_bed(settings)
+        music_choice = "default_bed" if bed else "none"
+        if enhanced:
+            if (parsed.music_mood or "").strip().lower() == "none" or config.audio_mode == "narration_only":
+                bed, music_choice = None, "off"
+            else:
+                bed, music_choice = pick_music(root, episode_mood(parsed), str(episode.script_id), bed)
         _run(audio_command(ffmpeg, str(picture), str(audio), str(video), str(bed) if bed else None, timeline_frames, sfx_tracks=sfx_tracks))
         render_thumbnail(thumbnail, parsed.title, parsed.series, background=first_picture)
         _report(db, episode, "quality")
@@ -547,6 +606,10 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 f"Scene {r['scene_index'] + 1} failed alignment QC after {r['attempts']} attempt(s): {'; '.join(r['issues'])}"
             )
     report["passed"] = not report["failures"]
+    if enhanced:
+        report["voice"] = voice_report
+        report["music"] = {"mood": episode_mood(parsed), "choice": music_choice, "track": bed.name if bed else None}
+        report["cache"] = {"scene_clips_reused": scene_cache_hits, "voice_lines_reused": (voice_report or {}).get("cache_hits", 0)}
     report["overlays"] = {
         "show_subtitles": config.show_subtitles,
         "show_title": config.show_title,
@@ -592,6 +655,102 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             payload=episode_out(episode, script.title if script else None),
         )
     )
+
+
+PROCEDURAL_ENGINES = {"2d_puppet", "cartoon_2d", "3d_scene", "motion_graphic"}
+
+
+class _CachedImages:
+    """Reuses a generated picture when the same provider gets the same prompt and size again."""
+
+    def __init__(self, provider, cache: ArtifactCache):
+        self._provider = provider
+        self._cache = cache
+        self.name = provider.name
+
+    def __getattr__(self, item):
+        return getattr(self._provider, item)
+
+    def generate(self, prompt: str, out_path: Path, size: tuple[int, int] = (1080, 1920)) -> float:
+        if self.name == "placeholder":
+            return self._provider.generate(prompt, out_path, size)
+        key = stable_hash("image", self.name, getattr(self._provider, "model", ""), prompt, list(size))
+        if self._cache.fetch("images", key, ".png", out_path):
+            return 0.0
+        cost = self._provider.generate(prompt, out_path, size)
+        self._cache.store("images", key, ".png", out_path)
+        return cost
+
+
+MAX_FIT_RATE_PCT = 15  # never speed narration up more than this to fit the Shorts limit
+
+
+def _enhanced_narration(db, episode, channel, parsed, work: Path, cache: ArtifactCache, settings, voice_choice: str, language: str):
+    """Multi-voice, emotion-directed narration. Speeds delivery up (within clarity limits) if the Short runs long."""
+    ffmpeg, ffprobe = settings.resolved_ffmpeg, settings.resolved_ffprobe
+    provider = resolve_provider(voice_choice, language, settings)
+    total = len(parsed.scenes)
+    planned = [scene.duration_seconds for scene in parsed.scenes]
+    extra_rate = 0
+    for attempt in range(2):
+        plans = plan_episode_voice(parsed, provider=provider, language=language, settings=settings, extra_rate_pct=extra_rate)
+        clips: list[str] = []
+        durations: list[float] = []
+        beat_words: list[list[dict]] = []
+        beats: list[dict] = []
+        cost = 0.0
+        hits = 0
+        engines: set[str] = set()
+        for plan in plans:
+            out = work / f"voice-{plan.index}.wav"
+            result = render_beat_voice(plan, out, work=work, cache=cache, ffmpeg=ffmpeg, ffprobe=ffprobe)
+            duration = probe_duration(ffprobe, out)
+            if duration <= 0:
+                raise RuntimeError(f"Beat {plan.index + 1} did not produce playable narration")
+            cost += result.cost
+            hits += result.cache_hits
+            record_usage(
+                db, channel_id=channel.id, episode_id=episode.id, provider=provider,
+                operation="voice", units=len(plan.lines), estimated_cost_usd=result.cost,
+                detail={"beat": plan.index + 1, "lines": len(plan.lines), "cached": result.cache_hits, "attempt": attempt + 1},
+            )
+            alignment = align(str(out), result.segments, language, settings)
+            engines.add(alignment.engine)
+            clips.append(str(out))
+            durations.append(duration)
+            beat_words.append(alignment.words)
+            beats.append({
+                "beat": plan.index + 1,
+                "source": plan.source,
+                "segments": result.segments,
+                "prosody": [vars(line.prosody) for line in plan.lines],
+                "transcript": alignment.transcript,
+            })
+            _report(db, episode, "narration", completed=plan.index + 1, total=total)
+        timeline = build_timeline(planned, durations)
+        seconds = sum(beat.frames for beat in timeline) / FPS
+        if seconds <= 60 or attempt == 1:
+            break
+        # Only beats where speech (not the planned length) sets the duration get shorter when spoken faster.
+        speech_bound = sum(d for d, p in zip(durations, planned) if d + BEAT_PAUSE >= p)
+        excess = seconds - 60 + 0.3
+        if speech_bound <= excess:
+            break
+        needed = ceil((speech_bound / (speech_bound - excess) - 1) * 100) + 1
+        if needed > MAX_FIT_RATE_PCT:
+            break  # faster than this hurts clarity: report the overrun instead
+        extra_rate = needed
+    report = {
+        "pipeline": "v2",
+        "provider": provider,
+        "speakers": sorted({seg["speaker"] for beat in beats for seg in beat["segments"]}),
+        "voices": sorted({seg["voice"] for beat in beats for seg in beat["segments"]}),
+        "fit_rate_boost_pct": extra_rate,
+        "alignment": sorted(engines),
+        "cache_hits": hits,
+        "beats": beats,
+    }
+    return clips, durations, cost, report, beat_words
 
 
 def _music_bed(settings) -> Path | None:

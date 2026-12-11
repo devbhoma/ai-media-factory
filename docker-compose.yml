@@ -1,6 +1,7 @@
 services:
   postgres:
     image: postgres:16-alpine
+    mem_limit: 1g
     environment:
       POSTGRES_USER: media
       POSTGRES_PASSWORD: media
@@ -16,6 +17,8 @@ services:
       retries: 12
   redis:
     image: redis:7-alpine
+    mem_limit: 256m
+    command: ["redis-server", "--maxmemory", "192mb", "--maxmemory-policy", "allkeys-lru"]
     ports:
       - "6379:6379"
     healthcheck:

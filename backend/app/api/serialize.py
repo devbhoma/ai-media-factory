@@ -37,6 +37,7 @@ def channel_out(channel, profile, sources, youtube_connected: bool) -> dict:
         "seed_keywords": channel.seed_keywords or [],
         "image_provider": channel.image_provider,
         "voice_provider": channel.voice_provider,
+        "pipeline_version": getattr(channel, "pipeline_version", None) or "v1",
         "default_video_type": getattr(channel, "default_video_type", "2d_animated") or "2d_animated",
         "render_config": getattr(channel, "render_config", None) or {},
         "youtube_channel_id": channel.youtube_channel_id,
