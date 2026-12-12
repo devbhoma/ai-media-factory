@@ -75,6 +75,8 @@ class Settings(BaseSettings):
     research_fixtures: bool = False
     # Language for a newly created channel (Hindi first; English and others can be chosen per channel or per idea).
     default_channel_language: str = "hi"
+    # Minimum published videos before a pattern (topic, category, format) is trusted for decisions.
+    pattern_min_videos: int = 4
     # YouTube Data API quota per Google Cloud project per day (default 10,000; one upload ≈ 1,650 units).
     youtube_daily_quota: int = 10000
     # After a video is published, drop its intermediate audio and scene images after this many days.
@@ -84,6 +86,9 @@ class Settings(BaseSettings):
     llm_task_time_limit_s: int = 1200
     llm_input_cost_per_million: float = 0.15
     llm_output_cost_per_million: float = 0.60
+    # Gemini rates (USD per million tokens). Set both to 0 while you stay on the free tier.
+    gemini_input_cost_per_million: float = 0.10
+    gemini_output_cost_per_million: float = 0.40
     image_cost_usd: float = 0.02
     ffmpeg_bin: str = ""
     ffprobe_bin: str = ""

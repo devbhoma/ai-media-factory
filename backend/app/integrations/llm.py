@@ -110,12 +110,15 @@ def extract_json(text: str):
     return json.loads(cleaned[start : end + 1])
 
 
-def llm_cost(input_tokens: int, output_tokens: int) -> float:
+def llm_cost(input_tokens: int, output_tokens: int, provider: str | None = None) -> float:
+    """Estimated USD for one call, priced per provider (Gemini and OpenAI-compatible models differ)."""
+
     settings = get_settings()
-    return (
-        input_tokens * settings.llm_input_cost_per_million / 1_000_000
-        + output_tokens * settings.llm_output_cost_per_million / 1_000_000
-    )
+    if provider == "gemini":
+        rate_in, rate_out = settings.gemini_input_cost_per_million, settings.gemini_output_cost_per_million
+    else:
+        rate_in, rate_out = settings.llm_input_cost_per_million, settings.llm_output_cost_per_million
+    return input_tokens * rate_in / 1_000_000 + output_tokens * rate_out / 1_000_000
 
 
 class OpenAICompatibleLLM:

@@ -47,7 +47,7 @@ def review_facts(db, script: Script, mode: str, *, llm="auto") -> dict:
             close()
     record_usage(
         db, channel_id=script.channel_id, provider=getattr(result, "provider", "llm"), operation="fact_check",
-        units=result.input_tokens + result.output_tokens, estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens),
+        units=result.input_tokens + result.output_tokens, estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None)),
         detail={"script_id": str(script.id), "model": result.model},
     )
     verdicts = _parse(result.text, claims)

@@ -14,7 +14,7 @@ from app.modules.channels.service import current_channel
 from app.modules.content_config.service import channel_automation, parse_config, prompt_brief, resolve_config
 from app.modules.costs.service import record_usage
 from app.modules.stories import generator
-from app.modules.stories.similarity import Known, assess, fingerprint, story_tokens
+from app.modules.stories.similarity import premise_vector, Known, assess, fingerprint, story_tokens
 from app.realtime import EventType, build_event, publish_event
 from app.textutil import find_blocklist, tokenize
 
@@ -431,7 +431,7 @@ def generate_for_topic(
                         logger.warning("Story generation stopped early for topic %s: %s", topic.id, exc.message)
                         break
                     raise AppError(exc.message, 503) from exc
-                call_cost = llm_cost(result.input_tokens, result.output_tokens)
+                call_cost = llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None))
                 cost += call_cost
                 model_name = result.model
                 record_usage(
@@ -514,10 +514,14 @@ def _known_stories(db, channel_id: uuid.UUID, topic: TopicIdea, topic_words: set
         premise = f"{story.summary} {story.concept}"
         known.append(Known(story.id, story.title, story_tokens(story.title, premise, topic_words), tokenize(story.title), True))
     others = db.execute(
-        select(Story.id, Story.title).where(Story.channel_id == channel_id, Story.topic_id != topic.id)
+        select(Story.id, Story.title, Story.summary, Story.concept)
+        .where(Story.channel_id == channel_id, Story.topic_id != topic.id, Story.status != "rejected")
         .order_by(Story.created_at.desc()).limit(400)
     ).all()
-    known.extend(Known(story_id, title, set(), tokenize(title), False) for story_id, title in others)
+    known.extend(
+        Known(story_id, title, set(), tokenize(title), False, premise_vector(f"{summary or ''} {concept or ''}"))
+        for story_id, title, summary, concept in others
+    )
     return known
 
 

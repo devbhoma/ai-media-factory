@@ -118,3 +118,19 @@ def test_analytics_snapshots_feed_the_next_research_run(db):
     snapshot = open_snapshot(db, channel.id)
     run_snapshot(db, snapshot.id, collectors=[collector], llm=None)
     assert "robot" in collector.keywords
+
+
+def test_recommendations_trust_groups_not_single_videos():
+    def perf(i, series, views, retention, hook):
+        return Performance(f"{series}{i}", f"{series} title {i} gravity", series, "short", hook, None, views, retention, "7d")
+
+    # One viral outlier in "mystery" vs a consistently strong "what_if" series.
+    items = [perf(0, "mystery", 90000, 95, "Outlier hook")]
+    items += [perf(i, "what_if", 20000, 70, f"What-if hook {i}") for i in range(4)]
+    items += [perf(i, "puzzles", 3000, 30, "") for i in range(4)]
+    recs = build_recommendations(items, min_videos=4)
+    seed = next(item for item in recs if item["kind"] == "topic_seed")
+    assert seed["payload"]["series"] == "what_if" and seed["payload"]["confidence"] == "high"
+    assert seed["payload"]["videos"] == 4 and "gravity" in seed["payload"]["keywords"]
+    hook = next(item for item in recs if item["kind"] == "hook")
+    assert hook["payload"]["hooks"][0] == "Outlier hook" and len(hook["payload"]["hooks"]) == 3

@@ -21,7 +21,14 @@ from app.modules.content_config.options import (
 
 WINDOW_PREFERENCE = ("7d", "72h", "24h")
 PUBLISHED = ("uploaded_private", "unlisted", "scheduled", "public")
-MIN_SAMPLE = 2
+
+
+def min_sample() -> int:
+    """Published videos needed before a topic/category/format pattern is trusted (settings.pattern_min_videos)."""
+
+    from app.core.config import get_settings
+
+    return max(1, get_settings().pattern_min_videos)
 
 ANIMAL_RIGS = {"bear", "rabbit", "bird", "owl", "lion", "tiger", "elephant", "fox", "deer", "frog", "monkey", "cat", "dog"}
 FANTASY_RIGS = {"alien"}
@@ -247,13 +254,13 @@ def performance_ratio(db, channel_id: uuid.UUID, *, topic: TopicIdea, index: Cat
     if not channel_avg:
         return {}
     topic_row = rollup_map(db, channel_id, "topic").get(str(topic.id))
-    if topic_row and topic_row.sample_count >= MIN_SAMPLE:
+    if topic_row and topic_row.sample_count >= min_sample():
         return {"ratio": _num(topic_row.metrics.get("avg_views")) / channel_avg, "basis": "topic", "videos": topic_row.sample_count}
     index = index or CategoryIndex.load(db, channel_id)
     categories = rollup_map(db, channel_id, "category")
     for category in reversed(index.ancestors(topic.category_id)):
         row = categories.get(str(category.id))
-        if row and row.sample_count >= MIN_SAMPLE:
+        if row and row.sample_count >= min_sample():
             return {"ratio": _num(row.metrics.get("avg_views")) / channel_avg, "basis": "category", "videos": row.sample_count}
     return {}
 

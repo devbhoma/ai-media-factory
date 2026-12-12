@@ -313,42 +313,19 @@ def default_render_config(raw: dict | None = None, *, video_type: str | None = N
 
 
 def resolve_video_type(requested: str | None, *, series: str = "", title: str = "") -> RenderableVideoType:
+    """A concrete requested type wins; otherwise the registry's series/title fit (see chooser.py for the
+    performance-aware choice used when a database is available)."""
+
     if requested and requested in RENDERABLE_VIDEO_TYPES:
         return requested  # type: ignore[return-value]
-    s = (series or "").lower()
-    t = (title or "").lower()
-    if s in {"ai_comedy", "funny_situations"} or any(w in t for w in ("monkey", "cat", "dog", "funny", "comedy", "prank")):
-        return "cartoon"
-    if s in {"future", "gaming"} or any(w in t for w in ("robot", "space", "3d", "planet", "cyber", "vr", "galaxy")):
-        return "3d_animated"
-    if s in {"puzzles"} or any(w in t for w in ("puzzle", "spot", "odd one", "emoji", "pattern", "challenge")):
-        return "motion_graphics"
-    if s in {"mystery"} or any(w in t for w in ("mystery", "secret", "village", "disappear", "haunted")):
-        return "image_to_video"
-    if s in {"science_facts", "strange_facts"}:
-        return "hybrid"
-    return "2d_animated"
+    from app.modules.video_types.registry import suited_type
+
+    return suited_type(series, title)  # type: ignore[return-value]
 
 
 def resolve_scene_engine(video_type: RenderableVideoType, scene_engine: str | None, visual_role: str = "image") -> str:
     if scene_engine and scene_engine != "auto":
         return scene_engine
-    if video_type == "2d_animated":
-        return "motion_graphic" if visual_role == "graphic" else "2d_puppet"
-    if video_type == "cartoon":
-        return "motion_graphic" if visual_role == "graphic" else "cartoon_2d"
-    if video_type == "3d_animated":
-        return "3d_scene"
-    if video_type == "image_to_video":
-        return "image_to_video"
-    if video_type == "motion_graphics":
-        return "motion_graphic"
-    if video_type == "image_based":
-        return "image_ken_burns"
-    if video_type == "hybrid":
-        if visual_role == "graphic":
-            return "motion_graphic"
-        if visual_role == "punch_in":
-            return "image_to_video"
-        return "2d_puppet"
-    return "2d_puppet"
+    from app.modules.video_types.registry import spec_for
+
+    return spec_for(video_type).engine_for(visual_role)
