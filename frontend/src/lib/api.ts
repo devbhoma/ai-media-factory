@@ -187,7 +187,9 @@ export type Story = {
   similar_to_id: string | null;
   predicted_engagement: number;
   priority_score: number;
-  score_breakdown: Record<string, number | string>;
+  score_breakdown: Record<string, unknown> & {
+    language_suggestion?: { language?: string; reason?: string };
+  };
   quality_flags: string[];
   source: "ai" | "manual" | "legacy";
   prompt_version: string | null;
@@ -321,9 +323,20 @@ export type InsightReport = {
   };
 };
 
+export type PublishPrivacy = "scheduled" | "public" | "unlisted" | "private";
+export type FactCheckMode = "llm" | "review" | "off";
+
 export type ChannelAutomation = {
   enabled: boolean;
   run_hour_ist: number;
+  research_first: boolean;
+  catalog_fallback: boolean;
+  max_scripts_per_run: number;
+  max_renders_per_run: number;
+  auto_publish: boolean;
+  publish_privacy: PublishPrivacy;
+  publish_slots_ist: string[];
+  fact_check: FactCheckMode;
   daily_story_cap: number;
   max_topics_per_run: number;
   max_pending_stories: number;
@@ -675,8 +688,45 @@ function detailMessage(body: unknown, fallback: string) {
   return fallback;
 }
 
+/* ------------------------------------------------------------------ auth token */
+
+const TOKEN_KEY = "mf_token";
+
+/** The login token lives in localStorage so it survives new tabs and browser restarts. */
+export function getToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const stored = localStorage.getItem(TOKEN_KEY);
+    if (stored) return stored;
+    // One-time migration from the old per-tab storage.
+    const legacy = sessionStorage.getItem(TOKEN_KEY);
+    if (legacy) {
+      localStorage.setItem(TOKEN_KEY, legacy);
+      sessionStorage.removeItem(TOKEN_KEY);
+      return legacy;
+    }
+  } catch {
+    /* storage unavailable */
+  }
+  return "";
+}
+
+export function setToken(token: string) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearToken() {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export function authHeaders(): HeadersInit {
-  const token = typeof window === "undefined" ? "" : sessionStorage.getItem("mf_token") || "";
+  const token = getToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
@@ -691,7 +741,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, { ...init, headers });
   if (response.status === 401) {
     if (typeof window !== "undefined") {
-      sessionStorage.removeItem("mf_token");
+      clearToken();
       if (window.location.pathname !== "/login") window.location.href = "/login";
     }
     throw new Error("Login required");
@@ -716,7 +766,7 @@ export async function login(username: string, password: string) {
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(detailMessage(body, "Login failed"));
-  sessionStorage.setItem("mf_token", body.token);
+  setToken(body.token);
   return body as { username: string; token: string };
 }
 
@@ -735,3 +785,159 @@ export async function mediaBlob(episodeId: string, kind: string, signal?: AbortS
   if (!response.ok) throw new Error("Media is not ready");
   return response.blob();
 }
+
+/* ------------------------------------------------------------------ autopilot, inbox, ops */
+
+export type FactVerdict = { claim: string; verdict: string; note?: string };
+
+export type FactReview = {
+  status: "verified" | "needs_review" | "not_needed" | "approved_by_operator" | string;
+  claims: FactVerdict[];
+};
+
+export type SystemAlert = {
+  id: string;
+  kind: string;
+  severity: "error" | "warning" | "info" | string;
+  message: string;
+  detail: Record<string, unknown>;
+  created_at?: string | null;
+  updated_at?: string | null;
+  resolved_at?: string | null;
+};
+
+type InboxBase = {
+  id: string;
+  entity_id: string | null;
+  severity: "error" | "warning" | "action" | "info";
+  title: string;
+  detail: string;
+  created_at: string | null;
+  link?: string;
+};
+
+export type InboxItem =
+  | (InboxBase & {
+      type: "review_video";
+      meta: {
+        episode: Episode;
+        language?: string | null;
+        hook?: string | null;
+        fact_claims: string[];
+        fact_review: FactReview | null;
+        qc_warnings: string[];
+        spoken_lines: string[];
+      };
+    })
+  | (InboxBase & { type: "approve_script"; meta: { fact_claims: string[]; language?: string | null } })
+  | (InboxBase & { type: "approve_story"; meta: { flags: string[]; priority: number; language?: string | null } })
+  | (InboxBase & { type: "triage_topics"; meta: { topics: Array<{ id: string; title: string; score: number }> } })
+  | (InboxBase & { type: "failed_render"; meta: { episode: Episode; script_id: string } })
+  | (InboxBase & { type: "failed_upload"; meta: { privacy: string; scheduled_for: string | null } })
+  | (InboxBase & { type: "failed_draft"; meta: { topic_id: string; story_id: string | null } })
+  | (InboxBase & { type: "alert"; meta: SystemAlert });
+
+export type InboxItemType = InboxItem["type"];
+
+export type InboxCounts = {
+  needs_me: number;
+  review_video: number;
+  failures: number;
+  alerts: number;
+  draft_stories: number;
+  new_topics: number;
+};
+
+export type AutopilotSummary = {
+  enabled: boolean;
+  auto_publish: boolean;
+  publish_privacy: PublishPrivacy;
+  publish_slots_ist: string[];
+  run_hour_ist: number;
+  fact_check: FactCheckMode;
+  next_slot: string | null;
+};
+
+export type UpcomingRelease = {
+  episode_id: string;
+  scheduled_for: string | null;
+  status: string;
+  privacy: string;
+  title: string | null;
+};
+
+export type Inbox = {
+  items: InboxItem[];
+  counts: InboxCounts;
+  autopilot: AutopilotSummary;
+  upcoming: UpcomingRelease[];
+  generated_at: string;
+};
+
+export type OpsStatus = {
+  workers: {
+    inline: boolean;
+    ok: boolean;
+    error?: string;
+    queues: Record<string, { alive: boolean; age_s: number | null }>;
+  };
+  youtube_quota: { limit: number; used: number; remaining: number; uploads_left: number; resets_at: string };
+  storage: Record<string, unknown>;
+};
+
+export type ScheduleEntry = {
+  episode_id: string;
+  title: string | null;
+  when: string | null;
+  scheduled: boolean;
+  status: string;
+  privacy: string;
+  youtube_video_id: string | null;
+};
+
+export type Schedule = { entries: ScheduleEntry[]; free_slots: string[]; slots_ist: string[] };
+
+export type ReleaseOptions = {
+  privacy?: PublishPrivacy;
+  publish_at?: string;
+  title?: string;
+  description?: string;
+  tags?: string[];
+};
+
+export type BulkResult = { id: string; ok: boolean; scheduled_for?: string | null; error?: string };
+
+export const getInbox = () => api<Inbox>("/api/inbox");
+export const getOpsStatus = () => api<OpsStatus>("/api/ops/status");
+export const getSchedule = (days = 30) => api<Schedule>(`/api/schedule?days=${days}`);
+export const getNextSlot = () => api<{ next_slot: string | null }>("/api/autopilot/next-slot");
+export const getAutomationSettings = () => api<AutomationSettingsView>("/api/automation/settings");
+
+export const releaseEpisode = (episodeId: string, options: ReleaseOptions = {}) =>
+  api<PublishJob>(`/api/episodes/${episodeId}/release`, { method: "POST", body: JSON.stringify(options) });
+
+export const releaseEpisodes = (ids: string[]) =>
+  api<{ results: BulkResult[] }>("/api/episodes/release-bulk", { method: "POST", body: JSON.stringify({ ids }) });
+
+export const sendEpisodeBack = (episodeId: string) =>
+  api<ScriptRecord>(`/api/episodes/${episodeId}/send-back`, { method: "POST" });
+
+export const resolveAlert = (alertId: string) => api<SystemAlert>(`/api/alerts/${alertId}/resolve`, { method: "POST" });
+
+export const bulkTopics = (ids: string[], action: "accept" | "dismiss" | "restore") =>
+  api<{ action: string; results: BulkResult[] }>("/api/topics/bulk", { method: "POST", body: JSON.stringify({ ids, action }) });
+
+export const restoreTopic = (topicId: string) => api<Topic>(`/api/topics/${topicId}/restore`, { method: "POST" });
+
+export const approveScript = (scriptId: string, options: { facts_acknowledged: boolean; render?: boolean }) =>
+  api<ScriptRecord>(`/api/scripts/${scriptId}/approve`, { method: "POST", body: JSON.stringify(options) });
+
+export const renderScript = (scriptId: string) => api<Episode>(`/api/scripts/${scriptId}/render`, { method: "POST" });
+
+export const approveStory = (storyId: string, draft = false) =>
+  api<Story & { draft_run?: ScriptDraftRun }>(`/api/stories/${storyId}/approve${draft ? "?draft=true" : ""}`, { method: "POST" });
+
+export const startYoutubeOAuth = async () => {
+  const row = await api<{ authorization_url: string }>("/api/youtube/oauth/start");
+  window.location.href = row.authorization_url;
+};

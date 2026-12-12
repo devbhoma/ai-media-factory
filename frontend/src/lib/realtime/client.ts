@@ -1,6 +1,6 @@
 "use client";
 
-import { createWsTicket, getWsBaseUrl } from "@/lib/api";
+import { clearToken, createWsTicket, getToken, getWsBaseUrl } from "@/lib/api";
 import type {
   AnyRealtimeEvent,
   ConnectionStatus,
@@ -173,7 +173,7 @@ export class RealtimeClient {
     if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
       return;
     }
-    const token = sessionStorage.getItem("mf_token");
+    const token = getToken();
     if (!token) {
       this.setStatus("disconnected");
       return;
@@ -252,7 +252,7 @@ export class RealtimeClient {
       if (event.code === 4401) {
         this.manualDisconnect = true;
         this.setStatus("disconnected");
-        sessionStorage.removeItem("mf_token");
+        clearToken();
         if (window.location.pathname !== "/login") {
           window.location.href = "/login";
         }
