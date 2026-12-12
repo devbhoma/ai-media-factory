@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.core.time import iso, utcnow
 from app.models import Channel, Story
-from app.modules.analytics.rollups import MIN_SAMPLE, _num, baseline, rollup_out, rollups
+from app.modules.analytics.rollups import _num, min_sample, baseline, rollup_out, rollups
 from app.modules.content_config.options import PRODUCTION_STYLES, STORYTELLING_STYLES
 
 STYLE_DIMENSIONS = (
@@ -50,7 +50,7 @@ def build_insights(db, channel: Channel) -> dict:
     insights: list[dict] = []
     if base_avg:
         for row in all_rows:
-            if row.sample_count < MIN_SAMPLE or row.dimension in ("channel", "story"):
+            if row.sample_count < min_sample() or row.dimension in ("channel", "story"):
                 continue
             ratio = _num(row.metrics.get("avg_views")) / base_avg
             if row.dimension == "category":
@@ -72,7 +72,7 @@ def build_insights(db, channel: Channel) -> dict:
                         f"\"{row.label}\" trails the channel average ({ratio:.1f}x) after {row.sample_count} videos.",
                         "Pause automation for this topic or rework its angle.", base_avg))
         for dimension in STYLE_DIMENSIONS:
-            rows = [row for row in all_rows if row.dimension == dimension and row.sample_count >= MIN_SAMPLE]
+            rows = [row for row in all_rows if row.dimension == dimension and row.sample_count >= min_sample()]
             if len(rows) < 2:
                 continue
             best = max(rows, key=lambda row: (_num(row.metrics.get("avg_views")), _num(row.metrics.get("avg_view_percentage"))))

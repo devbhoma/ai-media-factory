@@ -15,7 +15,7 @@ from app.integrations.llm import extract_json, llm_cost, maybe_llm
 from app.models import AIRecommendation, Channel, Character, Episode, Script, ScriptDraftRun, Story, TopicIdea
 from app.modules.channels.service import channel_profile, current_channel, narration_language
 from app.modules.costs.service import record_usage
-from app.modules.video_types import default_render_config, get_pipeline_spec, resolve_video_type
+from app.modules.video_types import default_render_config, get_pipeline_spec
 from app.modules.video_types.story_planner import plan_story_assets
 from app.realtime import EventType, build_event, publish_event
 from app.schemas.script import NarrationLanguage, ScriptPayload
@@ -117,11 +117,30 @@ VOICE_PERFORMANCE_GUIDANCE = (
 )
 
 
+def _format_choice(db, channel, requested: str | None, *, explicit, configured, sources: dict, series: str, title: str, seed: str) -> dict:
+    """Which video format this script uses, and why (shown in the UI and used by analytics)."""
+
+    from app.modules.video_types import RENDERABLE_VIDEO_TYPES
+    from app.modules.video_types.chooser import choose_video_type
+
+    if requested in RENDERABLE_VIDEO_TYPES:
+        if explicit:
+            return {"video_type": requested, "basis": "request", "reason": "Chosen for this draft"}
+        if configured:
+            source = sources.get("production_style") or {}
+            return {"video_type": requested, "basis": source.get("kind", "config"),
+                    "reason": f"Set by {source.get('name', 'the format settings')}"}
+        return {"video_type": requested, "basis": "channel", "reason": "Channel default format"}
+    return choose_video_type(db, channel, series=series, title=title, seed=seed)
+
+
 def _pattern_detail(kind: str, payload: dict) -> str:
     """The concrete evidence behind a recommendation, so the model sees the winning hook itself."""
 
-    if kind == "hook" and payload.get("hook"):
-        return f' Winning opening line (copy its rhythm and tension, not its words): "{str(payload["hook"])[:240]}"'
+    if kind == "hook" and (payload.get("hooks") or payload.get("hook")):
+        hooks = [str(item)[:200] for item in (payload.get("hooks") or [payload["hook"]])][:3]
+        quoted = " | ".join(f'"{item}"' for item in hooks)
+        return f" Best-retained opening lines (copy their rhythm and tension, not their words): {quoted}"
     if kind == "structure" and payload.get("beats"):
         return " Winning beat order: " + " → ".join(str(b) for b in payload["beats"][:8])
     if kind == "topic_seed" and payload.get("keywords"):
@@ -252,11 +271,13 @@ def generate_script(
         or getattr(channel, "default_video_type", "2d_animated")
     )
     subject = story.title if story else topic.title
-    resolved_video_type = resolve_video_type(
-        requested_type,
-        series=topic.series or "",
-        title=subject or "",
+    format_choice = _format_choice(
+        db, channel, requested_type, explicit=video_type or (render_config or {}).get("video_type"),
+        configured=configured_type, sources=resolve_config(db, channel, topic=topic, story=story)["sources"],
+        series=topic.series or "", title=subject or "", seed=str(story.id if story else topic.id),
     )
+    resolved_video_type = format_choice["video_type"]
+    content_config = {**content_config, "format_choice": format_choice}
     merged_rc = {**render_config_for(db, channel, content_config), **(render_config or {})}
     resolved_render_config = default_render_config(
         merged_rc,
@@ -731,7 +752,7 @@ def _from_model(
             provider=getattr(result, "provider", "openai"),
             operation="script",
             units=result.input_tokens + result.output_tokens,
-            estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens),
+            estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None)),
             detail={"model": result.model, "topic_id": str(topic.id)},
         )
         report("checking")

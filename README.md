@@ -13,7 +13,13 @@ The first channel profile is general-audience curiosity entertainment: What If s
 
 ## Daily operating model
 
-Research about 30–50 signals, score them, draft up to 10 scripts, and render the strongest Short. Publishing 5–10 finished videos a day is intentionally not the default. Uploads are private or scheduled. Public auto-publish stays off.
+Turn on **Setup → Autopilot** and the desk runs the whole loop once a day: research, topics, story ideas, scripts, a fact check, renders, and release. The **Inbox** (home page) lists only what needs you: videos to approve and schedule, scripts it could not approve, failures and alerts.
+
+**Auto-publish** is a toggle:
+- **Off (default):** finished videos wait for one-tap **Approve & schedule**, which uses the next free publish slot.
+- **On:** videos that pass quality and fact checks are scheduled automatically.
+
+Per-run limits and a monthly budget keep spend predictable. See [docs/autopilot.md](docs/autopilot.md).
 
 ## Setup
 
@@ -46,14 +52,13 @@ npm install
 npm run dev
 ```
 
-Optional daily schedule, 06:00 and 20:00 Asia/Kolkata:
+Background workers and the daily schedule (research 06:00, autopilot at its run hour, analytics 20:00 IST):
 
 ```bash
-cd backend
-../.venv/bin/celery -A app.workers.celery_app worker --beat --loglevel=info
+make workers
 ```
 
-With `RUN_JOBS_INLINE=true` (the default), the dashboard buttons run work in the API process, so you can use the desk before starting Celery. Leave the worker running when you want the morning research and evening analytics jobs.
+With `RUN_JOBS_INLINE=true`, the dashboard buttons run work in the API process, so you can use the desk before starting Celery. For daily use set `RUN_JOBS_INLINE=false` and run `make workers` (default queue, a one-at-a-time media queue for renders and uploads, and the beat scheduler). A restart then no longer kills a running render, and a sweeper recovers anything that stops.
 
 Open http://localhost:3000 and sign in with `ADMIN_USERNAME` / `ADMIN_PASSWORD`.
 

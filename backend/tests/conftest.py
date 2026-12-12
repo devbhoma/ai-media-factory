@@ -11,6 +11,7 @@ os.environ["STORAGE_ROOT"] = str(_TMP / "storage")
 os.environ["RUN_JOBS_INLINE"] = "true"
 os.environ["APP_ENV"] = "test"
 os.environ["DEFAULT_CHANNEL_LANGUAGE"] = "en"
+os.environ["PATTERN_MIN_VIDEOS"] = "2"
 os.environ["OPENAI_API_KEY"] = ""
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["YOUTUBE_API_KEY"] = ""
