@@ -2,6 +2,7 @@ import os
 from datetime import timezone
 
 from google.oauth2.credentials import Credentials
+from google.auth.exceptions import RefreshError
 from google.auth.transport.requests import Request
 from google_auth_oauthlib.flow import Flow
 from sqlalchemy import select
@@ -90,6 +91,9 @@ def save_token(db, channel_id, credentials: Credentials) -> OAuthCredential:
     row.token_expiry = expiry
     row.scopes = list(credentials.scopes or YOUTUBE_SCOPES)
     row.updated_at = utcnow()
+    from app.modules.ops.alerts import YOUTUBE_AUTH, resolve_alerts
+
+    resolve_alerts(db, kind=YOUTUBE_AUTH, channel_id=channel_id, commit=False)
     db.commit()
     db.refresh(row)
     return row
@@ -118,6 +122,19 @@ def load_credentials(db, channel_id) -> Credentials:
     if expiry is not None:
         credentials.expiry = expiry.replace(tzinfo=None)
     if credentials.expired and credentials.refresh_token:
-        credentials.refresh(Request())
+        try:
+            credentials.refresh(Request())
+        except RefreshError as exc:
+            from app.modules.ops.alerts import YOUTUBE_AUTH, safe_raise_alert
+
+            message = (
+                "YouTube sign-in expired or was revoked. Reconnect YouTube in Settings. "
+                "If this repeats weekly, publish your Google OAuth app (apps left in 'Testing' get 7-day tokens)."
+            )
+            safe_raise_alert(db, kind=YOUTUBE_AUTH, channel_id=channel_id, severity="error", message=message,
+                             detail={"error": str(exc)[:300]})
+            raise AppError(message, 401) from exc
+        except Exception as exc:
+            raise AppError(f"Could not reach Google to refresh the YouTube sign-in: {exc}", 503) from exc
         save_token(db, channel_id, credentials)
     return credentials

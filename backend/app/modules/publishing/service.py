@@ -18,6 +18,7 @@ from app.integrations.youtube_publish import VALID_CATEGORY_IDS, YOUTUBE_CATEGOR
 from app.models import Channel, Episode, PublishingJob, Script
 from app.modules.channels.service import current_channel
 from app.modules.costs.service import record_usage
+from app.modules.ops.quota import THUMBNAIL_UNITS, UPLOAD_UNITS
 from app.modules.publishing.oauth import load_credentials
 from app.realtime import EventType, build_event, publish_event
 
@@ -318,6 +319,39 @@ def save_custom_thumbnail(
     return {"episode_id": str(episode.id), "has_thumbnail": True}
 
 
+UPLOAD_STALE_MINUTES = 30
+
+
+def _mark_failed(db, channel: Channel, episode: Episode, job: PublishingJob, metadata: dict, error: str) -> None:
+    """Move a job to failed, notify the dashboard and open an alert. Never leaves a job at 'uploading'."""
+
+    try:
+        db.rollback()
+    except Exception:
+        pass
+    job.status = "failed"
+    job.error = error or "Upload did not start"
+    db.commit()
+    db.refresh(job)
+    _clear_progress_throttle(episode.id)
+    _set_progress(episode.id, status="failed", progress=0, stage="Upload failed", error=job.error)
+    status_payload = _publish_status_payload(
+        episode, job, status="failed", progress=0, stage="Upload failed", error=job.error,
+    )
+    publish_event(
+        build_event(
+            EventType.PUBLISH_FAILED,
+            channel_id=channel.id,
+            entity_type="publish_job",
+            entity_id=episode.id,
+            payload={
+                "status": status_payload,
+                "job": job_out(job, title=metadata.get("title"), progress=0, stage="Upload failed"),
+            },
+        )
+    )
+
+
 def _validate_and_prepare_job(
     db,
     episode_id: uuid.UUID,
@@ -383,7 +417,13 @@ def _validate_and_prepare_job(
             if job.youtube_video_id:
                 return channel, episode, job, metadata, True
     if job.status == "uploading":
-        raise AppError("Upload already in progress", 409)
+        last = as_utc(job.updated_at)
+        if last is None or (utcnow() - last).total_seconds() < UPLOAD_STALE_MINUTES * 60:
+            raise AppError("Upload already in progress", 409)
+        logger.warning("Restarting stale upload job %s", job.id)
+    from app.modules.ops.quota import ensure_upload_quota
+
+    ensure_upload_quota(db)
     job.status = "uploading"
     job.privacy = privacy
     job.scheduled_for = publish_at if privacy == "scheduled" else None
@@ -463,60 +503,10 @@ def _execute_upload(
                 kwargs.pop("category_id", None)
                 result = uploader(**kwargs)
     except AppError as exc:
-        job.status = "failed"
-        job.error = str(exc) or "Upload did not start"
-        db.commit()
-        db.refresh(job)
-        _clear_progress_throttle(episode.id)
-        _set_progress(episode.id, status="failed", progress=0, stage="Upload failed", error=job.error)
-        status_payload = _publish_status_payload(
-            episode,
-            job,
-            status="failed",
-            progress=0,
-            stage="Upload failed",
-            error=job.error,
-        )
-        publish_event(
-            build_event(
-                EventType.PUBLISH_FAILED,
-                channel_id=channel.id,
-                entity_type="publish_job",
-                entity_id=episode.id,
-                payload={
-                    "status": status_payload,
-                    "job": job_out(job, title=metadata.get("title"), progress=0, stage="Upload failed"),
-                },
-            )
-        )
+        _mark_failed(db, channel, episode, job, metadata, str(exc))
         raise
     except Exception as exc:
-        job.status = "failed"
-        job.error = str(exc)
-        db.commit()
-        db.refresh(job)
-        _clear_progress_throttle(episode.id)
-        _set_progress(episode.id, status="failed", progress=0, stage="Upload failed", error=job.error)
-        status_payload = _publish_status_payload(
-            episode,
-            job,
-            status="failed",
-            progress=0,
-            stage="Upload failed",
-            error=job.error,
-        )
-        publish_event(
-            build_event(
-                EventType.PUBLISH_FAILED,
-                channel_id=channel.id,
-                entity_type="publish_job",
-                entity_id=episode.id,
-                payload={
-                    "status": status_payload,
-                    "job": job_out(job, title=metadata.get("title"), progress=0, stage="Upload failed"),
-                },
-            )
-        )
+        _mark_failed(db, channel, episode, job, metadata, f"YouTube upload failed: {exc}")
         raise AppError(f"YouTube upload failed: {exc}", 502) from exc
 
     if isinstance(result, tuple):
@@ -535,7 +525,7 @@ def _execute_upload(
         episode_id=episode.id,
         provider="youtube",
         operation="videos.insert",
-        units=1,
+        units=UPLOAD_UNITS + (THUMBNAIL_UNITS if episode.thumbnail_path else 0),
         estimated_cost_usd=0,
         detail={"video_id": video_id, "privacy": privacy},
     )
@@ -614,33 +604,11 @@ def publish_episode(
     if uploader is None:
         try:
             uploader = _real_uploader(db, channel)
-        except AppError as exc:
-            job.status = "failed"
-            job.error = str(exc)
-            db.commit()
-            db.refresh(job)
-            _set_progress(episode.id, status="failed", progress=0, stage="Upload failed", error=job.error)
-            status_payload = _publish_status_payload(
-                episode,
-                job,
-                status="failed",
-                progress=0,
-                stage="Upload failed",
-                error=job.error,
-            )
-            publish_event(
-                build_event(
-                    EventType.PUBLISH_FAILED,
-                    channel_id=channel.id,
-                    entity_type="publish_job",
-                    entity_id=episode.id,
-                    payload={
-                        "status": status_payload,
-                        "job": job_out(job, title=metadata.get("title"), progress=0, stage="Upload failed"),
-                    },
-                )
-            )
-            raise
+        except Exception as exc:
+            _mark_failed(db, channel, episode, job, metadata, str(exc))
+            if isinstance(exc, AppError):
+                raise
+            raise AppError(f"Could not prepare the YouTube upload: {exc}", 502) from exc
     return _execute_upload(
         db,
         channel,
@@ -678,33 +646,11 @@ def start_publish_episode(
         return job
     try:
         credentials = load_credentials(db, channel.id)
-    except AppError as exc:
-        job.status = "failed"
-        job.error = str(exc)
-        db.commit()
-        db.refresh(job)
-        _set_progress(episode.id, status="failed", progress=0, stage="Upload failed", error=job.error)
-        status_payload = _publish_status_payload(
-            episode,
-            job,
-            status="failed",
-            progress=0,
-            stage="Upload failed",
-            error=job.error,
-        )
-        publish_event(
-            build_event(
-                EventType.PUBLISH_FAILED,
-                channel_id=channel.id,
-                entity_type="publish_job",
-                entity_id=episode.id,
-                payload={
-                    "status": status_payload,
-                    "job": job_out(job, title=metadata.get("title"), progress=0, stage="Upload failed"),
-                },
-            )
-        )
-        raise
+    except Exception as exc:
+        _mark_failed(db, channel, episode, job, metadata, str(exc))
+        if isinstance(exc, AppError):
+            raise
+        raise AppError(f"Could not prepare the YouTube upload: {exc}", 502) from exc
 
     _set_progress(episode.id, status="uploading", progress=5, stage="Starting upload…", error=None, detail=None)
     publish_event(
@@ -790,7 +736,11 @@ def execute_publish_job(
         bg_job = bg_db.get(PublishingJob, uuid.UUID(job_id))
         if bg_channel is None or bg_episode is None or bg_job is None:
             return
-        credentials = load_credentials(bg_db, bg_channel.id)
+        try:
+            credentials = load_credentials(bg_db, bg_channel.id)
+        except Exception as exc:
+            _mark_failed(bg_db, bg_channel, bg_episode, bg_job, metadata, str(exc))
+            return
         publish_at = datetime.fromisoformat(publish_at_iso) if publish_at_iso else None
 
         def _uploader(**kwargs):

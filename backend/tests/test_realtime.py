@@ -318,7 +318,7 @@ def test_workflow_events_emitted_end_to_end(client, db, tmp_path):
                 return {"views": 100, "averageViewPercentage": 80}
 
         ep_row = db.get(Episode, episode.id)
-        ep_row.published_at = utcnow() - timedelta(hours=30)
+        ep_row.published_at = utcnow() - timedelta(hours=80)
         db.commit()
         collect_channel_analytics(db, client=FakeAnalytics())
         ev_analytics = ws.receive_json()

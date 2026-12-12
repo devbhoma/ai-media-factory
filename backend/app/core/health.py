@@ -33,7 +33,11 @@ def health_status() -> tuple[dict, int]:
     redis_ok, redis_error = check_redis()
     from app.core.storage_guard import storage_status
 
+    from app.modules.ops.heartbeat import worker_status
+
+    workers = worker_status() if redis_ok else {"ok": get_settings().run_jobs_inline, "error": "Redis is down"}
     body = {
+        "workers": workers,
         "storage": storage_status().as_dict(),
         "database": database_ok,
         "redis": redis_ok,

@@ -127,14 +127,15 @@ def originality_points(
     recent_titles: list[str],
     llm_value: float | None,
 ) -> float:
-    if llm_value is not None:
-        return round(_clamp(float(llm_value), 0, WEIGHTS["originality"]), 2)
+    # Hard penalties always win: the model must not be able to score a blocked or repeated topic back up.
     if find_blocklist(title):
         return 2.0
     if cluster_key in prior_scripted_keys:
         return 3.0
     if recent_titles and max(text_similarity(title, other) for other in recent_titles) >= 0.8:
         return 1.0
+    if llm_value is not None:
+        return round(_clamp(float(llm_value), 0, WEIGHTS["originality"]), 2)
     points = 12.0
     lowered = title.lower()
     if "what if" in lowered or lowered.endswith("?"):
@@ -143,11 +144,11 @@ def originality_points(
 
 
 def feasibility_points(*, title: str, median_duration: int | None, llm_value: float | None) -> float:
-    if llm_value is not None:
-        return round(_clamp(float(llm_value), 0, WEIGHTS["feasibility"]), 2)
     lowered = title.lower()
     if find_blocklist(lowered):
         return 2.0
+    if llm_value is not None:
+        return round(_clamp(float(llm_value), 0, WEIGHTS["feasibility"]), 2)
     if any(hint in lowered for hint in GAMING_HINTS):
         return 6.0
     if median_duration and median_duration > 480:
