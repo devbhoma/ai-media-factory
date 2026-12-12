@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Banner, EmptyState, GhostButton, PrimaryButton } from "@/components/Shell";
+import { useConfirm } from "@/components/ConfirmDialog";
+import { Banner, EmptyState, GhostButton, PrimaryButton, StatusBadge } from "@/components/Shell";
 import { CategoryPicker, DraftStatusLine, flagLabel, PredictionBadge, STAGE_LABELS, StoryStatusBadges, useCategories } from "@/components/content";
-import { api, ScriptDraftRun, Story, StoryStage } from "@/lib/api";
+import { api, approveStory, ScriptDraftRun, Story, StoryStage } from "@/lib/api";
 import { useScriptDraftUpdates, useStoryUpdates } from "@/lib/realtime";
 
 type BulkAction = "approve" | "reject" | "archive" | "restore" | "script";
@@ -39,16 +40,43 @@ export function withDraft(story: Story, run: ScriptDraftRun): Story {
   };
 }
 
+/** "EN suggested" when the story generator recommends English over the default Hindi. */
+export function LanguageSuggestionBadge({ story }: { story: Story }) {
+  if (story.config_overrides?.language !== "en") return null;
+  const reason = story.score_breakdown?.language_suggestion?.reason;
+  return (
+    <span title={reason ? `English suggested: ${reason}` : "English suggested for this story"} className="cursor-help">
+      <StatusBadge tone="accent">EN suggested</StatusBadge>
+    </span>
+  );
+}
+
+const DESTRUCTIVE: Partial<Record<BulkAction | "reject" | "archive", { title: string; confirmLabel: string; message: string }>> = {
+  reject: { title: "Reject", confirmLabel: "Reject", message: "Rejected stories won't be scripted. You can restore them later." },
+  archive: { title: "Archive", confirmLabel: "Archive", message: "Archived stories are hidden from the library. You can restore them later." },
+};
+
 export async function draftStoryScript(storyId: string) {
   return api<ScriptDraftRun>(`/api/stories/${storyId}/scripts`, { method: "POST", body: JSON.stringify({}) });
 }
 
 /** Story library with filters, multi-select and bulk actions. Pass topicId to scope it to one topic. */
-export function StoryList({ topicId, onChanged }: { topicId?: string; onChanged?: () => void }) {
+export function StoryList({
+  topicId,
+  onChanged,
+  initialStatus = "",
+  initialStage = "",
+}: {
+  topicId?: string;
+  onChanged?: () => void;
+  initialStatus?: string;
+  initialStage?: string;
+}) {
   const { categories } = useCategories();
+  const [confirm, confirmDialog] = useConfirm();
   const [stories, setStories] = useState<Story[]>([]);
-  const [status, setStatus] = useState("");
-  const [stage, setStage] = useState("");
+  const [status, setStatus] = useState(initialStatus);
+  const [stage, setStage] = useState(initialStage);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
@@ -112,6 +140,16 @@ export function StoryList({ topicId, onChanged }: { topicId?: string; onChanged?
 
   async function bulk(action: BulkAction) {
     if (!selected.length) return;
+    const danger = DESTRUCTIVE[action];
+    if (danger) {
+      const ok = await confirm({
+        title: `${danger.title} ${selected.length} stor${selected.length === 1 ? "y" : "ies"}?`,
+        message: danger.message,
+        confirmLabel: danger.confirmLabel,
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
     setBusy(true);
     setError("");
     setMessage("");
@@ -134,11 +172,19 @@ export function StoryList({ topicId, onChanged }: { topicId?: string; onChanged?
     }
   }
 
-  async function single(story: Story, action: "approve" | "reject" | "archive" | "restore" | "script") {
+  async function single(story: Story, action: "approve" | "approve_draft" | "reject" | "archive" | "restore" | "script") {
+    const danger = action === "reject" || action === "archive" ? DESTRUCTIVE[action] : undefined;
+    if (danger) {
+      const ok = await confirm({ title: `${danger.title} “${story.title}”?`, message: danger.message, confirmLabel: danger.confirmLabel, tone: "danger" });
+      if (!ok) return;
+    }
     setError("");
     setMessage("");
     try {
-      if (action === "script") {
+      if (action === "approve_draft") {
+        await approveStory(story.id, true);
+        setMessage(`Approved “${story.title}”. Drafting its script.`);
+      } else if (action === "script") {
         const run = await draftStoryScript(story.id);
         setStories((list) => list.map((item) => (item.id === story.id ? withDraft(item, run) : item)));
         setMessage(`Drafting a script for “${story.title}”. Progress shows on the story.`);
@@ -238,6 +284,7 @@ export function StoryList({ topicId, onChanged }: { topicId?: string; onChanged?
               {story.summary ? <p className="mt-1 line-clamp-2 text-sm text-muted">{story.summary}</p> : null}
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <StoryStatusBadges story={story} />
+                <LanguageSuggestionBadge story={story} />
                 {story.source === "ai" ? <PredictionBadge value={story.predicted_engagement} /> : null}
                 <span className="text-xs text-muted" title="How different this story is from others under the topic">
                   Originality {Math.round((story.originality_score || 0) * 100)}%
@@ -261,7 +308,8 @@ export function StoryList({ topicId, onChanged }: { topicId?: string; onChanged?
             <div className="flex flex-wrap items-start gap-1.5 sm:max-w-[220px] sm:justify-end">
               {story.status === "draft" ? (
                 <>
-                  <PrimaryButton className="px-3 py-1.5 text-xs" onClick={() => single(story, "approve")}>Approve</PrimaryButton>
+                  <PrimaryButton className="px-3 py-1.5 text-xs" onClick={() => single(story, "approve_draft")}>Approve &amp; draft script</PrimaryButton>
+                  <GhostButton className="px-3 py-1.5 text-xs" onClick={() => single(story, "approve")}>Approve only</GhostButton>
                   <GhostButton className="px-3 py-1.5 text-xs" onClick={() => single(story, "reject")}>Reject</GhostButton>
                 </>
               ) : null}
@@ -285,6 +333,7 @@ export function StoryList({ topicId, onChanged }: { topicId?: string; onChanged?
           </article>
         ))}
       </div>
+      {confirmDialog}
     </div>
   );
 }

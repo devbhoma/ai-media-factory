@@ -1,14 +1,21 @@
 "use client";
 
 import Link from "next/link";
-import { PageHeader, WorkflowBar } from "@/components/Shell";
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+import { PageHeader } from "@/components/Shell";
 import { StoryList } from "@/components/stories";
+
+function StoriesFromUrl() {
+  const search = useSearchParams();
+  return <StoryList initialStatus={search.get("status") || ""} initialStage={search.get("stage") || ""} />;
+}
 
 export default function StoriesPage() {
   return (
     <div>
       <PageHeader
-        kicker="Step 2 · Stories"
+        kicker="Pipeline · Stories"
         title="Stories library"
         subtitle="Every story across all topics. Review AI drafts, approve the best ones, and send them to scripting in bulk."
         action={
@@ -17,8 +24,9 @@ export default function StoriesPage() {
           </Link>
         }
       />
-      <WorkflowBar activeStep={2} />
-      <StoryList />
+      <Suspense fallback={<p className="text-sm text-muted">Loading stories…</p>}>
+        <StoriesFromUrl />
+      </Suspense>
     </div>
   );
 }

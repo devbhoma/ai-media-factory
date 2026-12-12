@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Banner, EmptyState, PageHeader, PrimaryButton, StatusBadge, VIDEO_TYPE_LABELS, WorkflowBar } from "@/components/Shell";
+import { Banner, EmptyState, PageHeader, PrimaryButton, StatusBadge, VIDEO_TYPE_LABELS } from "@/components/Shell";
 import { api, ScriptDraftRun, ScriptRecord, Topic, VideoType } from "@/lib/api";
+import { episodeStateLabel, episodeStateTone, scriptStatusLabel } from "@/lib/labels";
 import { useConnectionStatus, useScriptDraftUpdates } from "@/lib/realtime";
 
 const PHASE_LABELS: Record<string, string> = {
@@ -28,6 +29,9 @@ export default function ScriptsPage() {
   const [requestedId, setRequestedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Drafts use the configured defaults (channel → category → profile → topic) unless the
+  // operator explicitly opens "Override format" and picks something.
+  const [override, setOverride] = useState(false);
   const [draftVideoType, setDraftVideoType] = useState<VideoType>("2d_animated");
   const [draftAspect, setDraftAspect] = useState<"9:16" | "16:9" | "1:1">("9:16");
   const [draftSubtitles, setDraftSubtitles] = useState(false);
@@ -94,16 +98,20 @@ export default function ScriptsPage() {
     try {
       const run = await api<ScriptDraftRun>(`/api/topics/${topicId}/script-drafts`, {
         method: "POST",
-        body: JSON.stringify({
-          video_type: draftVideoType,
-          render_config: {
-            video_type: draftVideoType,
-            aspect_ratio: draftAspect,
-            show_subtitles: draftSubtitles,
-            show_title: draftTitle,
-            show_on_screen_text: draftOnScreen,
-          },
-        }),
+        body: JSON.stringify(
+          override
+            ? {
+                video_type: draftVideoType,
+                render_config: {
+                  video_type: draftVideoType,
+                  aspect_ratio: draftAspect,
+                  show_subtitles: draftSubtitles,
+                  show_title: draftTitle,
+                  show_on_screen_text: draftOnScreen,
+                },
+              }
+            : {},
+        ),
       });
       setRuns((current) => [run, ...current.filter((item) => item.topic_id !== topicId)]);
       setRequestedId(run.id);
@@ -120,11 +128,10 @@ export default function ScriptsPage() {
   return (
     <div>
       <PageHeader
-        kicker="Step 3 · Writing & Storyboarding"
+        kicker="Pipeline · Scripts"
         title="Scripts"
         subtitle="Draft scripts from accepted topics, then open any draft to configure video type, render settings, and beats."
       />
-      <WorkflowBar activeStep={3} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {progressError ? <Banner>{progressError}</Banner> : null}
       {ready?.script_id ? (
@@ -136,9 +143,17 @@ export default function ScriptsPage() {
       <section className="desk-card mb-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-2xl">Accepted topics waiting for a draft</h2>
-          <StatusBadge tone="accent">{VIDEO_TYPE_LABELS[draftVideoType] || draftVideoType}</StatusBadge>
+          <StatusBadge tone="accent">{override ? VIDEO_TYPE_LABELS[draftVideoType] || draftVideoType : "Configured format"}</StatusBadge>
         </div>
-        <div className="mt-3 grid gap-3 rounded-2xl border border-line bg-card/50 p-3 sm:grid-cols-3">
+        <details
+          className="mt-3 rounded-2xl border border-line bg-card/50 p-3"
+          open={override}
+          onToggle={(e) => setOverride((e.currentTarget as HTMLDetailsElement).open)}
+        >
+          <summary className="cursor-pointer text-sm font-medium">
+            Override format <span className="text-xs font-normal text-muted">(otherwise each topic&apos;s configured format is used)</span>
+          </summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-3">
           <label className="block text-xs uppercase tracking-wide text-muted">
             Video Type (chosen before scripting)
             <select
@@ -186,6 +201,7 @@ export default function ScriptsPage() {
             </div>
           </div>
         </div>
+        </details>
         <div className="mt-3 space-y-2">
           {loading ? <p role="status" className="text-sm text-muted">Loading topics and drafts…</p> : null}
           {!loading && accepted.length === 0 ? (
@@ -233,8 +249,8 @@ export default function ScriptsPage() {
             <Link key={script.id} href={`/scripts/${script.id}`} className="desk-card flex flex-wrap items-center justify-between gap-3 p-4 hover:border-accent/40 transition-colors">
               <div>
                 <div className="mb-1 flex flex-wrap items-center gap-2">
-                  <StatusBadge tone={script.status === "approved" ? "good" : "neutral"}>{script.status}</StatusBadge>
-                  {script.episode_state ? <StatusBadge tone="accent">{script.episode_state.replaceAll("_", " ")}</StatusBadge> : null}
+                  <StatusBadge tone={script.status === "approved" ? "good" : script.status === "rejected" ? "bad" : "neutral"}>{scriptStatusLabel(script.status)}</StatusBadge>
+                  {script.episode_state ? <StatusBadge tone={episodeStateTone(script.episode_state)}>{episodeStateLabel(script.episode_state)}</StatusBadge> : null}
                   {script.payload?.video_type ? (
                     <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-muted">
                       {VIDEO_TYPE_LABELS[script.payload.video_type] || script.payload.video_type}

@@ -4,8 +4,14 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
 import { pathLabel } from "@/components/content";
-import { api, AutomationPlan, AutomationRun, AutomationSettingsView, ChannelAutomation } from "@/lib/api";
+import { api, AutomationPlan, AutomationRun, AutomationSettingsView, ChannelAutomation, FactCheckMode, PublishPrivacy } from "@/lib/api";
 import { useAutomationUpdates } from "@/lib/realtime";
+
+const FACT_CHECK_MODES: Array<{ value: FactCheckMode; label: string; hint: string }> = [
+  { value: "llm", label: "AI checks, I review doubts", hint: "A second AI pass checks every claim. Only videos with doubtful claims wait for you." },
+  { value: "review", label: "I review every fact", hint: "Any video that states facts waits in the Inbox until you approve it." },
+  { value: "off", label: "No fact check", hint: "Trust the script. Best for pure fiction and stories without real-world claims." },
+];
 
 const BUCKET_TONES = { proven: "good", experimental: "accent", underperforming: "warn" } as const;
 
@@ -18,6 +24,7 @@ export default function AutomationPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [saving, setSaving] = useState(false);
+  const [newSlot, setNewSlot] = useState("");
 
   const load = useCallback(async () => {
     const [settings, nextPlan, history] = await Promise.all([
@@ -59,7 +66,7 @@ export default function AutomationPage() {
     setMessage("");
     try {
       await api("/api/automation/settings", { method: "PATCH", body: JSON.stringify({ ...draft, ...caps }) });
-      setMessage("Automation settings saved.");
+      setMessage("Autopilot settings saved.");
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save");
@@ -94,90 +101,202 @@ export default function AutomationPage() {
     </label>
   );
 
+  const slotsValid = /^([01]\d|2[0-3]):[0-5]\d$/;
+  function addSlot() {
+    if (!draft) return;
+    const value = newSlot.trim();
+    if (!slotsValid.test(value)) {
+      setError("Publish slots look like 18:30 (24-hour, IST).");
+      return;
+    }
+    setError("");
+    if (!(draft.publish_slots_ist || []).includes(value)) set("publish_slots_ist", [...(draft.publish_slots_ist || []), value].sort());
+    setNewSlot("");
+  }
+
   return (
     <div>
       <PageHeader
-        kicker="Studio"
-        title="Automation"
-        subtitle="A daily planner that picks topics, generates unique stories within your caps and budget, and leaves publishing to you."
+        kicker="Setup"
+        title="Autopilot"
+        subtitle="Researches topics, writes stories and scripts, renders videos and, if you allow it, publishes them. Everything it can't decide lands in your Inbox."
         action={<PrimaryButton onClick={runNow} disabled={active}>{active ? "Running…" : "Run now"}</PrimaryButton>}
       />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-4">
-        <Tile label="Scheduled runs" value={draft.enabled ? `Daily ${String(draft.run_hour_ist).padStart(2, "0")}:15 IST` : "Off"} />
+      <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Tile label="Autopilot" value={draft.enabled ? `Daily ${String(draft.run_hour_ist).padStart(2, "0")}:15 IST` : "Off"} />
         <Tile label="Stories today" value={`${view.stories_today}${draft.daily_story_cap ? ` / ${draft.daily_story_cap}` : ""}`} />
         <Tile label="Waiting for review / script" value={`${view.pending_stories} / ${draft.max_pending_stories}`} />
         <Tile label="Spend this month" value={`$${view.month_spend_usd.toFixed(2)}${draft.monthly_budget_usd ? ` / $${draft.monthly_budget_usd}` : ""}`} />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[1.1fr_1fr]">
-        <section className="desk-card space-y-5 p-5">
-          <div>
-            <label className="flex items-center gap-2 text-base font-medium">
-              <input type="checkbox" checked={draft.enabled} onChange={(e) => set("enabled", e.target.checked)} />
-              Run automatically every day
-            </label>
-            <p className="mt-1 text-xs text-muted">Only topics with automation switched on (Topic → Automation tab) are considered.</p>
-          </div>
-
-          <fieldset className="grid gap-4 sm:grid-cols-2">
-            {number("run_hour_ist", "Run hour (IST)", 0, 23, "The run starts at quarter past this hour.")}
-            {number("max_topics_per_run", "Topics per run", 1, 30, "How many topics get new stories each day.")}
-            {number("daily_story_cap", "Daily story cap", 0, 200, "All story generation, manual included. 0 = no cap.")}
-            {number("max_pending_stories", "Max backlog", 1, 500, "Pause generation while this many stories wait for review or scripting.")}
-            {number("monthly_budget_usd", "Monthly AI budget (USD)", 0, 100000, "Stops generation once reached. 0 = no budget.", 0.5)}
-            <label className="block text-sm">
-              Exploration share: {Math.round(draft.explore_ratio * 100)}%
-              <input type="range" min={0} max={1} step={0.05} className="mt-3 w-full" value={draft.explore_ratio}
-                onChange={(e) => set("explore_ratio", Number(e.target.value))} />
-              <span className="text-xs text-muted">Slots reserved for topics without results yet, so new ideas get a chance.</span>
-            </label>
-          </fieldset>
-
-          <fieldset className="space-y-3 border-t border-line pt-4">
-            <legend className="font-display text-xl">Hands-off steps</legend>
-            <Toggle checked={draft.auto_accept_topics} onChange={(v) => set("auto_accept_topics", v)}
-              label="Accept strong research topics automatically" hint={`Trend score ≥ ${draft.auto_accept_min_score}. They join automation with default settings.`}>
-              {draft.auto_accept_topics ? (
-                <input type="number" min={0} max={100} className="field mt-1 w-24 py-1.5" value={draft.auto_accept_min_score}
-                  onChange={(e) => set("auto_accept_min_score", Number(e.target.value))} />
-              ) : null}
-            </Toggle>
-            <div className="text-sm">
-              Auto-approve threshold (predicted score)
-              <input type="number" min={0} max={100} className="field mt-1 w-24 py-1.5" value={draft.auto_approve_min_score}
-                onChange={(e) => set("auto_approve_min_score", Number(e.target.value))} />
-              <p className="text-xs text-muted">Only for topics that don&apos;t require approval. Flagged stories are never auto-approved.</p>
+        <div className="space-y-4">
+          <section className="desk-card space-y-4 p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl">Autopilot</h2>
+                <p className="text-xs text-muted">The master switch. While it is off nothing runs on its own.</p>
+              </div>
+              <Switch checked={draft.enabled} onChange={(v) => set("enabled", v)} label={draft.enabled ? "On" : "Off"} />
             </div>
-            <Toggle checked={draft.auto_script} onChange={(v) => set("auto_script", v)}
-              label="Draft scripts for approved stories" hint="Only for topics that also allow auto-script, within the daily script cap." />
-            <Toggle checked={draft.auto_produce} onChange={(v) => set("auto_produce", v)}
-              label="Start rendering automatically"
-              hint="Needs script approval switched off below. Scripts with fact claims always wait for you." />
-          </fieldset>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-sm">
+                Daily run (IST)
+                <select className="field mt-1" value={draft.run_hour_ist} onChange={(e) => set("run_hour_ist", Number(e.target.value))}>
+                  {Array.from({ length: 24 }, (_, h) => (
+                    <option key={h} value={h}>{String(h).padStart(2, "0")}:15</option>
+                  ))}
+                </select>
+                <span className="text-xs text-muted">The run starts at quarter past this hour.</span>
+              </label>
+              <div className="space-y-2 pt-1">
+                <Toggle checked={draft.research_first} onChange={(v) => set("research_first", v)}
+                  label="Research trends first" hint="Scan feeds at the start of the run if today's research hasn't happened yet." />
+                <Toggle checked={draft.catalog_fallback} onChange={(v) => set("catalog_fallback", v)}
+                  label="Fall back to evergreen topics" hint="When research finds too few strong topics, use the catalog backlog." />
+              </div>
+            </div>
+          </section>
 
-          <fieldset className="grid gap-4 border-t border-line pt-4 sm:grid-cols-3">
-            <label className="block text-sm">
-              Daily script cap
-              <input type="number" min={1} max={20} className="field mt-1" value={caps.daily_script_cap}
-                onChange={(e) => setCaps({ ...caps, daily_script_cap: Number(e.target.value) })} />
-            </label>
-            <label className="block text-sm">
-              Daily render cap
-              <input type="number" min={1} max={5} className="field mt-1" value={caps.daily_render_cap}
-                onChange={(e) => setCaps({ ...caps, daily_render_cap: Number(e.target.value) })} />
-            </label>
-            <label className="flex items-center gap-2 pt-6 text-sm">
-              <input type="checkbox" checked={caps.approval_required} onChange={(e) => setCaps({ ...caps, approval_required: e.target.checked })} />
-              Scripts need my approval
-            </label>
-          </fieldset>
+          <section className="desk-card space-y-4 p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-2xl">Publishing</h2>
+                <p className="mt-1 max-w-md text-sm text-muted">
+                  {draft.auto_publish
+                    ? "On: videos that pass quality and fact checks publish to the next slot automatically."
+                    : "Off: they wait in the Inbox for Approve & schedule."}
+                </p>
+              </div>
+              <Switch checked={draft.auto_publish} onChange={(v) => set("auto_publish", v)} label={draft.auto_publish ? "Auto-publish on" : "Auto-publish off"} />
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block text-sm">
+                Default visibility
+                <select className="field mt-1" value={draft.publish_privacy} onChange={(e) => set("publish_privacy", e.target.value as PublishPrivacy)}>
+                  <option value="scheduled">Scheduled: private until the slot, then public</option>
+                  <option value="public">Public immediately</option>
+                  <option value="unlisted">Unlisted</option>
+                  <option value="private">Private</option>
+                </select>
+                <span className="text-xs text-muted">Used by Approve &amp; schedule and by auto-publish.</span>
+              </label>
+              <div className="text-sm">
+                Publish slots (IST)
+                <div className="mt-1 flex flex-wrap gap-1.5">
+                  {(draft.publish_slots_ist || []).map((slot) => (
+                    <span key={slot} className="inline-flex items-center gap-1 rounded-full border border-line bg-card px-2.5 py-1 text-xs font-medium">
+                      {slot}
+                      <button type="button" aria-label={`Remove ${slot}`} className="text-muted hover:text-bad"
+                        onClick={() => set("publish_slots_ist", (draft.publish_slots_ist || []).filter((item) => item !== slot))}>
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                  {!(draft.publish_slots_ist || []).length ? <span className="text-xs text-muted">None (18:30 is used)</span> : null}
+                </div>
+                <div className="mt-2 flex gap-1.5">
+                  <input type="time" className="field py-1.5 text-sm" value={newSlot} onChange={(e) => setNewSlot(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addSlot(); } }} />
+                  <GhostButton type="button" className="shrink-0 px-3 py-1.5 text-xs" onClick={addSlot} disabled={!newSlot || (draft.publish_slots_ist || []).length >= 12}>
+                    Add slot
+                  </GhostButton>
+                </div>
+                <span className="text-xs text-muted">One video per slot. Up to 12 a day.</span>
+              </div>
+            </div>
+            <fieldset>
+              <legend className="text-sm">Fact check</legend>
+              <div className="mt-1 grid gap-2 sm:grid-cols-3">
+                {FACT_CHECK_MODES.map((mode) => (
+                  <label key={mode.value}
+                    className={`cursor-pointer rounded-2xl border p-3 text-sm transition ${draft.fact_check === mode.value ? "border-accent bg-accent/10" : "border-line bg-white/60 hover:border-ink/40"}`}>
+                    <span className="flex items-center gap-2 font-medium">
+                      <input type="radio" name="fact_check" value={mode.value} checked={draft.fact_check === mode.value}
+                        onChange={() => set("fact_check", mode.value)} />
+                      {mode.label}
+                    </span>
+                    <span className="mt-1 block text-xs text-muted">{mode.hint}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </section>
 
-          <p className="rounded-xl bg-black/[0.03] px-3 py-2 text-xs text-muted">Publishing is always manual. Automation never uploads to YouTube.</p>
-          <PrimaryButton onClick={save} disabled={saving}>{saving ? "Saving…" : "Save automation settings"}</PrimaryButton>
-        </section>
+          <section className="desk-card space-y-4 p-5">
+            <h2 className="font-display text-2xl">Limits</h2>
+            <fieldset className="grid gap-4 sm:grid-cols-3">
+              {number("max_scripts_per_run", "Scripts per run", 0, 50, "Drafted each run. 0 = none.")}
+              {number("max_renders_per_run", "Renders per run", 0, 20, "Videos rendered each run.")}
+              {number("monthly_budget_usd", "Monthly AI budget (USD)", 0, 100000, "Stops spending once reached. 0 = no budget.", 0.5)}
+            </fieldset>
+          </section>
+
+          <details className="desk-card group p-5">
+            <summary className="cursor-pointer list-none font-display text-2xl">
+              Advanced <span className="font-sans text-xs text-muted group-open:hidden">(topics, stories, approvals, daily caps)</span>
+            </summary>
+            <div className="mt-4 space-y-5">
+              <fieldset className="grid gap-4 sm:grid-cols-2">
+                {number("max_topics_per_run", "Topics per run", 1, 30, "How many topics get new stories each day.")}
+                {number("daily_story_cap", "Daily story cap", 0, 200, "All story generation, manual included. 0 = no cap.")}
+                {number("max_pending_stories", "Max backlog", 1, 500, "Pause generation while this many stories wait for review or scripting.")}
+                <label className="block text-sm">
+                  Exploration share: {Math.round(draft.explore_ratio * 100)}%
+                  <input type="range" min={0} max={1} step={0.05} className="mt-3 w-full" value={draft.explore_ratio}
+                    onChange={(e) => set("explore_ratio", Number(e.target.value))} />
+                  <span className="text-xs text-muted">Slots reserved for topics without results yet, so new ideas get a chance.</span>
+                </label>
+              </fieldset>
+
+              <fieldset className="space-y-3 border-t border-line pt-4">
+                <legend className="font-display text-xl">Hands-off steps</legend>
+                <Toggle checked={draft.auto_accept_topics} onChange={(v) => set("auto_accept_topics", v)}
+                  label="Accept strong research topics automatically" hint={`Trend score ≥ ${draft.auto_accept_min_score}. They join automation with default settings.`}>
+                  {draft.auto_accept_topics ? (
+                    <input type="number" min={0} max={100} className="field mt-1 w-24 py-1.5" value={draft.auto_accept_min_score}
+                      onChange={(e) => set("auto_accept_min_score", Number(e.target.value))} />
+                  ) : null}
+                </Toggle>
+                <div className="text-sm">
+                  Auto-approve threshold (predicted score)
+                  <input type="number" min={0} max={100} className="field mt-1 w-24 py-1.5" value={draft.auto_approve_min_score}
+                    onChange={(e) => set("auto_approve_min_score", Number(e.target.value))} />
+                  <p className="text-xs text-muted">Only for topics that don&apos;t require approval. Flagged stories are never auto-approved.</p>
+                </div>
+                <Toggle checked={draft.auto_script} onChange={(v) => set("auto_script", v)}
+                  label="Draft scripts for approved stories" hint="Only for topics that also allow auto-script, within the script caps." />
+                <Toggle checked={draft.auto_produce} onChange={(v) => set("auto_produce", v)}
+                  label="Approve scripts and render automatically"
+                  hint="Needs script approval switched off below. Videos still stop for review unless auto-publish is on." />
+              </fieldset>
+
+              <fieldset className="grid gap-4 border-t border-line pt-4 sm:grid-cols-3">
+                <label className="block text-sm">
+                  Daily script cap
+                  <input type="number" min={1} max={20} className="field mt-1" value={caps.daily_script_cap}
+                    onChange={(e) => setCaps({ ...caps, daily_script_cap: Number(e.target.value) })} />
+                </label>
+                <label className="block text-sm">
+                  Daily render cap
+                  <input type="number" min={1} max={5} className="field mt-1" value={caps.daily_render_cap}
+                    onChange={(e) => setCaps({ ...caps, daily_render_cap: Number(e.target.value) })} />
+                </label>
+                <label className="flex items-center gap-2 pt-6 text-sm">
+                  <input type="checkbox" checked={caps.approval_required} onChange={(e) => setCaps({ ...caps, approval_required: e.target.checked })} />
+                  Scripts need my approval
+                </label>
+              </fieldset>
+            </div>
+          </details>
+
+          <div className="sticky bottom-3 z-10 flex justify-end">
+            <PrimaryButton onClick={save} disabled={saving} className="px-6 py-3 shadow-desk">{saving ? "Saving…" : "Save autopilot settings"}</PrimaryButton>
+          </div>
+        </div>
 
         <div className="space-y-4">
           <section className="desk-card p-5">
@@ -264,6 +383,23 @@ function Tile({ label, value }: { label: string; value: string }) {
       <p className="text-[11px] uppercase tracking-wide text-muted">{label}</p>
       <p className="mt-1 font-display text-2xl">{value}</p>
     </div>
+  );
+}
+
+function Switch({ checked, onChange, label }: { checked: boolean; onChange: (value: boolean) => void; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="inline-flex shrink-0 items-center gap-2 text-sm font-medium"
+    >
+      <span className={`relative h-7 w-12 rounded-full transition ${checked ? "bg-good" : "bg-ink/20"}`}>
+        <span className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${checked ? "left-6" : "left-1"}`} />
+      </span>
+      {label}
+    </button>
   );
 }
 

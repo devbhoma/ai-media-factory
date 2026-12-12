@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { PublishPanel } from "@/components/PublishPanel";
-import { Banner, EmptyState, PageHeader, StatusBadge, VIDEO_TYPE_LABELS, WorkflowBar } from "@/components/Shell";
+import { Banner, EmptyState, PageHeader, StatusBadge, VIDEO_TYPE_LABELS } from "@/components/Shell";
 import { api, Episode, PublishJob } from "@/lib/api";
 import { useEpisodeUpdates, usePublishUpdates } from "@/lib/realtime";
 
@@ -98,7 +98,7 @@ function PublishingWorkspace() {
   return (
     <div>
       <PageHeader
-        kicker="Step 5 · Distribution"
+        kicker="Pipeline · Publishing"
         title="Publishing"
         subtitle="Publish approved videos directly to YouTube or schedule them for a future date and time."
         action={
@@ -107,7 +107,6 @@ function PublishingWorkspace() {
           </Link>
         }
       />
-      <WorkflowBar activeStep={5} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {!loading && !connected ? (
         <Banner>
