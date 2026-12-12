@@ -122,6 +122,8 @@ class ManualTopicBody(BaseModel):
 
 class ApproveBody(BaseModel):
     facts_acknowledged: bool = False
+    # "Approve & render" in one step.
+    render: bool = False
 
 
 class DraftScriptBody(BaseModel):
@@ -489,8 +491,24 @@ def patch_script(script_id: uuid.UUID, body: ScriptBody, db=Depends(get_db), _us
 
 
 @router.post("/scripts/{script_id}/approve")
-def post_approve(script_id: uuid.UUID, body: ApproveBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
+def post_approve(
+    script_id: uuid.UUID,
+    body: ApproveBody,
+    background: BackgroundTasks,
+    db=Depends(get_db),
+    _user: str = Depends(get_current_user),
+):
     script = approve_script(db, script_id, body.facts_acknowledged)
+    if body.facts_acknowledged and (script.payload or {}).get("fact_claims"):
+        # The operator checked the claims themselves: the release step must not hold the video for them.
+        from app.core.time import utcnow as _now
+
+        script.payload = {**(script.payload or {}), "fact_review": {"status": "approved_by_operator", "mode": "operator", "claims": [], "checked_at": iso(_now())}}
+        db.commit()
+    if body.render:
+        episode = begin_render(db, script.id)
+        run = execute_render if get_settings().run_jobs_inline else enqueue_render
+        background.add_task(run, str(episode.id), iso(episode.render_started_at))
     episode = episodes_by_script(db, [script.id]).get(script.id)
     return script_out(script, episode)
 

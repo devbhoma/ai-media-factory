@@ -657,6 +657,15 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             payload=episode_out(episode, script.title if script else None),
         )
     )
+    if report["passed"]:
+        # Autopilot release: publish now if allowed, otherwise record why the video waits in the Inbox.
+        try:
+            from app.modules.autopilot.release import after_render
+
+            after_render(db, episode.id)
+        except Exception:
+            logger.exception("Release step failed for episode %s; it stays in the Inbox", episode.id)
+            db.rollback()
 
 
 PROCEDURAL_ENGINES = {"2d_puppet", "cartoon_2d", "3d_scene", "motion_graphic"}

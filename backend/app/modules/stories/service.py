@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 ACTIVE_TOPIC = ("accepted", "scripted")
 ACTIVE_RUN = ("queued", "running")
 RUN_TIMEOUT = timedelta(minutes=10)
+SUPPORTED_LANGUAGES = {"hi", "en"}
 MAX_BATCH = 10
 NATURE_BY_CONTENT_TYPE = {
     "education": "factual",
@@ -468,6 +469,12 @@ def generate_for_topic(
         verdict = brief.pop("_verdict")
         predicted = brief.pop("engagement_estimate")
         rationale = brief.pop("engagement_rationale")
+        language = brief.pop("language", "")
+        language_reason = brief.pop("language_reason", "")
+        overrides = {}
+        # Primary language comes from the config chain; the model may propose another one with a reason.
+        if language in SUPPORTED_LANGUAGES and language != (resolved.get("language") or "") and language_reason:
+            overrides = {"language": language}
         originality = round(1.0 - verdict.similarity, 3)
         story = Story(
             channel_id=channel.id,
@@ -483,9 +490,12 @@ def generate_for_topic(
             gen_model=model_name,
             gen_cost_usd=per_story_cost,
             target_audience=brief.pop("target_audience") or resolved.get("target_audience") or "",
+            config_overrides=overrides,
             **brief,
         )
         story.priority_score, story.score_breakdown = score_story(predicted, originality, history, rationale)
+        if overrides:
+            story.score_breakdown = {**story.score_breakdown, "language_suggestion": {"language": language, "reason": language_reason}}
         story.quality_flags = quality_flags(story)
         db.add(story)
         stories.append(story)
