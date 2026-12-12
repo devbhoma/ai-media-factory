@@ -31,7 +31,7 @@ SCRIPT_SYSTEM_BASE = (
     "For Hindi write everyday Devanagari, including speakable forms of numbers and technical terms. "
     "For English use plain spoken English. Follow the supplied audience, visual style, video type, and voice style. "
     "Open with an intriguing story hook within two seconds, build rising action with character interactions, deliver a clear climax, and end with a satisfying resolution. "
-    "Aim for 6 to 9 scenes totaling 28 to 48 seconds at a natural speaking pace. "
+    "Aim for 6 to 9 scenes totaling 28 to 48 seconds at a natural speaking pace, unless the brief gives another duration range (never above 58 seconds for a Short). "
     "Define original characters in characters: [{id, name, role, rig_type, costume, outfit_color, accent, skin_color, hair_style, hair_color, accessory, personality, appearance_prompt}]. "
     "Pick rig_type accurately from: human, child, elder, doctor, scientist, detective, gamer, stylized_hero, robot, alien, bear, rabbit, bird, owl, lion, tiger, elephant, fox, deer, frog, monkey, cat, dog. "
     "Pick costume from: casual, doctor_coat, lab_coat, detective_coat, uniform, cape, apron, armor, scarf_outfit, none. "
@@ -117,6 +117,18 @@ VOICE_PERFORMANCE_GUIDANCE = (
 )
 
 
+def _pattern_detail(kind: str, payload: dict) -> str:
+    """The concrete evidence behind a recommendation, so the model sees the winning hook itself."""
+
+    if kind == "hook" and payload.get("hook"):
+        return f' Winning opening line (copy its rhythm and tension, not its words): "{str(payload["hook"])[:240]}"'
+    if kind == "structure" and payload.get("beats"):
+        return " Winning beat order: " + " → ".join(str(b) for b in payload["beats"][:8])
+    if kind == "topic_seed" and payload.get("keywords"):
+        return " Audience keywords: " + ", ".join(str(k) for k in payload["keywords"][:6])
+    return ""
+
+
 def pattern_brief(db, channel_id: uuid.UUID) -> str:
     lines = []
     for kind in ("structure", "hook", "topic_seed"):
@@ -129,7 +141,7 @@ def pattern_brief(db, channel_id: uuid.UUID) -> str:
             .order_by(AIRecommendation.created_at.desc())
         ).first()
         if recommendation:
-            lines.append(f"{kind}: {recommendation.summary}")
+            lines.append(f"{kind}: {recommendation.summary}{_pattern_detail(kind, recommendation.payload or {})}")
     if not lines:
         return "No performance pattern yet. Invent a fresh angle."
     return "Borrow the pattern, never the previous title.\n" + "\n".join(lines)
@@ -646,7 +658,7 @@ def _normalize_model_script(
             "format": "short",
             "generator": "llm",
             "scenes": scenes,
-            "duration_target_seconds": min(40, max(28, int(payload.get("duration_target_seconds") or 34))),
+            "duration_target_seconds": min(58, max(15, int(payload.get("duration_target_seconds") or 34))),
             "voice": {
                 "tone": str(voice.get("tone") or "conversational"),
                 "speed": str(voice.get("speed") or "natural"),

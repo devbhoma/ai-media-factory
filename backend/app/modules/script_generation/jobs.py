@@ -18,7 +18,8 @@ from app.realtime import EventType, build_event, publish_event
 
 logger = logging.getLogger(__name__)
 ACTIVE = ("queued", "running")
-DRAFT_TIMEOUT = timedelta(minutes=5)
+# Longer than the worst-case LLM path (two full calls, each with retries and ~90s timeouts).
+DRAFT_TIMEOUT = timedelta(minutes=15)
 
 
 def _emit_draft_event(event_type: str, run: ScriptDraftRun | None) -> None:

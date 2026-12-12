@@ -405,10 +405,11 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     else:
                         _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
                         locked_prompt = build_locked_image_prompt(scene, bg_spec)
-                        cost += provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        image_cost = provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        cost += image_cost
                         record_usage(
                             db, channel_id=channel.id, episode_id=episode.id, provider=provider.name,
-                            operation="image", units=1, estimated_cost_usd=cost, detail={"scene": index, "pipeline": "image_to_video", "attempt": attempt},
+                            operation="image", units=1, estimated_cost_usd=image_cost, detail={"scene": index, "pipeline": "image_to_video", "attempt": attempt},
                         )
                     if first_picture is None:
                         first_picture = image_path
@@ -446,13 +447,14 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     else:
                         _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
                         locked_prompt = build_locked_image_prompt(scene, bg_spec)
-                        cost += provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        image_cost = provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        cost += image_cost
                         if first_picture is None:
                             first_picture = image_path
                         last_picture = image_path
                         record_usage(
                             db, channel_id=channel.id, episode_id=episode.id, provider=provider.name,
-                            operation="image", units=1, estimated_cost_usd=cost, detail={"scene": index, "attempt": attempt},
+                            operation="image", units=1, estimated_cost_usd=image_cost, detail={"scene": index, "attempt": attempt},
                         )
                     _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
                     overlay = None

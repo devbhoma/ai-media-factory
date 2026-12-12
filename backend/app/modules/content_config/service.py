@@ -132,6 +132,12 @@ def render_config_for(db, channel: Channel, config: dict) -> dict:
     return default_render_config(base, video_type=video_type if video_type != "auto" else None).model_dump()
 
 
+LANGUAGE_INSTRUCTIONS = {
+    "hi": "Hindi: write titles, premises and spoken lines in natural spoken Hindi (Devanagari script), English loanwords allowed",
+    "en": "English: write titles, premises and spoken lines in simple spoken English",
+}
+
+
 def prompt_brief(config: dict) -> dict:
     """Human-readable preferences for the writing model."""
 
@@ -151,6 +157,7 @@ def prompt_brief(config: dict) -> dict:
         "music": label(MUSIC_MOODS, config.get("music")) if config.get("music") else "",
         "sound_effects": bool(config.get("sound_effects", True)),
         "on_screen_subtitles": bool(config.get("subtitles")),
+        "language": LANGUAGE_INSTRUCTIONS.get(config.get("language") or "", ""),
         "target_audience": config.get("target_audience") or "",
         "objectives": config.get("objectives") or "",
     }

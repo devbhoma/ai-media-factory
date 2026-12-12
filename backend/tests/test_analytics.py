@@ -13,10 +13,13 @@ from sqlalchemy import func, select
 
 def test_due_windows_follow_age():
     published = utcnow() - timedelta(days=8)
-    assert due_windows(published, set(), utcnow()) == ["24h", "72h", "7d"]
-    assert due_windows(published, {"24h"}, utcnow()) == ["72h", "7d"]
+    assert due_windows(published, set(), utcnow()) == ["24h", "72h"]
+    assert due_windows(published, {"24h"}, utcnow()) == ["72h"]
     assert due_windows(utcnow() - timedelta(hours=1), set(), utcnow()) == []
-    assert due_windows(utcnow() - timedelta(hours=30), set(), utcnow()) == ["24h"]
+    # Each window waits ~48h for YouTube Analytics to settle before it is stored.
+    assert due_windows(utcnow() - timedelta(hours=30), set(), utcnow()) == []
+    assert due_windows(utcnow() - timedelta(hours=73), set(), utcnow()) == ["24h"]
+    assert due_windows(utcnow() - timedelta(days=10), {"24h", "72h"}, utcnow()) == ["7d"]
 
 
 def test_recommendations_prefer_the_same_format():
@@ -101,7 +104,7 @@ def test_analytics_snapshots_feed_the_next_research_run(db):
         state="uploaded_private",
         format="short",
         youtube_video_id="vid777",
-        published_at=utcnow() - timedelta(days=8),
+        published_at=utcnow() - timedelta(days=10),
     )
     db.add(episode)
     db.commit()
