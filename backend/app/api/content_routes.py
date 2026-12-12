@@ -414,10 +414,17 @@ def post_bulk_stories(body: BulkStoryBody, background: BackgroundTasks, db=Depen
 def post_story_action(
     story_id: uuid.UUID,
     action: Literal["approve", "reject", "archive", "restore"],
+    background: BackgroundTasks,
+    draft: bool = Query(default=False, description="With approve: queue the script draft in the same step"),
     db=Depends(get_db),
     _user: str = Depends(get_current_user),
 ):
-    return _story_payload(db, stories.change_status(db, story_id, action))
+    story = stories.change_status(db, story_id, action)
+    payload = _story_payload(db, story)
+    if action == "approve" and draft:
+        run = start_draft(db, story.topic_id, background, story_id=story.id)
+        payload = {**payload, "draft_run": draft_run_out(run)}
+    return payload
 
 
 # ---------------------------------------------------------------- analytics intelligence

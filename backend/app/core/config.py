@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     frontend_origin: str = "http://localhost:3000"
     run_jobs_inline: bool = True
     research_fixtures: bool = False
+    # Language for a newly created channel (Hindi first; English and others can be chosen per channel or per idea).
+    default_channel_language: str = "hi"
     # YouTube Data API quota per Google Cloud project per day (default 10,000; one upload ≈ 1,650 units).
     youtube_daily_quota: int = 10000
     # After a video is published, drop its intermediate audio and scene images after this many days.
