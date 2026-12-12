@@ -154,3 +154,48 @@ def post_topic_restore(topic_id: uuid.UUID, db=Depends(get_db), _user: str = Dep
     from app.modules.content_planning.service import restore_topic
 
     return topic_out(restore_topic(db, topic_id))
+
+
+@router.get("/schedule")
+def get_schedule(days: int = 30, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """Publishing calendar: booked uploads by slot, recent publishes, and the free slots ahead."""
+
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from app.core.time import iso, utcnow
+    from app.models import Episode, PublishingJob, Script
+    from app.modules.autopilot.release import next_publish_slot
+    from app.modules.content_config.service import channel_automation
+
+    channel = current_channel(db)
+    days = max(1, min(days, 90))
+    now = utcnow()
+    jobs = list(db.scalars(
+        select(PublishingJob).where(
+            PublishingJob.channel_id == channel.id,
+            ((PublishingJob.scheduled_for >= now - timedelta(days=7)) & (PublishingJob.scheduled_for <= now + timedelta(days=days)))
+            | ((PublishingJob.scheduled_for.is_(None)) & (PublishingJob.created_at >= now - timedelta(days=7))),
+        ).order_by(PublishingJob.scheduled_for.asc().nulls_last())
+    ).all())
+    entries = []
+    for job in jobs:
+        episode = db.get(Episode, job.episode_id)
+        script = db.get(Script, episode.script_id) if episode else None
+        entries.append({
+            "episode_id": str(job.episode_id), "title": script.title if script else None,
+            "when": iso(job.scheduled_for or (episode.published_at if episode else None) or job.created_at),
+            "scheduled": job.scheduled_for is not None, "status": job.status, "privacy": job.privacy,
+            "youtube_video_id": job.youtube_video_id,
+        })
+    free = []
+    for skip in range(min(10, days * max(1, len(channel_automation(channel).publish_slots_ist)))):
+        try:
+            slot = next_publish_slot(db, channel, now, skip=skip)
+        except AppError:
+            break
+        if slot > now + timedelta(days=days):
+            break
+        free.append(iso(slot))
+    return {"entries": entries, "free_slots": free, "slots_ist": channel_automation(channel).publish_slots_ist}

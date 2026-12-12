@@ -184,3 +184,12 @@ def test_release_and_topic_endpoints(client, db, tmp_path, fake_publish):
     assert out["results"][0]["ok"] is True
     restored = client.post(f"/api/topics/{topic.id}/restore", headers=headers)
     assert restored.status_code == 200 and restored.json()["status"] == "new"
+
+
+def test_schedule_endpoint(client, db, tmp_path, fake_publish):
+    headers = _auth(client)
+    _, _, episode = _video(db, tmp_path)
+    client.post(f"/api/episodes/{episode.id}/release", headers=headers, json={})
+    schedule = client.get("/api/schedule", headers=headers).json()
+    assert schedule["entries"][0]["episode_id"] == str(episode.id) and schedule["entries"][0]["scheduled"]
+    assert schedule["free_slots"] and schedule["free_slots"][0] != schedule["entries"][0]["when"]
