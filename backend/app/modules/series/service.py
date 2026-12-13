@@ -255,7 +255,7 @@ def _complete(db, channel: Channel, model, system: str, prompt: str, operation: 
 
 
 def _model(llm):
-    model = maybe_llm() if llm == "auto" else llm
+    model = maybe_llm("story") if llm == "auto" else llm  # creative work: series ideas and episode topics
     if model is None:
         raise AppError("Add an AI key on the Account page to generate series and topics", 422)
     return model

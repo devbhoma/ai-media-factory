@@ -71,3 +71,9 @@ def login(client, identifier=ADMIN_EMAIL, password=ADMIN_PASSWORD) -> dict:
     assert response.status_code == 200, response.text
     token = response.json()["token"]
     return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def single_step_scripts(monkeypatch):
+    """Tests of the one-step script path (still available with SCRIPT_TWO_STEP=false)."""
+    monkeypatch.setattr(get_settings(), "script_two_step", False)

@@ -89,3 +89,26 @@ def cluster_key_from_title(title: str) -> str:
         cleaned = re.sub(r"\s+", " ", title.lower()).strip()
         return cleaned[:180]
     return " ".join(tokens[:8])
+
+
+_TOKEN = re.compile(r"[\w\u0900-\u097F'-]+", re.UNICODE)
+# Latin tokens acceptable inside Hindi speech text: units and a few universal abbreviations.
+_LATIN_OK_IN_HINDI = frozenset({"ok", "km", "kg", "cm", "mm", "am", "pm"})
+
+
+def foreign_words(text: str, language: str) -> list[str]:
+    """Words written in the wrong script for the language: Latin words in Hindi (and words that mix
+    both scripts, like "कैनopy"), or Devanagari in English. The narrator reads these badly."""
+
+    found: list[str] = []
+    for token in _TOKEN.findall(text or ""):
+        has_dev = any("\u0900" <= ch <= "\u097f" for ch in token)
+        has_lat = any(("a" <= ch.lower() <= "z") for ch in token)
+        if language == "hi":
+            if has_dev and has_lat:
+                found.append(token)
+            elif has_lat and token.lower() not in _LATIN_OK_IN_HINDI and len(token) > 1:
+                found.append(token)
+        elif has_dev:
+            found.append(token)
+    return list(dict.fromkeys(found))

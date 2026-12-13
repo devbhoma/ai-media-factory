@@ -97,7 +97,7 @@ def test_draft_can_be_edited_and_revalidated(db):
 
 
 @pytest.mark.parametrize("artwork", ["all_graphics", "unlabeled_art", "empty_image_prompt"])
-def test_hindi_draft_recovers_incomplete_artwork_and_preserves_spoken_lines(db, artwork):
+def test_hindi_draft_recovers_incomplete_artwork_and_preserves_spoken_lines(db, artwork, single_step_scripts):
     update_settings(db, {"language": "hi", "voice_provider": "auto"})
     topic = _accept_first(db, "robot")
     draft = build_template_script(topic.title, "funny_situations", "angle", "General")
@@ -140,7 +140,7 @@ def test_hindi_draft_recovers_incomplete_artwork_and_preserves_spoken_lines(db, 
     assert approved.narration == " ".join(scene["narration"] for scene in draft["scenes"])
 
 
-def test_unusable_model_draft_returns_readable_validation_error(db):
+def test_unusable_model_draft_returns_readable_validation_error(db, single_step_scripts):
     topic = _accept_first(db, "robot")
     draft = build_template_script(topic.title, "funny_situations", "angle", "General")
     draft["scenes"] = []

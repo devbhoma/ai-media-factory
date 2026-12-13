@@ -60,6 +60,12 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     gemini_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     gemini_model: str = "gemini-3.5-flash-lite"
+    # Creative writing (story briefs, series, topic ideas, the script's spoken lines) uses a stronger model;
+    # structured JSON (scene data, reviews, repairs) keeps the fast one. Empty = same as the model above.
+    gemini_story_model: str = "gemini-3.5-flash"
+    openai_story_model: str = ""
+    # Scripts in two steps: the story model writes the words, the default model turns them into scene data.
+    script_two_step: bool = True
     gemini_image_model: str = "gemini-2.5-flash-image"
     hindi_voice: str = "hi-IN-SwaraNeural"
     azure_speech_key: str = ""
@@ -93,6 +99,9 @@ class Settings(BaseSettings):
     llm_output_cost_per_million: float = 0.60
     # Gemini rates (USD per million tokens). Set both to 0 while you stay on the free tier.
     gemini_input_cost_per_million: float = 0.10
+    # Rates for the story model when it differs from the default model (empty = use the default rates).
+    gemini_story_input_cost_per_million: float | None = None
+    gemini_story_output_cost_per_million: float | None = None
     gemini_output_cost_per_million: float = 0.40
     image_cost_usd: float = 0.02
     ffmpeg_bin: str = ""

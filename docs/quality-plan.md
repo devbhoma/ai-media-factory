@@ -45,13 +45,13 @@ autopilot, sweeper) has ever run. Also, analytics windows wait 24 h + 48 h lag, 
 - [x] 3.6 Tests: isolation per workspace, CRUD, topic generation, safety check.
 
 ## Phase 4: Better writing
-- [ ] 4.1 Story writer gets the series, cast and the list of drawable places/objects/poses.
-- [ ] 4.2 Separate story model setting (stronger) from the structured-JSON model.
-- [ ] 4.3 Ranking pass with a fixed checklist (hook ≤2 s, ≤2 places, one lesson, kid-safe, drawable) replacing
+- [x] 4.1 Story writer gets the series, cast and the list of drawable places/objects/poses.
+- [x] 4.2 Separate story model setting (stronger) from the structured-JSON model.
+- [x] 4.3 Ranking pass with a fixed checklist (hook ≤2 s, ≤2 places, one lesson, kid-safe, drawable) replacing
       self-graded engagement.
-- [ ] 4.4 Two-step script: writer (lines + dialogue) then director (scene data from those exact lines).
-- [ ] 4.5 Language check: no mixed Hindi/Latin words in Hindi titles and lines (repair pass, then reject).
-- [ ] 4.6 Tests with recorded model responses + one real generation per step.
+- [x] 4.4 Two-step script: writer (lines + dialogue) then director (scene data from those exact lines).
+- [x] 4.5 Language check: no mixed Hindi/Latin words in Hindi titles and lines (repair pass, then reject).
+- [x] 4.6 Tests with recorded model responses + one real generation per step.
 
 ## Phase 5: Storybook visuals
 - [ ] 5.1 Character reference image per cast member (generated once, stored, reused).
@@ -94,3 +94,13 @@ autopilot, sweeper) has ever run. Also, analytics windows wait 24 h + 48 h lag, 
   from "Suggest series" in the UI, not from code. Verified with real model calls on a copy of the real database:
   3 original kids series with casts (5.3 s), 6 on-premise Hindi topics (4.8 s). Tests: 10 new + tenancy test covers
   the new routes; full suite 212 passed. Migration 013 applied to the real database (additive).
+- **Phase 4 done (13 Dec).** Story writer gets series, cast (the bible's descriptions win), drawable vocabulary and
+  kids rules; story model `gemini-3.5-flash` (setting GEMINI_STORY_MODEL) with automatic fallback to the default model
+  and a 5-minute rest when it is overloaded (it returned 503 all evening). Checklist review by a second, cheaper call
+  replaces the writer's self-grade (shown on the story page). Scripts in two steps (writer → director); the director
+  can't change a word (merge enforces it; 1-step path still available with SCRIPT_TWO_STEP=false). Wrong-script words
+  (e.g. "कैनopy") are repaired once, then the draft is refused; story titles get a flag. Verified on a copy of the real
+  database with real calls: 3 series topics, 2 stories using the cast with question hooks, two Hindi scripts with no
+  wrong-script words, correct speakers, locked cast (monkey/red, owl/grey) visible in the render with speaker-following
+  shots. Found and fixed during validation: a too-short writer field broke the merge; the fallback writer dropped
+  punctuation (now a rule). Tests: 8 new; full suite 220 passed.
