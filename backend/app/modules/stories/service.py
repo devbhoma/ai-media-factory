@@ -9,6 +9,8 @@ from app.core.errors import AppError
 from app.core.tenant import bind_channel_id
 from app.core.time import as_utc, iso, ist_day_start, ist_month_start, utcnow
 from app.integrations.llm import llm_cost, maybe_llm, LLMError
+from app.modules.stories.review import review_briefs, review_flags
+from app.modules.video_types.vocabulary import drawable_vocabulary, vocabulary_rule
 from app.models import APIUsage, Channel, Episode, Script, ScriptDraftRun, Story, StoryGenerationRun, TopicIdea
 from app.modules.categories.service import CategoryIndex
 from app.modules.channels.service import current_channel
@@ -17,7 +19,7 @@ from app.modules.costs.service import record_usage
 from app.modules.stories import generator
 from app.modules.stories.similarity import premise_vector, Known, assess, fingerprint, story_tokens
 from app.realtime import EventType, build_event, publish_event
-from app.textutil import find_blocklist, find_kids_unsafe, tokenize
+from app.textutil import find_blocklist, find_kids_unsafe, foreign_words, tokenize
 
 logger = logging.getLogger(__name__)
 
@@ -395,7 +397,10 @@ def generate_for_topic(
     notes = _performance_notes(db, channel)
     default_duration = int(((resolved.get("duration_min_s") or 30) + (resolved.get("duration_max_s") or 50)) / 2)
 
-    model = maybe_llm() if llm == "auto" else llm
+    series, cast = _series_and_cast(db, topic)
+    video_type = str(resolved.get("video_type") or "auto")
+    rule = vocabulary_rule(video_type if video_type != "auto" else (channel.default_video_type or "2d_animated"))
+    model = maybe_llm("story") if llm == "auto" else llm
     accepted: list[dict] = []
     skipped = 0
     stopped = ""
@@ -423,6 +428,13 @@ def generate_for_topic(
                     count=min(MAX_BATCH + 2, needed + 1 + attempt),
                     performance_notes=notes,
                     guidance=guidance,
+                    series=series and {"name": series.name, "premise": series.premise, "lesson_focus": series.lesson_focus,
+                                       "audience": series.audience},
+                    cast=[{"name": c.name, "kind": c.kind, "description": c.description or c.appearance_prompt,
+                           "personality": c.personality, "role": c.role} for c in cast],
+                    drawable=drawable_vocabulary() if rule else None,
+                    drawable_rule=rule,
+                    made_for_kids=bool(channel.made_for_kids),
                 )
                 try:
                     result = model.complete(generator.STORY_SYSTEM, prompt)
@@ -432,7 +444,7 @@ def generate_for_topic(
                         logger.warning("Story generation stopped early for topic %s: %s", topic.id, exc.message)
                         break
                     raise AppError(exc.message, 503) from exc
-                call_cost = llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None))
+                call_cost = llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None), result.model)
                 cost += call_cost
                 model_name = result.model
                 record_usage(
@@ -450,6 +462,8 @@ def generate_for_topic(
                 brief = generator.normalize_brief(item, default_nature=nature, default_duration=default_duration)
                 if brief is None:
                     continue
+                if cast:
+                    brief = apply_cast(brief, cast)
                 premise = f"{brief['summary']} {brief['concept']}"
                 verdict = assess(brief["title"], premise, topic_words, known)
                 if verdict.duplicate:
@@ -460,16 +474,41 @@ def generate_for_topic(
                 known.append(Known(None, brief["title"], story_tokens(brief["title"], premise, topic_words), tokenize(brief["title"]), True))
     finally:
         close = getattr(model, "close", None)
-        if close:
+        if close and llm == "auto":
             close()
+
+    reviews: list = [None] * len(accepted)
+    if accepted and model is not None:
+        reviewer = maybe_llm() if llm == "auto" else llm
+
+        def on_usage(result, call_cost):
+            nonlocal cost
+            cost += call_cost
+            record_usage(db, channel_id=channel.id, provider=getattr(result, "provider", "openai"), operation="story.review",
+                         units=result.input_tokens + result.output_tokens, estimated_cost_usd=call_cost,
+                         detail={"model": result.model, "topic_id": str(topic.id)})
+
+        try:
+            reviews = review_briefs(reviewer, accepted, made_for_kids=bool(channel.made_for_kids),
+                                    cast=[c.name for c in cast], drawable=drawable_vocabulary() if rule else None,
+                                    on_usage=on_usage) or reviews
+        finally:
+            close = getattr(reviewer, "close", None)
+            if close and llm == "auto":
+                close()
 
     per_story_cost = cost / len(accepted) if accepted else 0.0
     now = utcnow()
     stories = []
-    for brief in accepted:
+    for brief, review in zip(accepted, reviews):
         verdict = brief.pop("_verdict")
-        predicted = brief.pop("engagement_estimate")
+        off_cast = brief.pop("_off_cast", None)
+        self_estimate = brief.pop("engagement_estimate")
         rationale = brief.pop("engagement_rationale")
+        # The checklist review replaces the writer's self-grade; without a review the self-grade is kept.
+        predicted = review["score"] if review else self_estimate
+        if review and review["note"]:
+            rationale = review["note"]
         language = brief.pop("language", "")
         language_reason = brief.pop("language_reason", "")
         overrides = {}
@@ -495,9 +534,16 @@ def generate_for_topic(
             **brief,
         )
         story.priority_score, story.score_breakdown = score_story(predicted, originality, history, rationale)
+        story.score_breakdown = {**story.score_breakdown, "review": review, "writer_estimate": self_estimate}
         if overrides:
             story.score_breakdown = {**story.score_breakdown, "language_suggestion": {"language": language, "reason": language_reason}}
-        story.quality_flags = quality_flags(story, channel)
+        story.quality_flags = quality_flags(story, channel) + review_flags(review, made_for_kids=bool(channel.made_for_kids))
+        if off_cast:
+            story.quality_flags = story.quality_flags + ["off_cast:" + ", ".join(off_cast)]
+        story_language = overrides.get("language") or resolved.get("language") or ""
+        wrong_script = foreign_words(f"{story.title} {story.hook}", story_language) if story_language in ("hi", "en") else []
+        if wrong_script:
+            story.quality_flags = story.quality_flags + ["language:" + ", ".join(wrong_script[:6])]
         db.add(story)
         stories.append(story)
     if stories:
@@ -507,6 +553,34 @@ def generate_for_topic(
         db.refresh(story)
         _emit_story(db, story, "created")
     return {"stories": stories, "skipped": skipped, "cost_usd": cost, "stopped": stopped}
+
+
+def _series_and_cast(db, topic: TopicIdea):
+    if not getattr(topic, "series_id", None):
+        return None, []
+    from app.models import Series
+    from app.modules.series.service import series_cast
+
+    series = db.get(Series, topic.series_id)
+    return (series, series_cast(db, series)) if series is not None else (None, [])
+
+
+def apply_cast(brief: dict, cast: list) -> dict:
+    """Cast members keep the bible's description; more than one character outside the cast is flagged."""
+
+    by_name = {c.name.strip().lower(): c for c in cast}
+    extras = []
+    for character in brief.get("characters") or []:
+        member = by_name.get(character["name"].strip().lower())
+        if member is None:
+            extras.append(character["name"])
+            continue
+        character["name"] = member.name
+        character["description"] = (member.description or member.appearance_prompt or character["description"])[:400]
+        character["kind"] = member.kind if member.kind in generator.KINDS else character["kind"]
+    if len(extras) > 1:
+        brief["_off_cast"] = extras
+    return brief
 
 
 def _known_stories(db, channel_id: uuid.UUID, topic: TopicIdea, topic_words: set[str]) -> list[Known]:

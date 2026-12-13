@@ -111,11 +111,15 @@ def extract_json(text: str):
     return json.loads(cleaned[start : end + 1])
 
 
-def llm_cost(input_tokens: int, output_tokens: int, provider: str | None = None) -> float:
+def llm_cost(input_tokens: int, output_tokens: int, provider: str | None = None, model: str | None = None) -> float:
     """Estimated USD for one call, priced per provider (Gemini and OpenAI-compatible models differ)."""
 
     settings = get_settings()
-    if provider == "gemini":
+    if provider == "gemini" and model and model == settings.gemini_story_model and model != settings.gemini_model \
+            and settings.gemini_story_input_cost_per_million is not None:
+        rate_in = settings.gemini_story_input_cost_per_million
+        rate_out = settings.gemini_story_output_cost_per_million or rate_in
+    elif provider == "gemini":
         rate_in, rate_out = settings.gemini_input_cost_per_million, settings.gemini_output_cost_per_million
     else:
         rate_in, rate_out = settings.llm_input_cost_per_million, settings.llm_output_cost_per_million
@@ -223,16 +227,55 @@ class GeminiLLM:
         )
 
 
-def maybe_llm() -> OpenAICompatibleLLM | GeminiLLM | None:
-    """OpenAI stays the primary text client. Gemini is used only when that key is empty."""
+class FallbackLLM:
+    """The story model, falling back to the default model when the provider is overloaded or rate-limited.
+
+    A stronger model is often busier; a busy model must not stop a script that the default model can write."""
+
+    def __init__(self, primary, fallback):
+        self.primary = primary
+        self.fallback = fallback
+        self.model = primary.model
+        self.provider = primary.provider
+
+    COOLDOWN_S = 300
+    _resting: dict[str, float] = {}  # model -> monotonic time until which it is skipped (shared by all instances)
+
+    def complete(self, system: str, user: str) -> LLMResult:
+        if time.monotonic() < self._resting.get(self.primary.model, 0.0):
+            return self.fallback.complete(system, user)
+        try:
+            return self.primary.complete(system, user)
+        except LLMError as exc:
+            if not exc.retryable:
+                raise
+            # Don't spend the retry wait on every call while the busy model recovers.
+            FallbackLLM._resting[self.primary.model] = time.monotonic() + self.COOLDOWN_S
+            logger.warning("%s unavailable (%s); using %s for the next %d s", self.primary.model, exc.message,
+                           self.fallback.model, self.COOLDOWN_S)
+            return self.fallback.complete(system, user)
+
+    def close(self) -> None:
+        for client in (self.primary, self.fallback):
+            client.close()
+
+
+def maybe_llm(purpose: str = "default") -> OpenAICompatibleLLM | GeminiLLM | None:
+    """OpenAI stays the primary text client. Gemini is used only when that key is empty.
+
+    purpose "story" picks the configured story model (creative writing); anything else the default model."""
     settings = ai_settings()
+    story = purpose == "story"
     if settings.openai_api_key:
-        return OpenAICompatibleLLM(
-            api_key=settings.openai_api_key,
-            base_url=settings.openai_base_url,
-            model=settings.openai_model,
-            provider="openai",
-        )
+        def openai(model: str):
+            return OpenAICompatibleLLM(api_key=settings.openai_api_key, base_url=settings.openai_base_url, model=model, provider="openai")
+
+        if story and settings.openai_story_model and settings.openai_story_model != settings.openai_model:
+            return FallbackLLM(openai(settings.openai_story_model), openai(settings.openai_model))
+        return openai(settings.openai_model)
     if settings.gemini_api_key:
+        if story and settings.gemini_story_model and settings.gemini_story_model != settings.gemini_model:
+            return FallbackLLM(GeminiLLM(api_key=settings.gemini_api_key, model=settings.gemini_story_model),
+                               GeminiLLM(api_key=settings.gemini_api_key, model=settings.gemini_model))
         return GeminiLLM(api_key=settings.gemini_api_key, model=settings.gemini_model)
     return None

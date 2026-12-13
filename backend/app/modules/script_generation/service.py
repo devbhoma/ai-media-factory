@@ -284,6 +284,8 @@ def generate_script(
         video_type=resolved_video_type,
     ).model_dump()
     model = maybe_llm() if llm == "auto" else llm
+    two_step = get_settings().script_two_step and model is not None
+    writer = (maybe_llm("story") if llm == "auto" else model) if two_step else None
     if model is None:
         from app.modules.script_generation.fallback import build_template_script
 
@@ -305,11 +307,14 @@ def generate_script(
                 story=_story_brief(story) if story else None,
                 preferences=prompt_brief(content_config),
                 enhanced=(getattr(channel, "pipeline_version", None) or "v1") == "v2",
+                writer=writer,
+                made_for_kids=bool(channel.made_for_kids),
             )
         finally:
-            close = getattr(model, "close", None)
-            if close:
-                close()
+            for client in {id(model): model, id(writer): writer}.values():
+                close = getattr(client, "close", None)
+                if close and llm == "auto":
+                    close()
     cast = _cast_for(db, topic)
     if cast:
         from app.modules.series.service import lock_cast
@@ -729,11 +734,14 @@ def _role(scene: dict, visual_prompt: str) -> str:
 def _from_model(
     db, channel_id, topic: TopicIdea, audience: str, model, patterns: str, *,
     language: NarrationLanguage, visual_style: str, voice_style: str, video_type: str = "2d_animated", report,
-    story: dict | None = None, preferences: dict | None = None, enhanced: bool = False,
+    story: dict | None = None, preferences: dict | None = None, enhanced: bool = False, writer=None,
+    made_for_kids: bool = False,
 ) -> dict:
+    from app.modules.script_generation.writer import DIRECTOR_RULE, merge_written, write_lines
+
     banned = ", ".join(BLOCKLIST[:12])
     system_prompt = _script_system_for(video_type)
-    if enhanced:
+    if enhanced or writer is not None:
         system_prompt += "\n\n" + VOICE_PERFORMANCE_GUIDANCE
     if story:
         system_prompt += (
@@ -763,11 +771,21 @@ def _from_model(
         },
         ensure_ascii=False,
     )
+    written = None
+    if writer is not None:
+        written = write_lines(db, channel_id, topic, writer, {
+            "topic": topic.title, "story": story, "angle": topic.angle, "audience": audience,
+            "language": "Hindi (Devanagari)" if language == "hi" else "English", "voice_style": voice_style,
+            "production_preferences": preferences or {}, "patterns": patterns, "banned_terms": banned,
+            "made_for_kids": made_for_kids,
+        }, language=language, video_type=video_type, report=report)
+        system_prompt += "\n\n" + DIRECTOR_RULE
+        user = json.dumps({**json.loads(user), "written_script": written}, ensure_ascii=False)
     last_error = "The model did not return a valid script"
     result = None
     for _attempt in range(2):
         prompt = user if result is None else user + f"\n\nThe previous JSON failed validation: {last_error}. Return corrected JSON."
-        report("writing" if result is None else "revising")
+        report(("directing" if written is not None else "writing") if result is None else "revising")
         result = model.complete(system_prompt, prompt)
         record_usage(
             db,
@@ -775,8 +793,8 @@ def _from_model(
             provider=getattr(result, "provider", "openai"),
             operation="script",
             units=result.input_tokens + result.output_tokens,
-            estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None)),
-            detail={"model": result.model, "topic_id": str(topic.id)},
+            estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None), result.model),
+            detail={"model": result.model, "topic_id": str(topic.id), "step": "direct" if written else "single"},
         )
         report("checking")
         try:
@@ -785,6 +803,12 @@ def _from_model(
                 payload = payload[0]
             if not isinstance(payload, dict):
                 raise ValueError("Expected a script object")
+            if written is not None:
+                try:
+                    payload = merge_written(payload, written)
+                except ValueError as exc:
+                    last_error = str(exc)
+                    continue
             payload = _normalize_model_script(payload, topic.title, topic.series or "what_if", audience, language)
             parsed, repairs = validate_with_repair(ScriptPayload, payload)
             if repairs:

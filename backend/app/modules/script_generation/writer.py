@@ -1,0 +1,191 @@
+"""Step one of a script: the words.
+
+One giant prompt used to write the Hindi lines and, at the same time, fill in colour codes, stage
+positions, props and camera data. The language suffered ("कैनopy" in a title). Now a writer step,
+on the stronger story model, writes only what is heard and seen in plain words. A director step then
+turns exactly those lines into scene data; it may not change a word (merge_written enforces it).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+
+from app.core.errors import AppError
+from app.integrations.llm import LLMError, extract_json, llm_cost
+from app.modules.costs.service import record_usage
+from app.modules.video_types.vocabulary import drawable_vocabulary, vocabulary_rule
+from app.textutil import foreign_words
+
+logger = logging.getLogger(__name__)
+
+WRITER_SYSTEM = (
+    "You are the writer of one original YouTube Short. Write only what viewers hear and, in plain words, what they "
+    "see. Return one JSON object: {title, hook, description, tags (5-10), cta, thumbnail_concept, fact_claims "
+    "(empty list for fiction), characters: [{name, role, voice: {gender (female|male|neutral), age (child|young|adult|elder)}}], "
+    "scenes: [{story_beat (intro|inciting|rising|climax|resolution), place, action, duration_seconds, "
+    "lines: [{speaker, text, emotion, intensity (0-1), pace (slow|normal|fast)}]}]}. "
+    "Rules: 6 to 9 scenes, 28 to 48 seconds in total unless the brief gives another range (never above 58). "
+    "The first line of the first scene is the hook and must make a viewer stay within 2 seconds. speaker is a "
+    "character's exact name or 'narrator'; when a character speaks, the text is only their words. Use real dialogue "
+    "where characters meet. action says what happens on screen in one short sentence. "
+    "LANGUAGE: write title, hook and every line in the requested language only. For Hindi use everyday spoken "
+    "Devanagari a child understands; write English loanwords in Devanagari (टैबलेट, not tablet; कैनोपी, not canopy); "
+    "write numbers as words; never mix Latin letters into Hindi. For English use plain spoken English. "
+    "Punctuate every line naturally (commas, ?, !, and । or full stops): the narrator uses punctuation for pauses "
+    "and tone, so a question must end with ?. "
+    "Follow the story brief exactly: its title idea, hook, cast, setting, beats, conflict, climax and ending. "
+    "Never use existing franchises, brands, games or celebrities. When made_for_kids is true, keep it gentle and positive. "
+    "When drawable is given, follow drawable_rule for place and action."
+)
+
+REPAIR_SYSTEM = (
+    "You fix the language of a YouTube Short script. Return the same JSON object with the same structure, the same "
+    "scenes and the same meaning, but rewrite the listed words so that every title, hook and line is in the requested "
+    "language only. For Hindi, write each listed English or mixed word in Devanagari as it is spoken (canopy -> "
+    "कैनोपी, tablet -> टैबलेट) or use a simple Hindi word."
+)
+
+
+def _usage(db, channel_id, result, operation: str, topic_id) -> None:
+    record_usage(
+        db, channel_id=channel_id, provider=getattr(result, "provider", "openai"), operation=operation,
+        units=result.input_tokens + result.output_tokens,
+        estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None), result.model),
+        detail={"model": result.model, "topic_id": str(topic_id)},
+    )
+
+
+def spoken_texts(written: dict) -> list[str]:
+    texts = [str(written.get("title") or ""), str(written.get("hook") or "")]
+    for scene in written.get("scenes") or []:
+        texts += [str(line.get("text") or "") for line in scene.get("lines") or [] if isinstance(line, dict)]
+    return texts
+
+
+def language_problems(written: dict, language: str) -> list[str]:
+    return foreign_words("\n".join(spoken_texts(written)), language)
+
+
+def _validate_written(written) -> dict:
+    if isinstance(written, list) and written:
+        written = written[0]
+    if not isinstance(written, dict):
+        raise ValueError("Expected a script object")
+    scenes = [s for s in written.get("scenes") or [] if isinstance(s, dict)]
+    clean = []
+    for scene in scenes:
+        if not scene.get("lines") and str(scene.get("narration") or "").strip():
+            # A reply with plain narration instead of lines: one narrator line, same words.
+            scene["lines"] = [{"speaker": "narrator", "text": scene["narration"]}]
+        lines = [
+            {"speaker": str(line.get("speaker") or "narrator")[:40], "text": " ".join(str(line.get("text") or "").split())[:400],
+             "emotion": str(line.get("emotion") or "")[:30], "intensity": line.get("intensity", 0.5), "pace": line.get("pace") or ""}
+            for line in scene.get("lines") or [] if isinstance(line, dict) and str(line.get("text") or "").strip()
+        ]
+        if lines:
+            clean.append({**scene, "lines": lines[:12]})
+    if len(clean) < 4:
+        raise ValueError("Write at least 4 scenes, each with spoken lines")
+    written["scenes"] = clean[:12]
+    if not str(written.get("title") or "").strip():
+        raise ValueError("The writer returned no title")
+    written["hook"] = str(written.get("hook") or clean[0]["lines"][0]["text"])
+    return written
+
+
+def write_lines(db, channel_id, topic, writer, context: dict, *, language: str, video_type: str, report) -> dict:
+    """The written script (title, lines, plain-word actions), in the right language, or AppError."""
+
+    rule = vocabulary_rule(video_type)
+    user = json.dumps({**context, "drawable": drawable_vocabulary() if rule else None, "drawable_rule": rule},
+                      ensure_ascii=False)
+    written = None
+    last_error = ""
+    for attempt in range(2):
+        report("writing" if attempt == 0 else "revising")
+        prompt = user if attempt == 0 else user + f"\n\nThe previous reply failed: {last_error}. Return corrected JSON."
+        try:
+            result = writer.complete(WRITER_SYSTEM, prompt)
+        except LLMError as exc:
+            raise AppError(exc.message, 503) from exc
+        _usage(db, channel_id, result, "script.write", topic.id)
+        try:
+            written = _validate_written(extract_json(result.text))
+            break
+        except (ValueError, TypeError) as exc:
+            last_error = str(exc) or "unreadable JSON"
+            written = None
+    if written is None:
+        raise AppError(f"Script writing failed: {last_error}")
+
+    problems = language_problems(written, language)
+    if problems:
+        report("revising")
+        logger.info("Repairing %d wrong-script words: %s", len(problems), ", ".join(problems[:10]))
+        try:
+            result = writer.complete(REPAIR_SYSTEM, json.dumps(
+                {"language": "Hindi (Devanagari)" if language == "hi" else "English", "words_to_fix": problems,
+                 "script": written}, ensure_ascii=False))
+            _usage(db, channel_id, result, "script.language_fix", topic.id)
+            repaired = _validate_written(extract_json(result.text))
+            if len(repaired["scenes"]) == len(written["scenes"]):
+                written = repaired
+        except (LLMError, ValueError, TypeError) as exc:
+            logger.warning("Language repair failed: %s", exc)
+        problems = language_problems(written, language)
+        if problems:
+            raise AppError(
+                "The script mixes in words from another script, which the narrator would read badly: "
+                + ", ".join(problems[:8]) + ". Try again, or edit the lines.", 422,
+            )
+    return written
+
+
+DIRECTOR_RULE = (
+    "WRITTEN SCRIPT: written_script holds the final words. Produce exactly len(written_script.scenes) scenes in the "
+    "same order. For scene i, narration is written_script.scenes[i].lines joined with spaces, and lines are those "
+    "same lines (speaker as the matching character id, or narrator). Never change, add or drop a spoken word. Use "
+    "the written title, hook, description and tags. Your job is the characters' design, environments, actors, "
+    "props, camera, transitions and sound: every field the schema asks for beyond the words, matching each scene's place and action."
+)
+
+
+def merge_written(payload: dict, written: dict) -> dict:
+    """Put the writer's exact words into the director's scenes. ValueError when the scenes don't line up."""
+
+    scenes = payload.get("scenes") or payload.get("beats") or []
+    wanted = written["scenes"]
+    if len(scenes) != len(wanted):
+        raise ValueError(f"Return exactly {len(wanted)} scenes, one per written scene (got {len(scenes)})")
+    ids = {}
+    for character in payload.get("characters") or []:
+        if isinstance(character, dict) and character.get("name"):
+            ids[str(character["name"]).strip().lower()] = str(character.get("id") or character["name"])
+    for scene, source in zip(scenes, wanted):
+        lines = []
+        for line in source["lines"]:
+            speaker = line["speaker"].strip()
+            key = speaker.lower()
+            lines.append({**line, "speaker": "narrator" if key in ("narrator", "") else ids.get(key, speaker)})
+        scene["lines"] = lines
+        scene["narration"] = " ".join(line["text"] for line in lines)
+        try:
+            scene["duration_seconds"] = float(source.get("duration_seconds") or scene.get("duration_seconds") or 5)
+        except (TypeError, ValueError):
+            pass
+        if source.get("story_beat"):
+            scene["story_beat"] = source["story_beat"]
+        if source.get("action") and not scene.get("action_description"):
+            scene["action_description"] = str(source["action"])[:300]
+    payload["scenes"] = scenes
+    # The writer's words win, unless a field is too short for the schema (then the director's version stays).
+    for key, minimum in (("title", 8), ("hook", 1), ("description", 20), ("cta", 8), ("thumbnail_concept", 8)):
+        value = str(written.get(key) or "").strip()
+        if len(value) >= minimum:
+            payload[key] = value
+    for key in ("tags", "fact_claims"):
+        if isinstance(written.get(key), list) and (written[key] or key == "fact_claims"):
+            payload[key] = written[key]
+    payload["narration"] = " ".join(scene["narration"] for scene in scenes)
+    return payload

@@ -188,6 +188,7 @@ export type Story = {
   predicted_engagement: number;
   priority_score: number;
   score_breakdown: Record<string, unknown> & {
+    review?: { checks: Record<string, boolean>; failed: string[]; reviewer_score: number; score: number; note: string } | null;
     language_suggestion?: { language?: string; reason?: string };
   };
   quality_flags: string[];

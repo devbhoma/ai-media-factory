@@ -482,6 +482,12 @@ export function stageTone(stage: StoryStage): "good" | "warn" | "bad" | "accent"
 
 export function flagLabel(flag: string) {
   if (flag.startsWith("copyright:")) return `Possible copyrighted name: ${flag.slice("copyright:".length)}`;
+  if (flag === "kids:reviewer") return "The reviewer found it unsuitable for kids";
+  if (flag === "review:drawable") return "Needs things the animation can't draw";
+  if (flag === "review:on_cast") return "Doesn't use the series cast";
+  if (flag === "review:original") return "Reviewer: too close to a known story";
+  if (flag.startsWith("language:")) return `Words in the wrong script (fixed when the script is written): ${flag.slice("language:".length)}`;
+  if (flag.startsWith("off_cast:")) return `Extra characters outside the cast: ${flag.slice("off_cast:".length)}`;
   if (flag.startsWith("kids:")) return `Not suitable for a kids channel: ${flag.slice("kids:".length)}`;
   if (flag.startsWith("incomplete:")) return `Missing ${flag.slice("incomplete:".length).replace(/_/g, " ")}`;
   if (flag === "low_originality") return "Close to an existing story";
@@ -541,7 +547,8 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: Array<
 export const DRAFT_PHASES: Array<[string, string]> = [
   ["queued", "Queued"],
   ["preparing", "Preparing the brief"],
-  ["writing", "Writing the script"],
+  ["writing", "Writing the words"],
+  ["directing", "Planning the scenes"],
   ["checking", "Checking the script"],
   ["saving", "Saving & planning scenes"],
 ];
@@ -549,7 +556,8 @@ export const DRAFT_PHASES: Array<[string, string]> = [
 const PHASE_LABELS: Record<string, string> = {
   queued: "Waiting to start",
   preparing: "Preparing the story brief",
-  writing: "Writing the script",
+  writing: "Writing the words",
+  directing: "Planning scenes from the words",
   revising: "Fixing issues and rewriting",
   checking: "Checking the script",
   using_template: "Using the built-in template",

@@ -74,7 +74,7 @@ def test_settings_allow_kids_and_reject_public_autopublish(client):
     assert renamed.json()["made_for_kids"] is True
 
 
-def test_add_manual_topic_and_draft_in_background(client, db, monkeypatch):
+def test_add_manual_topic_and_draft_in_background(client, db, monkeypatch, single_step_scripts):
     headers = login(client)
     scheduled = []
     monkeypatch.setattr(jobs, "execute_draft", scheduled.append)

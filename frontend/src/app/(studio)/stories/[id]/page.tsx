@@ -44,6 +44,16 @@ function toDraft(story: Story): Draft {
   };
 }
 
+const CHECK_LABELS: Record<string, string> = {
+  hook_fast: "Hook grabs attention in 2 seconds",
+  places_ok: "At most two places",
+  one_lesson: "One clear lesson or payoff",
+  kid_safe: "Safe for kids",
+  drawable: "Uses only what the animation can draw",
+  on_cast: "Uses the series cast",
+  original: "Original idea",
+};
+
 export default function StoryDetailPage() {
   const { id } = useParams<{ id: string }>();
   const options = useContentOptions();
@@ -330,6 +340,17 @@ export default function StoryDetailPage() {
               <Row label="Prompt">{story.prompt_version || "–"}</Row>
               {story.approved_at ? <Row label="Approved">{new Date(story.approved_at).toLocaleString()}</Row> : null}
             </dl>
+            {story.score_breakdown?.review ? (
+              <div className="rounded-xl bg-black/[0.03] p-3 text-xs">
+                <p className="font-medium">Checklist review · {Math.round(story.score_breakdown.review.score)}/100</p>
+                <ul className="mt-1 space-y-0.5">
+                  {Object.entries(story.score_breakdown.review.checks).map(([name, ok]) => (
+                    <li key={name} className={ok ? "text-good" : "text-bad"}>{ok ? "✓" : "✗"} {CHECK_LABELS[name] || name.replace(/_/g, " ")}</li>
+                  ))}
+                </ul>
+                {story.score_breakdown.review.note ? <p className="mt-1 text-muted">{story.score_breakdown.review.note}</p> : null}
+              </div>
+            ) : null}
             {Object.keys(story.score_breakdown || {}).length ? (
               <details className="pt-1 text-xs text-muted">
                 <summary className="cursor-pointer">How the priority was scored</summary>

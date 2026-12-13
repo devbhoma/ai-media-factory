@@ -6,7 +6,7 @@ import zlib
 
 from app.integrations.llm import extract_json
 
-STORY_PROMPT_VERSION = "story-v1"
+STORY_PROMPT_VERSION = "story-v2"
 
 STORY_SYSTEM = (
     "You are the story developer for an original animated YouTube channel. Given one reusable topic, write "
@@ -23,7 +23,17 @@ STORY_SYSTEM = (
     "or copyrighted characters, music, or assets. Follow the production preferences, storytelling styles, character "
     "preferences, duration and audience exactly. For factual or educational topics only state well-established facts and "
     "keep the story clearly framed; for fiction make it obviously fictional. Respect performance_notes as patterns to "
-    "borrow, never titles to copy."
+    "borrow, never titles to copy. "
+    "SERIES AND CAST: when series is given, every story is an episode of it (same premise, its lesson_focus as the "
+    "payoff). When cast is given, the recurring characters are exactly those cast members, by their exact names and "
+    "descriptions; add at most one new one-off character only if the story needs it. Never turn a character into an "
+    "object or an object into a character. "
+    "SHORTS CRAFT: the hook is a spoken line that makes a viewer stay within 2 seconds (a question, a surprise, a "
+    "problem); one clear lesson or payoff per story; at most two places; a beginning, a turn and an ending that pays "
+    "off the hook. "
+    "When made_for_kids is true: gentle, warm and positive; no violence, weapons, fear, romance, or unsafe behaviour "
+    "a child could copy; simple words a 5-8 year old understands. "
+    "When drawable is given, follow drawable_rule."
 )
 
 KINDS = {"human", "cartoon", "animal", "robot", "fantasy", "talking_object", "custom"}
@@ -169,9 +179,19 @@ def build_prompt(
     count: int,
     performance_notes: list[str],
     guidance: str,
+    series: dict | None = None,
+    cast: list[dict] | None = None,
+    drawable: dict | None = None,
+    drawable_rule: str = "",
+    made_for_kids: bool = False,
 ) -> str:
     return json.dumps(
         {
+            "series": series,
+            "cast": cast or [],
+            "made_for_kids": made_for_kids,
+            "drawable": drawable,
+            "drawable_rule": drawable_rule,
             "topic": topic_title,
             "topic_description": topic_description,
             "keywords": keywords,
