@@ -30,6 +30,7 @@ import {
   TopicAutomation,
   TopicHistoryRow,
 } from "@/lib/api";
+import { episodeStateLabel, scriptStatusLabel } from "@/lib/labels";
 import { useStoryUpdates } from "@/lib/realtime";
 
 type Tab = "overview" | "stories" | "configuration" | "history" | "analytics" | "automation";
@@ -561,9 +562,9 @@ function HistoryTab({ topicId }: { topicId: string }) {
               <td className="px-3 py-2.5 text-xs">
                 {row.story_id ? <Link className="hover:underline" href={`/stories/${row.story_id}`}>{row.story_title}</Link> : "–"}
               </td>
-              <td className="px-3 py-2.5"><StatusBadge>{row.script_status}</StatusBadge></td>
+              <td className="px-3 py-2.5"><StatusBadge>{scriptStatusLabel(row.script_status)}</StatusBadge></td>
               <td className="px-3 py-2.5 text-xs">
-                {row.episode_id ? <Link className="hover:underline" href={`/production/${row.episode_id}`}>{row.episode_state?.replace(/_/g, " ")}</Link> : "–"}
+                {row.episode_id ? <Link className="hover:underline" href={`/production/${row.episode_id}`}>{episodeStateLabel(row.episode_state)}</Link> : "–"}
               </td>
               <td className="px-3 py-2.5 text-xs">
                 {row.youtube_video_id ? (

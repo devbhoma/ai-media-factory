@@ -1,5 +1,6 @@
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.time import utcnow
 from app.models import Channel, ContentProfile, OAuthCredential, TrendSource
@@ -20,7 +21,7 @@ def seed_if_needed(db) -> Channel:
         return channel
     channel = Channel(
         name=CHANNEL_NAME,
-        language="en",
+        language=get_settings().default_channel_language,
         made_for_kids=False,
         approval_required=True,
         auto_publish_public=False,
@@ -41,7 +42,7 @@ def seed_if_needed(db) -> Channel:
             default_format="short",
             visual_style="Bold illustrated scenes, high contrast, no copyrighted characters or logos",
             voice_style="Warm, clear, curious narrator",
-            language="en",
+            language=get_settings().default_channel_language,
         )
     )
     db.add(

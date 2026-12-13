@@ -331,22 +331,25 @@ def catalog_angle(item: CatalogTopic) -> str:
     )[:1000]
 
 
+# Catalog ideas are an evergreen backlog, not evidence of demand. They score below the default
+# auto-accept threshold (75) so live trends win; automation falls back to them only when research is thin.
+CATALOG_BASE_SCORE = 60.0
+
+
 def catalog_score(item: CatalogTopic) -> tuple[float, dict]:
-    if item.priority:
-        total = float(100 - item.priority)
-    else:
-        total = 86.0
+    total = CATALOG_BASE_SCORE + (max(0, 10 - item.priority) if item.priority else 0)
     feasibility = 6.0 if "minecraft" in item.title.lower() else 13.0
-    decision = "hard_to_produce" if feasibility <= 6 else ("strong" if total >= 75 else "review")
+    decision = "hard_to_produce" if feasibility <= 6 else "backlog"
     breakdown = {
-        "momentum": 20.0,
-        "audience_interest": 22.0,
-        "competition": 16.0,
+        "momentum": 0.0,
+        "audience_interest": 18.0,
+        "competition": 12.0,
         "originality": 14.0,
         "feasibility": feasibility,
         "total": total,
         "decision": decision,
         "source": "catalog",
+        "catalog_title": item.title,
     }
     return total, breakdown
 
@@ -354,6 +357,10 @@ def catalog_score(item: CatalogTopic) -> tuple[float, dict]:
 def _sync_channel_defaults(db, channel: Channel) -> None:
     if list(channel.seed_keywords or []) == LEGACY_KEYWORDS:
         channel.seed_keywords = list(DEFAULT_KEYWORDS)
+    # Franchise keywords spend YouTube search quota on topics the copyright check then blocks.
+    keywords = list(channel.seed_keywords or [])
+    if "minecraft survival story" in keywords:
+        channel.seed_keywords = ["survival challenge story" if k == "minecraft survival story" else k for k in keywords]
     profile = db.scalars(select(ContentProfile).where(ContentProfile.channel_id == channel.id)).first()
     if profile is not None and list(profile.series or []) == LEGACY_SERIES:
         profile.series = list(DEFAULT_SERIES)
@@ -398,7 +405,10 @@ def ensure_topic_catalog(db, channel: Channel | None = None) -> int:
             )
             added += 1
             continue
-        if current.status in {"new", "accepted"}:
+        previous = current.latest_breakdown or {}
+        # Only refresh untouched catalog rows: never overwrite operator edits or research-matched scores.
+        untouched = previous.get("source") == "catalog" and current.title == previous.get("catalog_title", current.title)
+        if current.status == "new" and untouched:
             current.title = item.title
             current.series = item.series
             current.angle = angle

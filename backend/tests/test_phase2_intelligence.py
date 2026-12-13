@@ -80,13 +80,17 @@ def test_rollups_insights_and_performance_ratio(db):
 
 def test_automation_plan_balances_and_runs_once_per_day(db):
     channel, index = _library(db)
-    channel.automation = {"enabled": True, "max_topics_per_run": 3, "explore_ratio": 0.34, "auto_approve_min_score": 0}
+    channel.automation = {
+        "enabled": True, "max_topics_per_run": 3, "explore_ratio": 0.34, "auto_approve_min_score": 0,
+        # This test covers planning and story generation only.
+        "auto_accept_topics": False, "auto_script": False, "auto_produce": False,
+    }
     db.commit()
     proven = add_topic(db, title="Monster Trucks In The Mud", category_id=index.by_slug[OFFROAD].id, accept=True,
                        automation={"enabled": True, "stories_per_run": 2, "require_approval": False})
-    other = add_topic(db, title="Why Do Cats Knock Things Over", accept=True, automation={"enabled": True})
+    other = add_topic(db, title="Why Do Cats Knock Things Over", accept=True, automation={"enabled": True, "require_approval": True})
     fresh = add_topic(db, title="Robots Learn To Bake Bread", accept=True, automation={"enabled": True, "stories_per_run": 1})
-    off = add_topic(db, title="Penguins Running A Post Office", accept=True)  # automation not enabled
+    off = add_topic(db, title="Penguins Running A Post Office", accept=True, automation={"enabled": False})  # opted out
     _publish(db, channel, proven, 10000, 2)
     _publish(db, channel, other, 2000, 2)
     compute_rollups(db, channel)
@@ -99,13 +103,13 @@ def test_automation_plan_balances_and_runs_once_per_day(db):
 
     run, created = automation.start_run(db, channel, trigger="scheduled")
     assert created
-    run = automation.execute_run(db, run.id, llm=None)
+    run = automation.execute_run(db, run.id, llm=None, research=False)
     assert run.status == "completed", run.error
     assert run.summary["stories_created"] >= 3
     approved = set(run.summary["stories_approved"])
     proven_stories = db.scalars(select(Story).where(Story.topic_id == proven.id, Story.source == "ai")).all()
     assert proven_stories and all(str(story.id) in approved for story in proven_stories)
-    assert "Publishing stays manual" in run.summary["publishing"]
+    assert "Auto-publish is off" in run.summary["publishing"]
 
     again, created_again = automation.start_run(db, channel, trigger="scheduled")
     assert not created_again and again.id == run.id

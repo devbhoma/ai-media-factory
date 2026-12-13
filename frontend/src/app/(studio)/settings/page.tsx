@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { Banner, PageHeader, PrimaryButton } from "@/components/Shell";
-import { api } from "@/lib/api";
+import { api, startYoutubeOAuth } from "@/lib/api";
 
 type Settings = {
   name: string;
@@ -99,8 +99,7 @@ function SettingsForm() {
   async function connect() {
     setError("");
     try {
-      const row = await api<{ authorization_url: string }>("/api/youtube/oauth/start");
-      window.location.href = row.authorization_url;
+      await startYoutubeOAuth();
     } catch (err) {
       setError(err instanceof Error ? err.message : "YouTube connection needs client credentials");
     }

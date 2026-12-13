@@ -80,7 +80,7 @@ def upload_video(
     request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
     response = None
     while response is None:
-        chunk_status, response = request.next_chunk()
+        chunk_status, response = request.next_chunk(num_retries=5)
         if chunk_status is not None:
             fraction = max(0.0, min(1.0, float(chunk_status.progress())))
             pct = min(92, max(10, int(fraction * 82) + 10))
@@ -94,7 +94,7 @@ def upload_video(
             youtube.thumbnails().set(
                 videoId=video_id,
                 media_body=MediaFileUpload(thumbnail_path),
-            ).execute()
+            ).execute(num_retries=3)
         except Exception as exc:
             msg = str(exc)
             if "permissions to upload and set custom video thumbnails" in msg or "youtube.thumbnail" in msg:

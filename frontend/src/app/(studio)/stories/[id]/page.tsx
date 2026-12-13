@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { Banner, GhostButton, PageHeader, PrimaryButton } from "@/components/Shell";
 import { ContentConfigForm, flagLabel, PredictionBadge, ProductionProgress, StoryStatusBadges, useContentOptions } from "@/components/content";
-import { draftStoryScript, storyAction, withDraft } from "@/components/stories";
-import { api, ConfigSource, ContentConfig, Story, StoryCharacter } from "@/lib/api";
+import { draftStoryScript, LanguageSuggestionBadge, storyAction, withDraft } from "@/components/stories";
+import { api, approveStory, ConfigSource, ContentConfig, Story, StoryCharacter } from "@/lib/api";
 import { useScriptDraftUpdates, useStoryUpdates } from "@/lib/realtime";
 
 type Draft = {
@@ -53,6 +54,7 @@ export default function StoryDetailPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirm, confirmDialog] = useConfirm();
 
   const load = useCallback(async () => {
     const next = await api<Story>(`/api/stories/${id}`);
@@ -143,6 +145,21 @@ export default function StoryDetailPage() {
     }
   }
 
+  async function confirmed(action: "reject" | "archive") {
+    if (!story) return;
+    const ok = await confirm({
+      title: action === "reject" ? "Reject this story?" : "Archive this story?",
+      message:
+        action === "reject"
+          ? "Rejected stories won't be scripted. You can restore it later."
+          : "Archived stories are hidden from the library. You can restore it later.",
+      confirmLabel: action === "reject" ? "Reject" : "Archive",
+      tone: "danger",
+    });
+    if (!ok) return;
+    await run(action === "reject" ? "Reject" : "Archive", () => storyAction(story, action));
+  }
+
   function save() {
     if (!draft) return;
     return run("Save", () =>
@@ -175,7 +192,12 @@ export default function StoryDetailPage() {
         action={
           <>
             {story.status === "draft" || story.status === "rejected" ? (
-              <PrimaryButton disabled={busy || dirty} onClick={() => run("Approve", () => storyAction(story, "approve"), "Approved.")}>Approve</PrimaryButton>
+              <>
+                <PrimaryButton disabled={busy || dirty} onClick={() => run("Approve", () => approveStory(story.id, true), "Approved. Drafting the script.")}>
+                  Approve &amp; draft script
+                </PrimaryButton>
+                <GhostButton disabled={busy || dirty} onClick={() => run("Approve", () => storyAction(story, "approve"), "Approved.")}>Approve only</GhostButton>
+              </>
             ) : null}
             {story.status === "approved" && (story.production.stage === "not_scripted" || story.production.stage === "script_failed") ? (
               <PrimaryButton disabled={busy || dirty} onClick={startDraft}>
@@ -188,18 +210,24 @@ export default function StoryDetailPage() {
               </Link>
             ) : null}
             {story.status === "draft" ? (
-              <GhostButton disabled={busy} onClick={() => run("Reject", () => storyAction(story, "reject"))}>Reject</GhostButton>
+              <GhostButton disabled={busy} onClick={() => confirmed("reject")}>Reject</GhostButton>
             ) : null}
             {story.status === "archived" || story.status === "rejected" ? (
               <GhostButton disabled={busy} onClick={() => run("Restore", () => storyAction(story, "restore"))}>Restore</GhostButton>
             ) : (
-              <GhostButton disabled={busy} onClick={() => run("Archive", () => storyAction(story, "archive"))}>Archive</GhostButton>
+              <GhostButton disabled={busy} onClick={() => confirmed("archive")}>Archive</GhostButton>
             )}
           </>
         }
       />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}
+      {story.config_overrides?.language === "en" ? (
+        <Banner>
+          <LanguageSuggestionBadge story={story} />{" "}
+          {story.score_breakdown?.language_suggestion?.reason || "This story may work better in English than Hindi."}
+        </Banner>
+      ) : null}
       <ProductionProgress story={story} busy={busy || dirty} onDraft={story.status === "approved" ? startDraft : undefined} />
       {story.quality_flags.length ? (
         <Banner>
@@ -307,7 +335,7 @@ export default function StoryDetailPage() {
                 <summary className="cursor-pointer">How the priority was scored</summary>
                 <ul className="mt-1 space-y-0.5">
                   {Object.entries(story.score_breakdown).map(([key, value]) => (
-                    <li key={key}>{key.replace(/_/g, " ")}: {String(value)}</li>
+                    <li key={key}>{key.replace(/_/g, " ")}: {typeof value === "object" && value !== null ? JSON.stringify(value) : String(value)}</li>
                   ))}
                 </ul>
               </details>
@@ -329,6 +357,7 @@ export default function StoryDetailPage() {
           ) : null}
         </aside>
       </div>
+      {confirmDialog}
     </div>
   );
 }

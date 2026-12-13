@@ -312,3 +312,18 @@ def dismiss_topic(db, topic_id):
     db.commit()
     db.refresh(topic)
     return topic
+
+
+def restore_topic(db, topic_id):
+    """Undo a dismissal: the topic goes back to the triage list."""
+
+    channel = current_channel(db)
+    topic = db.get(TopicIdea, topic_id, with_for_update=True, populate_existing=True)
+    if topic is None or topic.channel_id != channel.id:
+        raise AppError("Topic not found", 404)
+    if topic.status != "dismissed":
+        raise AppError("Only a dismissed topic can be restored", 409)
+    topic.status = "new"
+    db.commit()
+    db.refresh(topic)
+    return topic

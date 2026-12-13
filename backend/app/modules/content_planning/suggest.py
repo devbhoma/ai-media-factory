@@ -195,7 +195,7 @@ def suggest_topic(
             record_usage(
                 db, channel_id=channel.id, provider=getattr(result, "provider", "openai"), operation="topic_suggest",
                 units=result.input_tokens + result.output_tokens,
-                estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens),
+                estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None)),
                 detail={"model": result.model, "category_id": str(primary.id)},
             )
             db.commit()

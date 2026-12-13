@@ -347,7 +347,7 @@ def suggest_children(db, channel: Channel, category_id: uuid.UUID, *, count: int
         record_usage(
             db, channel_id=channel.id, provider=getattr(result, "provider", "openai"), operation="category_suggest",
             units=result.input_tokens + result.output_tokens,
-            estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens),
+            estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None)),
             detail={"model": result.model, "category_id": str(row.id)},
         )
         db.commit()
@@ -384,7 +384,7 @@ def discover_categories(db, channel: Channel, *, llm="auto", performance: list[d
     record_usage(
         db, channel_id=channel.id, provider=getattr(result, "provider", "openai"), operation="category_discover",
         units=result.input_tokens + result.output_tokens,
-        estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens),
+        estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None)),
         detail={"model": result.model},
     )
     db.commit()

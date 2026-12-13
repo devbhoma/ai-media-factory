@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Banner, EmptyState, GhostButton, PageHeader, PrimaryButton, StatusBadge, WorkflowBar } from "@/components/Shell";
+import { Banner, EmptyState, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
 import {
   ActualBadge,
   CategoryCascade,
@@ -15,7 +15,7 @@ import {
   useCategories,
   useContentOptions,
 } from "@/components/content";
-import { api, ContentConfig, ContentTemplate, StoryRun, Topic } from "@/lib/api";
+import { api, bulkTopics, ContentConfig, ContentTemplate, restoreTopic, StoryRun, Topic } from "@/lib/api";
 import { useResearchUpdates, useStoryUpdates } from "@/lib/realtime";
 
 const DECISIONS: Record<string, string> = {
@@ -26,6 +26,7 @@ const DECISIONS: Record<string, string> = {
 };
 
 type StatusFilter = "active" | "new" | "accepted" | "scripted" | "dismissed" | "all";
+type TopicAction = "accept" | "dismiss" | "restore";
 
 function statusTone(status: string): "good" | "accent" | "neutral" | "bad" {
   if (status === "accepted") return "good";
@@ -66,6 +67,8 @@ function TopicsView() {
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [runs, setRuns] = useState<Record<string, StoryRun>>({});
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: "300" });
@@ -73,7 +76,9 @@ function TopicsView() {
     if (categoryFilter) params.set("category_id", categoryFilter);
     if (automatedFilter) params.set("automated", automatedFilter);
     if (queryText.trim()) params.set("q", queryText.trim());
-    setTopics(await api<Topic[]>(`/api/topics?${params.toString()}`));
+    const rows = await api<Topic[]>(`/api/topics?${params.toString()}`);
+    setTopics(rows);
+    setSelected((current) => current.filter((id) => rows.some((row) => row.id === id)));
   }, [statusFilter, categoryFilter, automatedFilter, queryText]);
 
   useEffect(() => {
@@ -130,13 +135,40 @@ function TopicsView() {
     return () => clearInterval(timer);
   }, [anyRunning]);
 
-  async function act(id: string, action: "accept" | "dismiss") {
+  async function bulk(action: TopicAction) {
+    if (!selected.length) return;
+    setBulkBusy(true);
     setError("");
     setMessage("");
     try {
-      await api(`/api/topics/${id}/${action}`, { method: "POST" });
+      const result = await bulkTopics(selected, action);
+      const failed = result.results.filter((row) => !row.ok);
+      const done = result.results.length - failed.length;
+      const verb = action === "accept" ? "accepted" : action === "dismiss" ? "dismissed" : "restored";
+      setMessage(`${done} topic${done === 1 ? "" : "s"} ${verb}${failed.length ? `, ${failed.length} skipped` : ""}.`);
+      if (failed.length) setError(Array.from(new Set(failed.map((row) => row.error))).join(" "));
+      setSelected([]);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Bulk action failed");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  function toggle(id: string, on: boolean) {
+    setSelected((list) => (on ? [...list, id] : list.filter((item) => item !== id)));
+  }
+
+  async function act(id: string, action: TopicAction) {
+    setError("");
+    setMessage("");
+    try {
+      if (action === "restore") await restoreTopic(id);
+      else await api(`/api/topics/${id}/${action}`, { method: "POST" });
       await load();
       if (action === "accept") setMessage("Topic accepted. Generate stories for it, or open it to configure production.");
+      if (action === "restore") setMessage("Topic restored.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not update the topic");
     }
@@ -160,7 +192,7 @@ function TopicsView() {
   return (
     <div>
       <PageHeader
-        kicker="Step 1 · Topics"
+        kicker="Pipeline · Topics"
         title="Topics"
         subtitle="Reusable story themes. Each topic can produce many unique stories, organised under your category tree and production preferences."
         action={
@@ -172,7 +204,6 @@ function TopicsView() {
           </>
         }
       />
-      <WorkflowBar activeStep={1} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}
 
@@ -231,6 +262,24 @@ function TopicsView() {
         </div>
       </div>
 
+      {topics.length > 0 ? (
+        <div className="sticky top-14 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-paper/95 px-3 py-2 text-sm backdrop-blur lg:top-2">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={selected.length > 0 && selected.length === topics.length}
+              onChange={(e) => setSelected(e.target.checked ? topics.map((row) => row.id) : [])}
+            />
+            {selected.length ? `${selected.length} selected` : `${topics.length} topics`}
+          </label>
+          <div className="ml-auto flex flex-wrap gap-1.5">
+            <PrimaryButton className="px-3 py-1.5 text-xs" disabled={!selected.length || bulkBusy} onClick={() => bulk("accept")}>Accept</PrimaryButton>
+            <GhostButton className="px-3 py-1.5 text-xs" disabled={!selected.length || bulkBusy} onClick={() => bulk("dismiss")}>Dismiss</GhostButton>
+            <GhostButton className="px-3 py-1.5 text-xs" disabled={!selected.length || bulkBusy} onClick={() => bulk("restore")}>Restore</GhostButton>
+          </div>
+        </div>
+      ) : null}
+
       {topics.length === 0 ? (
         <EmptyState title="No matching topics" description="Adjust the filters, run research from the Overview, or add your own topic." />
       ) : view === "table" ? (
@@ -238,6 +287,7 @@ function TopicsView() {
           <table className="w-full text-left text-sm">
             <thead className="text-xs uppercase tracking-wide text-muted">
               <tr className="border-b border-line">
+                <th className="w-8 pl-4 py-3"><span className="sr-only">Select</span></th>
                 <th className="px-4 py-3">Topic</th>
                 <th className="px-3 py-3">Category</th>
                 <th className="px-3 py-3">Status</th>
@@ -251,6 +301,9 @@ function TopicsView() {
             <tbody>
               {topics.map((topic) => (
                 <tr key={topic.id} className="border-b border-line/60 last:border-0">
+                  <td className="pl-4 py-2.5">
+                    <input type="checkbox" aria-label={`Select ${topic.title}`} checked={selected.includes(topic.id)} onChange={(e) => toggle(topic.id, e.target.checked)} />
+                  </td>
                   <td className="px-4 py-2.5">
                     <Link className="font-medium hover:underline" href={`/topics/${topic.id}`}>{topic.title}</Link>
                   </td>
@@ -273,9 +326,16 @@ function TopicsView() {
       ) : (
         <div className="grid gap-3 lg:grid-cols-2">
           {topics.map((topic) => (
-            <article key={topic.id} className="desk-card flex flex-col p-4">
+            <article key={topic.id} className={`desk-card flex flex-col p-4 ${selected.includes(topic.id) ? "border-accent" : ""}`}>
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+                <input
+                  type="checkbox"
+                  className="mt-1.5 shrink-0"
+                  aria-label={`Select ${topic.title}`}
+                  checked={selected.includes(topic.id)}
+                  onChange={(e) => toggle(topic.id, e.target.checked)}
+                />
+                <div className="min-w-0 flex-1">
                   <p className="truncate text-[11px] uppercase tracking-wide text-muted" title={pathLabel(topic.category_path)}>
                     {pathLabel(topic.category_path)}
                   </p>
@@ -370,7 +430,7 @@ function TopicActions({
 }: {
   topic: Topic;
   run?: StoryRun;
-  onAct: (id: string, action: "accept" | "dismiss") => void;
+  onAct: (id: string, action: TopicAction) => void;
   onGenerate: (topic: Topic, count: number) => void;
   compact?: boolean;
 }) {
@@ -384,7 +444,12 @@ function TopicActions({
     );
   }
   if (topic.status === "dismissed") {
-    return <Link className="text-xs underline" href={`/topics/${topic.id}`}>View</Link>;
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <GhostButton className={small} onClick={() => onAct(topic.id, "restore")}>Restore</GhostButton>
+        <Link className="text-xs underline" href={`/topics/${topic.id}`}>View</Link>
+      </div>
+    );
   }
   const busy = runActive(run);
   return (

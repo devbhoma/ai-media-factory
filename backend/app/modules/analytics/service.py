@@ -1,4 +1,6 @@
+import logging
 import uuid
+from datetime import timedelta
 
 from sqlalchemy import select
 
@@ -12,6 +14,13 @@ from app.modules.costs.service import record_usage
 from app.modules.publishing.oauth import load_credentials
 from app.realtime import EventType, build_event, publish_event
 
+logger = logging.getLogger(__name__)
+
+
+# YouTube Analytics data lags by ~2 days. Windows are stored once, so collecting a window before its
+# data has settled would freeze zeros forever.
+ANALYTICS_LAG = timedelta(hours=48)
+
 
 def due_windows(published_at, existing: set[str], now) -> list[str]:
     published = as_utc(published_at)
@@ -20,7 +29,7 @@ def due_windows(published_at, existing: set[str], now) -> list[str]:
     for name, delta in WINDOW_DELTAS.items():
         if name in existing:
             continue
-        if moment >= published + delta:
+        if moment >= published + delta + ANALYTICS_LAG:
             due.append(name)
     return due
 
@@ -54,6 +63,7 @@ def collect_channel_analytics(db, client=None, now=None) -> dict:
             return {"snapshots_added": 0, "recommendations": []}
         client = YouTubeAnalyticsClient(load_credentials(db, channel.id))
     added = 0
+    failed = 0
     for episode in episodes:
         existing = {
             row.window
@@ -63,7 +73,15 @@ def collect_channel_analytics(db, client=None, now=None) -> dict:
         }
         for window in due_windows(episode.published_at, existing, moment):
             start, end = window_dates(episode.published_at, window, moment)
-            metrics = client.fetch(episode.youtube_video_id, start, end)
+            try:
+                metrics = client.fetch(episode.youtube_video_id, start, end)
+            except AppError:
+                raise  # sign-in or configuration problem: every other video would fail the same way
+            except Exception:
+                # One deleted or private video must not stop collection for the rest.
+                logger.exception("Analytics fetch failed for %s (%s)", episode.youtube_video_id, window)
+                failed += 1
+                continue
             record_usage(
                 db,
                 channel_id=channel.id,
@@ -98,10 +116,10 @@ def collect_channel_analytics(db, client=None, now=None) -> dict:
             channel_id=channel.id,
             entity_type="analytics",
             entity_id=channel.id,
-            payload={"snapshots_added": added, "recommendations": len(created)},
+            payload={"snapshots_added": added, "recommendations": len(created), "failed": failed},
         )
     )
-    return {"snapshots_added": added, "recommendations": created}
+    return {"snapshots_added": added, "recommendations": created, "failed": failed}
 
 
 def _store_recommendations(db, channel_id) -> list[dict]:

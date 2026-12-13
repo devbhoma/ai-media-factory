@@ -5,21 +5,11 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { PublishPanel } from "@/components/PublishPanel";
 import { RenderProgress } from "@/components/RenderProgress";
-import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge, VIDEO_TYPE_LABELS, WorkflowBar } from "@/components/Shell";
+import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge, VIDEO_TYPE_LABELS } from "@/components/Shell";
 import { api, Episode, mediaBlob, SceneRenderRow } from "@/lib/api";
+import { episodeStateLabel } from "@/lib/labels";
 import { useConnectionStatus, useEpisodeUpdates } from "@/lib/realtime";
 
-const STATE_LABELS: Record<string, string> = {
-  script_approved: "Ready to render",
-  rendering: "Render in progress",
-  qc_passed: "Preview ready",
-  qc_failed: "Needs attention",
-  approved_for_upload: "Approved for upload",
-  uploaded_private: "Uploaded (Private)",
-  unlisted: "Published (Unlisted)",
-  scheduled: "Scheduled on YouTube",
-  public: "Published (Public)",
-};
 
 type SceneAlignment = {
   scene_index: number;
@@ -206,7 +196,7 @@ export default function ProductionDetailPage() {
   return (
     <div>
       <PageHeader
-        kicker={`Step 4 · ${STATE_LABELS[episode.state] || episode.state.replaceAll("_", " ")}`}
+        kicker={`Video · ${episodeStateLabel(episode.state)}`}
         title={episode.title || "Short"}
         action={
           episode.state === "approved_for_upload" ? (
@@ -216,7 +206,6 @@ export default function ProductionDetailPage() {
           ) : null
         }
       />
-      <WorkflowBar activeStep={4} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {progressError && rendering ? <Banner>Could not refresh render progress. Reconnecting…</Banner> : null}
       {starting ? <Banner><span role="status">Starting render…</span></Banner> : null}

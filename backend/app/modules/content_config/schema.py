@@ -1,3 +1,4 @@
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -90,28 +91,59 @@ class ContentConfig(BaseModel):
 
 
 class TopicAutomation(BaseModel):
+    """Per-topic overrides. Accepted topics join the autopilot unless switched off here."""
+
     model_config = ConfigDict(extra="ignore")
 
-    enabled: bool = False
+    enabled: bool = True
     stories_per_run: int = Field(default=2, ge=1, le=10)
     max_stories_per_day: int = Field(default=3, ge=1, le=20)
     frequency_days: int = Field(default=1, ge=1, le=30)
-    require_approval: bool = True
-    auto_script: bool = False
+    # Stories pass automatically when they clear the quality flags and the channel's minimum score.
+    require_approval: bool = False
+    auto_script: bool = True
+
+
+PUBLISH_SLOT = r"^([01]\d|2[0-3]):[0-5]\d$"
 
 
 class ChannelAutomation(BaseModel):
+    """Autopilot settings. `enabled` is the master switch; nothing runs on its own while it is off."""
+
     model_config = ConfigDict(extra="ignore")
 
     enabled: bool = False
     run_hour_ist: int = Field(default=7, ge=0, le=23)
+    # Run trend research inside the autopilot run when today's research has not happened yet.
+    research_first: bool = True
     daily_story_cap: int = Field(default=30, ge=0, le=200)
     max_topics_per_run: int = Field(default=5, ge=1, le=30)
     max_pending_stories: int = Field(default=40, ge=1, le=500)
     explore_ratio: float = Field(default=0.25, ge=0.0, le=1.0)
-    auto_accept_topics: bool = False
+    auto_accept_topics: bool = True
     auto_accept_min_score: float = Field(default=75, ge=0, le=100)
-    auto_approve_min_score: float = Field(default=70, ge=0, le=100)
-    auto_script: bool = False
-    auto_produce: bool = False
+    # When research finds too few strong topics, top up from the evergreen catalog backlog.
+    catalog_fallback: bool = True
+    auto_approve_min_score: float = Field(default=60, ge=0, le=100)
+    auto_script: bool = True
+    max_scripts_per_run: int = Field(default=4, ge=0, le=50)
+    # Approve drafted scripts and render them. Videos still stop for review unless auto_publish is on.
+    auto_produce: bool = True
+    max_renders_per_run: int = Field(default=2, ge=0, le=20)
+    # Publishing: off = every video waits in the Inbox for "Approve & schedule".
+    auto_publish: bool = False
+    publish_privacy: Literal["scheduled", "public", "unlisted", "private"] = "scheduled"
+    publish_slots_ist: list[str] = Field(default_factory=lambda: ["18:30"], max_length=12)
+    # Fact claims: "llm" = a second model pass verifies them and only doubtful ones need you;
+    # "review" = every video with fact claims waits for you; "off" = trust the script.
+    fact_check: Literal["llm", "review", "off"] = "llm"
     monthly_budget_usd: float = Field(default=0, ge=0, le=100000)
+
+    @field_validator("publish_slots_ist")
+    @classmethod
+    def _slots(cls, value: list[str]) -> list[str]:
+        cleaned = sorted({item.strip() for item in value if item and item.strip()})
+        for item in cleaned:
+            if not re.match(PUBLISH_SLOT, item):
+                raise ValueError(f"Publish slot {item!r} must look like 18:30")
+        return cleaned or ["18:30"]
