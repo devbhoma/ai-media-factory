@@ -313,7 +313,23 @@ def normalize_prop_kind(raw: Any, valid: Iterable[str]) -> str | None:
             return "car" if "car" in allowed else None
         if kind in allowed:
             return kind
+    from app.modules.video_types.semantics import names_a_creature, prop_kind_from_words
+
+    phrase = text.replace("_", " ")
+    small = prop_kind_from_words(phrase)
+    if small in allowed:
+        return small
+    if names_a_creature(phrase):
+        return None  # a being, not an object: the caller must not draw it as a prop
     return None
+
+
+def is_undrawable_prop(kind: str, label: str) -> bool:
+    """True for a custom_object (an object no engine can draw) or a 'prop' that is really a creature."""
+
+    from app.modules.video_types.semantics import names_a_creature
+
+    return kind == "custom_object" or (kind not in ENTITY_BY_KIND and names_a_creature(label or ""))
 
 
 def normalize_theme(raw: Any, valid: Iterable[str]) -> str | None:

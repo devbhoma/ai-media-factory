@@ -1248,9 +1248,99 @@ def draw_prop(draw: ImageDraw.ImageDraw, prop: PropBeat, sw: int, sh: int, pct: 
         draw.rounded_rectangle((x - bw / 2, y - bh, x + bw / 2, y), radius=18, fill=(255, 255, 255), outline=ink, width=4)
         draw.text((x - (box[2] - box[0]) / 2, y - bh + 10), prop.label, font=font, fill=ink)
 
-    else:
-        r = (20 + math.sin(t * 12) * 3) * s
-        draw.ellipse((x - r, y - r, x + r, y + r), fill=(250, 204, 52), outline=ink, width=4)
+    elif prop.kind == "paper":
+        # A sheet with a doodle and lines: a letter, sketch or poster (no text, so it reads in any language).
+        draw.polygon([(x - 34 * s, y - 44 * s), (x + 26 * s, y - 44 * s), (x + 38 * s, y - 32 * s), (x + 38 * s, y + 44 * s), (x - 34 * s, y + 44 * s)],
+                     fill=(252, 250, 242), outline=ink)
+        draw.polygon([(x + 26 * s, y - 44 * s), (x + 26 * s, y - 32 * s), (x + 38 * s, y - 32 * s)], fill=(226, 222, 210), outline=ink)
+        draw.ellipse((x - 20 * s, y - 30 * s, x + 4 * s, y - 6 * s), outline=(220, 38, 38), width=3)
+        for ly in (8, 20, 32):
+            draw.line([(x - 24 * s, y + ly * s), (x + 26 * s, y + ly * s)], fill=(100, 116, 139), width=3)
+    elif prop.kind == "bottle":
+        glint = 0.5 + 0.5 * math.sin(t * 5)
+        draw.rounded_rectangle((x - 22 * s, y - 20 * s, x + 22 * s, y + 42 * s), radius=int(12 * s), fill=(110, 200, 190), outline=ink, width=4)
+        draw.rectangle((x - 9 * s, y - 42 * s, x + 9 * s, y - 20 * s), fill=(170, 225, 220), outline=ink, width=3)
+        draw.rectangle((x - 12 * s, y - 52 * s, x + 12 * s, y - 42 * s), fill=(146, 98, 54), outline=ink, width=3)
+        draw.line([(x - 12 * s, y - 8 * s), (x - 12 * s, y + 24 * s)], fill=(255, 255, int(200 + 55 * glint)), width=4)
+    elif prop.kind == "basket":
+        draw.arc((x - 30 * s, y - 50 * s, x + 30 * s, y + 10 * s), 180, 360, fill=(146, 98, 54), width=max(5, int(6 * s)))
+        draw.polygon([(x - 44 * s, y - 16 * s), (x + 44 * s, y - 16 * s), (x + 32 * s, y + 30 * s), (x - 32 * s, y + 30 * s)], fill=(196, 140, 78), outline=ink)
+        for lx in (-24, -8, 8, 24):
+            draw.line([(x + lx * s, y - 16 * s), (x + lx * 0.8 * s, y + 30 * s)], fill=(146, 98, 54), width=3)
+        draw.ellipse((x - 30 * s, y - 30 * s, x - 6 * s, y - 10 * s), fill=(220, 38, 38), outline=ink, width=2)
+        draw.ellipse((x + 2 * s, y - 32 * s, x + 26 * s, y - 12 * s), fill=(250, 204, 21), outline=ink, width=2)
+    elif prop.kind == "food":
+        draw.ellipse((x - 40 * s, y + 2 * s, x + 40 * s, y + 22 * s), fill=(241, 245, 249), outline=ink, width=3)
+        draw.chord((x - 30 * s, y - 26 * s, x + 30 * s, y + 18 * s), 180, 360, fill=(234, 179, 8), outline=ink, width=3)
+        for dx in (-14, 0, 14):
+            draw.ellipse((x + (dx - 4) * s, y - 14 * s, x + (dx + 4) * s, y - 6 * s), fill=(220, 38, 38))
+        steam = math.sin(t * 6) * 4 * s
+        draw.arc((x - 10 * s + steam, y - 52 * s, x + 6 * s + steam, y - 28 * s), 90, 270, fill=(203, 213, 225), width=3)
+    elif prop.kind == "bag":
+        draw.rounded_rectangle((x - 30 * s, y - 24 * s, x + 30 * s, y + 34 * s), radius=int(12 * s), fill=(37, 99, 235), outline=ink, width=4)
+        draw.arc((x - 16 * s, y - 46 * s, x + 16 * s, y - 10 * s), 180, 360, fill=ink, width=5)
+        draw.rounded_rectangle((x - 18 * s, y + 2 * s, x + 18 * s, y + 24 * s), radius=6, fill=(59, 130, 246), outline=ink, width=3)
+    elif prop.kind == "key":
+        draw.ellipse((x - 34 * s, y - 16 * s, x - 2 * s, y + 16 * s), fill=(250, 204, 21), outline=ink, width=4)
+        draw.ellipse((x - 24 * s, y - 6 * s, x - 12 * s, y + 6 * s), fill=(120, 90, 30))
+        draw.rectangle((x - 2 * s, y - 5 * s, x + 40 * s, y + 5 * s), fill=(250, 204, 21), outline=ink, width=3)
+        draw.rectangle((x + 26 * s, y + 5 * s, x + 32 * s, y + 16 * s), fill=(250, 204, 21), outline=ink, width=2)
+    elif prop.kind == "umbrella":
+        draw.chord((x - 52 * s, y - 50 * s, x + 52 * s, y + 10 * s), 180, 360, fill=(236, 72, 153), outline=ink, width=4)
+        draw.line([(x, y - 20 * s), (x, y + 44 * s)], fill=ink, width=5)
+        draw.arc((x, y + 34 * s, x + 18 * s, y + 52 * s), 0, 180, fill=ink, width=5)
+    elif prop.kind == "plant":
+        draw.polygon([(x - 22 * s, y + 8 * s), (x + 22 * s, y + 8 * s), (x + 16 * s, y + 40 * s), (x - 16 * s, y + 40 * s)], fill=(194, 104, 54), outline=ink)
+        sway = math.sin(t * 2.5) * 4 * s
+        draw.line([(x, y + 8 * s), (x + sway, y - 30 * s)], fill=(22, 163, 74), width=5)
+        draw.ellipse((x - 30 * s + sway, y - 34 * s, x - 2 * s + sway, y - 14 * s), fill=(34, 197, 94), outline=ink, width=2)
+        draw.ellipse((x + 2 * s + sway, y - 46 * s, x + 30 * s + sway, y - 26 * s), fill=(74, 222, 128), outline=ink, width=2)
+    elif prop.kind == "lamp":
+        # A diya: clay bowl with a flickering flame.
+        draw.chord((x - 30 * s, y - 14 * s, x + 30 * s, y + 22 * s), 0, 180, fill=(194, 104, 54), outline=ink, width=4)
+        flick = 1.0 + 0.15 * math.sin(t * 20)
+        draw.polygon([(x - 8 * s, y + 2 * s), (x, y - 30 * s * flick), (x + 8 * s, y + 2 * s)], fill=(251, 146, 60))
+        draw.polygon([(x - 4 * s, y + 2 * s), (x, y - 16 * s * flick), (x + 4 * s, y + 2 * s)], fill=(254, 240, 138))
+    elif prop.kind == "ball":
+        bounce = abs(math.sin(t * 6)) * 14 * s
+        draw.ellipse((x - 22 * s, y - 22 * s - bounce, x + 22 * s, y + 22 * s - bounce), fill=(239, 68, 68), outline=ink, width=4)
+        draw.arc((x - 22 * s, y - 8 * s - bounce, x + 22 * s, y + 8 * s - bounce), 0, 180, fill=(255, 255, 255), width=3)
+    elif prop.kind == "box":
+        draw.rectangle((x - 32 * s, y - 20 * s, x + 32 * s, y + 32 * s), fill=(196, 150, 96), outline=ink, width=4)
+        draw.polygon([(x - 32 * s, y - 20 * s), (x - 20 * s, y - 34 * s), (x + 44 * s, y - 34 * s), (x + 32 * s, y - 20 * s)], fill=(216, 172, 116), outline=ink)
+        draw.line([(x - 6 * s, y - 20 * s), (x + 6 * s, y - 34 * s)], fill=(146, 98, 54), width=4)
+    elif prop.kind == "coin":
+        spin = abs(math.cos(t * 4))
+        cw = max(4 * s, 22 * s * spin)
+        draw.ellipse((x - cw, y - 22 * s, x + cw, y + 22 * s), fill=(250, 204, 21), outline=(161, 98, 7), width=4)
+        if spin > 0.4:
+            draw.ellipse((x - cw * 0.55, y - 12 * s, x + cw * 0.55, y + 12 * s), outline=(202, 138, 4), width=3)
+    elif prop.kind in {"star", "spark"}:
+        size = (26 if prop.kind == "star" else 16) * s * (1.0 + 0.1 * math.sin(t * 8))
+        pts = []
+        for j in range(10):
+            ang = -math.pi / 2 + j * math.pi / 5
+            rr = size if j % 2 == 0 else size * 0.45
+            pts.append((x + math.cos(ang) * rr, y + math.sin(ang) * rr))
+        draw.polygon(pts, fill=(250, 204, 21), outline=ink)
+    elif prop.kind == "warning":
+        draw.polygon([(x, y - 40 * s), (x + 40 * s, y + 28 * s), (x - 40 * s, y + 28 * s)], fill=(250, 204, 21), outline=ink)
+        draw.rounded_rectangle((x - 5 * s, y - 18 * s, x + 5 * s, y + 8 * s), radius=3, fill=ink)
+        draw.ellipse((x - 5 * s, y + 13 * s, x + 5 * s, y + 22 * s), fill=ink)
+    elif prop.kind == "label_pin":
+        draw.ellipse((x - 16 * s, y - 40 * s, x + 16 * s, y - 8 * s), fill=(239, 68, 68), outline=ink, width=4)
+        draw.polygon([(x - 12 * s, y - 16 * s), (x + 12 * s, y - 16 * s), (x, y + 12 * s)], fill=(239, 68, 68), outline=ink)
+        draw.ellipse((x - 6 * s, y - 30 * s, x + 6 * s, y - 18 * s), fill=(255, 255, 255))
+    elif prop.kind == "desk":
+        draw.rectangle((x - 70 * s, y - 10 * s, x + 70 * s, y + 4 * s), fill=(146, 98, 54), outline=ink, width=4)
+        draw.rectangle((x - 62 * s, y + 4 * s, x - 52 * s, y + 60 * s), fill=(120, 80, 44), outline=ink, width=3)
+        draw.rectangle((x + 52 * s, y + 4 * s, x + 62 * s, y + 60 * s), fill=(120, 80, 44), outline=ink, width=3)
+    elif prop.kind == "chair":
+        draw.rectangle((x - 26 * s, y - 50 * s, x - 18 * s, y + 10 * s), fill=(180, 83, 9), outline=ink, width=3)
+        draw.rectangle((x - 26 * s, y + 2 * s, x + 26 * s, y + 12 * s), fill=(194, 104, 54), outline=ink, width=3)
+        for lx in (-24, 18):
+            draw.rectangle((x + lx * s, y + 12 * s, x + (lx + 6) * s, y + 50 * s), fill=(146, 98, 54), outline=ink, width=2)
+    # Anything else (an unknown kind, an empty speech bubble) is not drawn: no placeholder orbs.
 
 
 def _default_actors(scene: Scene, scene_index: int, cast: dict[str, CharacterSpec]) -> list[ActorBeat]:
@@ -1307,6 +1397,24 @@ def render_puppet_scene(
         end_y=0.52,
         end_zoom=1.12 if scene.motion == "zoom_in" else 1.02,
     )
+    from app.modules.video_rendering.shots import Cam, camera_at, plan_shots, supersample_for
+
+    shots = plan_shots(
+        scene, actors, frames, fps, w, h,
+        establishing=(Cam(cam.start_x, cam.start_y, cam.start_zoom), Cam(cam.end_x, cam.end_y, cam.end_zoom)),
+        target_s=config.shot_seconds, mode=config.shot_pacing,
+    )
+    # Each shot is drawn on a stage sized for its zoom: close-ups are drawn large (sharp), wide shots stay cheap.
+    # All positions are normalised, so the same scene draws identically at any stage size.
+    stages: dict[float, Image.Image] = {1.0: stage_bg}
+
+    def stage_for(zoom: float) -> Image.Image:
+        factor = supersample_for(zoom)
+        if factor not in stages:
+            stages[factor] = build_stage_background(int(w * factor), int(h * factor), bg_spec)
+        return stages[factor]
+
+    shot_stage = {shot.start: stage_for(max(shot.begin.zoom, shot.finish.zoom)) for shot in shots}
     resolved_title = title_text or hook_banner
     bg_elems = {e.lower() for e in (bg_spec.elements if bg_spec else [])}
     has_desk_setting = (
@@ -1333,7 +1441,11 @@ def render_puppet_scene(
             t = f / max(1, fps)
             lip = lips[min(f, len(lips) - 1)]
 
-            stage = stage_bg.copy()
+            _shot, view, _cut = camera_at(shots, f)
+            base = shot_stage[_shot.start]
+            sw, sh = base.size
+            k = sw / (w * 1.35)
+            stage = base.copy()
             draw = ImageDraw.Draw(stage)
 
             # 1. Living animated background elements, then story landmarks (finish line, ramp, house...)
@@ -1372,9 +1484,9 @@ def render_puppet_scene(
             draw_entities_front(draw, scene.props, sw, sh, pct, t, rider=draw_rider)
 
             # 4. Dynamic 2D camera with transition entry (whip_pan / zoom_punch)
-            zoom = cam.start_zoom + (cam.end_zoom - cam.start_zoom) * eased
-            cx = (cam.start_x + (cam.end_x - cam.start_x) * eased) * sw
-            cy = (cam.start_y + (cam.end_y - cam.start_y) * eased) * sh
+            zoom = view.zoom
+            cx = view.x * sw
+            cy = view.y * sh
             if scene.transition_in == "whip_pan" and f < int(fps * 0.22):
                 pan_p = 1.0 - _ease(f / max(1, int(fps * 0.22)))
                 cx += pan_p * sw * 0.14
@@ -1382,14 +1494,15 @@ def render_puppet_scene(
                 punch_p = 1.0 - _ease(f / max(1, int(fps * 0.18)))
                 zoom += punch_p * 0.24
             if cam.shake > 0:
-                cx += math.sin(f * 1.9) * 14 * cam.shake
-                cy += math.cos(f * 2.3) * 14 * cam.shake
+                cx += math.sin(f * 1.9) * 14 * k * cam.shake
+                cy += math.cos(f * 2.3) * 14 * k * cam.shake
 
-            vw = min(sw, max(64, int(w / zoom * 1.25)))
-            vh = min(sh, max(64, int(h / zoom * 1.25)))
+            vw = min(sw, max(64, int(w * k / zoom * 1.25)))
+            vh = min(sh, max(64, int(h * k / zoom * 1.25)))
             left = max(0, min(sw - vw, int(cx - vw / 2)))
             top = max(0, min(sh - vh, int(cy - vh / 2)))
-            cropped = stage.crop((left, top, left + vw, top + vh)).resize((w, h), Image.Resampling.BILINEAR)
+            resample = Image.Resampling.BICUBIC if vw < w else Image.Resampling.BILINEAR
+            cropped = stage.crop((left, top, left + vw, top + vh)).resize((w, h), resample)
 
             if scene.transition_in == "fade" and f < int(fps * 0.25):
                 fade_a = _ease(f / max(1, int(fps * 0.25)))

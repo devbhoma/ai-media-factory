@@ -181,6 +181,9 @@ PropKind = Literal[
     "label_pin",
     "spark",
     "warning",
+    "paper",
+    "bottle",
+    "basket",
     # Story entities (vehicles, landmarks, objects, effects): see app/modules/video_types/entities.py
     "car",
     "truck",
@@ -233,6 +236,23 @@ _VALID_PROP_ACTIONS = set(PropAction.__args__)  # type: ignore[attr-defined]
 _VALID_ACCESSORIES = set(AccessoryKind.__args__)  # type: ignore[attr-defined]
 _VALID_COSTUMES = set(CostumeKind.__args__)  # type: ignore[attr-defined]
 _VALID_HAIR = set(HairStyle.__args__)  # type: ignore[attr-defined]
+
+
+def _kind_from_label(kind: Any, label: Any) -> Any:
+    """The label is the more specific word: "villain sketch" is a paper, a "trade boat" written as a car is a boat."""
+
+    if not isinstance(label, str) or not label.strip():
+        return kind
+    from app.modules.video_types.entities import VEHICLE_KINDS
+
+    named = normalize_prop_kind(label, _VALID_PROPS - {"custom_object"})
+    if not named or named == kind:
+        return kind
+    if kind == "custom_object" or kind not in _VALID_PROPS:
+        return named
+    if kind in VEHICLE_KINDS and named in VEHICLE_KINDS:
+        return named
+    return kind
 
 
 class StoryArc(BaseModel):
@@ -493,6 +513,7 @@ class PropBeat(BaseModel):
         if not isinstance(data, dict):
             return data
         out = dict(data)
+        out["kind"] = _kind_from_label(out.get("kind"), out.get("label"))
         if out.get("kind") not in _VALID_PROPS:
             raw_kind = out.get("kind")
             mapped = normalize_prop_kind(raw_kind, _VALID_PROPS) or normalize_prop_kind(out.get("label"), _VALID_PROPS)
@@ -599,6 +620,8 @@ class Scene(BaseModel):
     # Optional speaker-attributed lines. When their text matches narration, the enhanced
     # pipeline voices each line with its speaker's voice; otherwise narration is used.
     lines: list[SpokenLine] = Field(default_factory=list, max_length=12)
+    # Things the scene mentions that no engine can draw (shown in the storyboard and QC, never as boxes).
+    undrawn: list[str] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode="before")
     @classmethod
@@ -671,6 +694,7 @@ class StoryEntity(BaseModel):
         if not isinstance(data, dict):
             return data
         out = dict(data)
+        out["kind"] = _kind_from_label(out.get("kind"), out.get("label"))
         if out.get("kind") not in _VALID_PROPS:
             out["kind"] = normalize_prop_kind(out.get("kind"), _VALID_PROPS) or "custom_object"
         out["color"] = parse_color_hex(out.get("color") or "") or ""

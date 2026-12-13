@@ -190,6 +190,9 @@ def plan_story_assets(payload: ScriptPayload, video_type: RenderableVideoType | 
 
     base = ScriptPayload.model_validate(data)
     reconciled, _blueprints = build_story_blueprint(base, resolved)
+    from app.modules.video_types.picture_text import enforce_picture_language
+
+    reconciled, _removed = enforce_picture_language(reconciled)
     return reconciled
 
 
