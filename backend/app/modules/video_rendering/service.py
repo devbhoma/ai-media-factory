@@ -74,17 +74,6 @@ def begin_render(db, script_id: uuid.UUID) -> Episode:
         raise AppError("Render already in progress", 409)
     if episode.state not in {"script_approved", "qc_failed", "qc_passed", "approved_for_upload", "rendering"}:
         raise AppError("This episode cannot be rendered from its current state", 409)
-    start = ist_day_start()
-    last_render = as_utc(episode.render_started_at)
-    if last_render is None or last_render < start:
-        today = db.scalars(select(Episode).where(Episode.channel_id == channel.id)).all()
-        count = sum(
-            1
-            for item in today
-            if item.render_started_at and as_utc(item.render_started_at) >= start
-        )
-        if count >= channel.daily_render_cap:
-            raise AppError(f"Daily render cap of {channel.daily_render_cap} is reached", 429)
     episode.render_started_at = utcnow()
     episode.render_progress = render_progress("queued")
     episode.state = "rendering"
@@ -254,6 +243,8 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     # Build structured story-level & scene-level mapping guaranteeing original characters,
     # accurate species/colors, grounded staging, matching environments, and story-bound props
     parsed = plan_story_assets(parsed, resolved_type)
+    # What the script itself mapped, before the director fills gaps: shows where context was missing.
+    script_mapping = [validate_scene_spec(parsed, i, resolved_type) for i in range(len(parsed.scenes))]
     parsed, story_blueprint = build_story_blueprint(parsed, resolved_type)
     cast = {spec.id: spec for spec in parsed.characters}
     stage_bg_cache = {}
@@ -472,6 +463,11 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     "score": pre_report.get("score", 0.0),
                     "attempts": attempts_used,
                     "checks": pre_report.get("checks", {}),
+                    "entities_expected": pre_report.get("entities_expected", []),
+                    "entities_present": pre_report.get("entities_present", []),
+                    "entity_coverage": pre_report.get("entity_coverage", 1.0),
+                    "script_score": script_mapping[index].get("score") if index < len(script_mapping) else None,
+                    "script_issues": script_mapping[index].get("issues", []) if index < len(script_mapping) else [],
                     "clip_validation": post_report,
                     "issues": scene_issues,
                 }
@@ -539,6 +535,10 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             sum(r["score"] for r in scene_alignment_reports) / max(1, len(scene_alignment_reports)), 1
         ),
         "regenerated_scenes": sum(1 for r in scene_alignment_reports if r["attempts"] > 1),
+        "script_average_score": round(
+            sum(float(r.get("script_score") or 0.0) for r in scene_alignment_reports) / max(1, len(scene_alignment_reports)), 1
+        ),
+        "story_entities": [e.model_dump() for e in parsed.story_entities],
         "scenes": scene_alignment_reports,
     }
     for r in scene_alignment_reports:

@@ -1,10 +1,13 @@
 import type {
+  AutomationRun,
   Episode,
   PublishJob,
   PublishStatus,
   RenderProgress,
   ScriptDraftRun,
   Snapshot,
+  Story,
+  StoryRun,
 } from "@/lib/api";
 
 export type ConnectionStatus = "idle" | "connecting" | "connected" | "reconnecting" | "disconnected";
@@ -42,6 +45,18 @@ export type AnalyticsCollectedPayload = {
   recommendations: number;
 };
 
+export type StoryChangedPayload = {
+  change: string;
+  story: Story;
+};
+
+export type CategoryChangedPayload = {
+  change: string;
+  id: string;
+  name: string;
+  status: string;
+};
+
 export type RealtimeEventPayloadMap = {
   "research.started": Snapshot;
   "research.completed": Snapshot;
@@ -61,6 +76,15 @@ export type RealtimeEventPayloadMap = {
   "publish.completed": PublishTerminalPayload;
   "publish.failed": PublishTerminalPayload;
   "analytics.collected": AnalyticsCollectedPayload;
+  "story_run.queued": StoryRun;
+  "story_run.progress": StoryRun;
+  "story_run.completed": StoryRun;
+  "story_run.failed": StoryRun;
+  "story.changed": StoryChangedPayload;
+  "category.changed": CategoryChangedPayload;
+  "automation.started": AutomationRun;
+  "automation.completed": AutomationRun;
+  "automation.failed": AutomationRun;
 };
 
 export type RealtimeEventType = keyof RealtimeEventPayloadMap;

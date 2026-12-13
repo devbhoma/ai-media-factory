@@ -13,7 +13,7 @@ from app.core.errors import AppError
 from app.core.time import utcnow
 from app.models import Channel, Script, ScriptDraftRun
 from app.modules.channels.service import current_channel
-from app.modules.script_generation.service import assert_script_cap, draft_topic, generate_script
+from app.modules.script_generation.service import assert_script_cap, draft_target, generate_script
 from app.realtime import EventType, build_event, publish_event
 
 logger = logging.getLogger(__name__)
@@ -68,12 +68,21 @@ def _expire_stale(db, channel_id: uuid.UUID) -> None:
             _emit_draft_event(EventType.SCRIPT_DRAFT_FAILED, run)
 
 
-def _active_run(db, channel_id: uuid.UUID, topic_id: uuid.UUID) -> ScriptDraftRun | None:
-    return db.scalars(select(ScriptDraftRun).where(
+def scope_key(topic_id: uuid.UUID, story_id: uuid.UUID | None) -> str:
+    return f"story:{story_id}" if story_id else f"topic:{topic_id}"
+
+
+def _active_run(db, channel_id: uuid.UUID, topic_id: uuid.UUID, story_id: uuid.UUID | None = None) -> ScriptDraftRun | None:
+    statement = select(ScriptDraftRun).where(
         ScriptDraftRun.channel_id == channel_id,
         ScriptDraftRun.topic_id == topic_id,
         ScriptDraftRun.status.in_(ACTIVE),
-    )).first()
+    )
+    if story_id is not None:
+        statement = statement.where(ScriptDraftRun.story_id == story_id)
+    else:
+        statement = statement.where(ScriptDraftRun.story_id.is_(None))
+    return db.scalars(statement).first()
 
 
 def queue_draft(
@@ -82,18 +91,21 @@ def queue_draft(
     *,
     video_type: str | None = None,
     render_config: dict | None = None,
+    story_id: uuid.UUID | None = None,
 ) -> tuple[ScriptDraftRun, bool]:
     channel_id = current_channel(db).id
     _expire_stale(db, channel_id)
     channel = db.get(Channel, channel_id, with_for_update=True, populate_existing=True)
-    existing = _active_run(db, channel_id, topic_id)
+    existing = _active_run(db, channel_id, topic_id, story_id)
     if existing:
         return existing, False
-    draft_topic(db, channel.id, topic_id)
+    draft_target(db, channel.id, topic_id, story_id)
     assert_script_cap(db, channel, reserve_pending=True)
     run = ScriptDraftRun(
         channel_id=channel.id,
         topic_id=topic_id,
+        story_id=story_id,
+        scope_key=scope_key(topic_id, story_id),
         video_type=video_type,
         render_config=render_config,
     )
@@ -102,7 +114,7 @@ def queue_draft(
         db.commit()
     except IntegrityError:
         db.rollback()
-        existing = _active_run(db, channel_id, topic_id)
+        existing = _active_run(db, channel_id, topic_id, story_id)
         if existing:
             return existing, False
         raise
@@ -117,8 +129,9 @@ def start_draft(
     *,
     video_type: str | None = None,
     render_config: dict | None = None,
+    story_id: uuid.UUID | None = None,
 ) -> ScriptDraftRun:
-    run, created = queue_draft(db, topic_id, video_type=video_type, render_config=render_config)
+    run, created = queue_draft(db, topic_id, video_type=video_type, render_config=render_config, story_id=story_id)
     if created:
         worker = execute_draft if get_settings().run_jobs_inline else _submit_draft
         background.add_task(worker, str(run.id))
@@ -143,7 +156,7 @@ def latest_drafts(db, limit: int) -> list[ScriptDraftRun]:
         select(
             ScriptDraftRun.id,
             func.row_number().over(
-                partition_by=ScriptDraftRun.topic_id,
+                partition_by=(ScriptDraftRun.topic_id, ScriptDraftRun.story_id),
                 order_by=(ScriptDraftRun.created_at.desc(), ScriptDraftRun.id.desc()),
             ).label("position"),
         )
@@ -188,6 +201,7 @@ def run_draft(db, run_id: uuid.UUID, llm="auto"):
             draft_run_id=run_id,
             video_type=getattr(run, "video_type", None),
             render_config=getattr(run, "render_config", None),
+            story_id=run.story_id,
         )
     except AppError as exc:
         _fail_draft(db, run_id, "running", exc.message)

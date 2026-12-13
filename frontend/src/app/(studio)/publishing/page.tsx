@@ -98,7 +98,7 @@ function PublishingWorkspace() {
   return (
     <div>
       <PageHeader
-        kicker="Step 4 · Distribution"
+        kicker="Step 5 · Distribution"
         title="Publishing"
         subtitle="Publish approved videos directly to YouTube or schedule them for a future date and time."
         action={
@@ -107,7 +107,7 @@ function PublishingWorkspace() {
           </Link>
         }
       />
-      <WorkflowBar activeStep={4} />
+      <WorkflowBar activeStep={5} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {!loading && !connected ? (
         <Banner>

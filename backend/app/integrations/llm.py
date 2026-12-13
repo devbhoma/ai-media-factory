@@ -1,10 +1,86 @@
 import json
+import logging
 import re
+import time
 from dataclasses import dataclass
 
 import httpx
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
+
+# Statuses worth retrying: rate limits and temporary provider outages ("model overloaded").
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+RETRY_DELAYS = (2.0, 6.0, 15.0)  # seconds between attempts; tests set this to zeros
+MAX_RETRY_AFTER = 30.0
+
+
+class LLMError(RuntimeError):
+    """A writing-model call failed. `message` is safe to show to users; it names the cause and what to do."""
+
+    def __init__(self, message: str, *, provider: str, status: int | None = None, retryable: bool = False, detail: str = ""):
+        super().__init__(message)
+        self.message = message
+        self.provider = provider
+        self.status = status
+        self.retryable = retryable
+        self.detail = detail
+
+
+_PROVIDER_NAMES = {"openai": "OpenAI", "gemini": "Gemini"}
+_KEY_SETTING = {"openai": "OPENAI_API_KEY", "gemini": "GEMINI_API_KEY"}
+_MODEL_SETTING = {"openai": "OPENAI_MODEL", "gemini": "GEMINI_MODEL"}
+
+
+def _provider_message(provider: str, model: str, status: int | None, detail: str) -> str:
+    name = _PROVIDER_NAMES.get(provider, provider)
+    if status is None:
+        return f"Could not reach {name} ({detail}). Check the network connection and try again."
+    if status == 429:
+        return f"{name} rate limit or quota reached (HTTP 429). Wait a minute and try again, or check your plan's quota."
+    if status in (500, 502, 503, 504):
+        return f"{name} is overloaded or temporarily unavailable (HTTP {status}). This is usually brief; try again in a minute."
+    if status in (401, 403):
+        return f"{name} rejected the API key (HTTP {status}). Check {_KEY_SETTING.get(provider, 'the API key')}."
+    if status == 404:
+        return f"{name} could not find the model \"{model}\" (HTTP 404). Check {_MODEL_SETTING.get(provider, 'the model name')}."
+    return f"{name} rejected the request (HTTP {status}): {detail[:160]}"
+
+
+def _retry_after(response: httpx.Response) -> float | None:
+    try:
+        return min(MAX_RETRY_AFTER, float(response.headers.get("retry-after", "")))
+    except ValueError:
+        return None
+
+
+def _post(client: httpx.Client, url: str, *, provider: str, model: str, headers: dict, body: dict) -> dict:
+    """POST with retries on rate limits, provider overloads, timeouts and dropped connections."""
+
+    attempts = len(RETRY_DELAYS) + 1
+    for attempt in range(attempts):
+        last = attempt == attempts - 1
+        try:
+            response = client.post(url, headers=headers, json=body)
+        except (httpx.TimeoutException, httpx.TransportError) as exc:
+            if last:
+                raise LLMError(_provider_message(provider, model, None, type(exc).__name__), provider=provider,
+                               retryable=True, detail=str(exc)[:300]) from exc
+            logger.warning("%s call failed (%s); retry %d/%d", provider, type(exc).__name__, attempt + 1, attempts - 1)
+            time.sleep(RETRY_DELAYS[attempt])
+            continue
+        if response.status_code < 400:
+            return response.json()
+        detail = response.text[:300]
+        retryable = response.status_code in RETRYABLE_STATUS
+        if not retryable or last:
+            raise LLMError(_provider_message(provider, model, response.status_code, detail), provider=provider,
+                           status=response.status_code, retryable=retryable, detail=detail)
+        wait = _retry_after(response) or RETRY_DELAYS[attempt]
+        logger.warning("%s returned HTTP %d; retry %d/%d in %.0fs", provider, response.status_code, attempt + 1, attempts - 1, wait)
+        time.sleep(wait)
+    raise AssertionError("unreachable")
 
 
 @dataclass
@@ -66,10 +142,13 @@ class OpenAICompatibleLLM:
         headers = {"Authorization": f"Bearer {self.api_key}"}
         if self.provider == "gemini":
             headers["x-goog-api-key"] = self.api_key
-        response = self.client.post(
+        payload = _post(
+            self.client,
             f"{self.base_url}/chat/completions",
+            provider=self.provider,
+            model=self.model,
             headers=headers,
-            json={
+            body={
                 "model": self.model,
                 "temperature": 0.7,
                 "messages": [
@@ -78,10 +157,6 @@ class OpenAICompatibleLLM:
                 ],
             },
         )
-        if response.status_code >= 400:
-            detail = response.text[:300]
-            raise RuntimeError(f"LLM request failed ({response.status_code}) at {response.url}: {detail}")
-        payload = response.json()
         message = payload["choices"][0]["message"]
         content = message.get("content")
         if isinstance(content, list):
@@ -115,21 +190,25 @@ class GeminiLLM:
             self.client.close()
 
     def complete(self, system: str, user: str) -> LLMResult:
-        response = self.client.post(
+        payload = _post(
+            self.client,
             f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
+            provider=self.provider,
+            model=self.model,
             headers={"x-goog-api-key": self.api_key},
-            json={
+            body={
                 "systemInstruction": {"parts": [{"text": system}]},
                 "contents": [{"role": "user", "parts": [{"text": user}]}],
                 "generationConfig": {"temperature": 0.7},
             },
         )
-        if response.status_code >= 400:
-            detail = response.text[:300]
-            raise RuntimeError(f"Gemini request failed ({response.status_code}): {detail}")
-        payload = response.json()
-        parts = ((payload.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+        candidate = (payload.get("candidates") or [{}])[0]
+        parts = (candidate.get("content") or {}).get("parts") or []
         text = "".join(part.get("text", "") for part in parts if isinstance(part, dict))
+        if not text.strip():
+            reason = candidate.get("finishReason") or (payload.get("promptFeedback") or {}).get("blockReason") or "empty reply"
+            raise LLMError(f"Gemini returned no text ({reason}). Try again, or rephrase the topic if it keeps happening.",
+                           provider=self.provider, retryable=True, detail=str(reason))
         usage = payload.get("usageMetadata") or {}
         return LLMResult(
             text=text,

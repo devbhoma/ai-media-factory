@@ -21,6 +21,40 @@ const STATE_LABELS: Record<string, string> = {
   public: "Published (Public)",
 };
 
+type SceneAlignment = {
+  scene_index: number;
+  entities_expected?: string[];
+  entities_present?: string[];
+  script_issues?: string[];
+};
+
+type AlignmentSummary = {
+  passed?: boolean;
+  average_score?: number;
+  script_average_score?: number;
+  scenes?: SceneAlignment[];
+};
+
+const entityName = (kind: string) => kind.replace(/_/g, " ");
+
+function SceneEntities({ report }: { report?: SceneAlignment }) {
+  if (!report?.entities_expected?.length) return null;
+  const present = new Set(report.entities_present ?? []);
+  return (
+    <div className="mt-1 flex flex-wrap gap-1" aria-label="Story objects in this scene">
+      {report.entities_expected.map((kind) => (
+        <span
+          key={kind}
+          className={`rounded-full border px-1.5 py-0.5 text-[10px] ${present.has(kind) ? "border-good/40 text-good" : "border-bad/40 text-bad"}`}
+          title={present.has(kind) ? "Shown in the scene" : "Mentioned in the script but not shown"}
+        >
+          {entityName(kind)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export default function ProductionDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [episode, setEpisode] = useState<Episode | null>(null);
@@ -163,6 +197,7 @@ export default function ProductionDetailPage() {
   }
 
   if (!episode) return error ? <Banner tone="bad">{error}</Banner> : <p role="status">Loading production…</p>;
+  const alignment = (episode.qc_report as { scene_alignment?: AlignmentSummary } | null)?.scene_alignment;
   const failure = episode.qc_report?.failures?.length ? episode.qc_report.failures : episode.error ? [episode.error] : [];
   const canRender = stalled || ["script_approved", "qc_failed", "qc_passed", "approved_for_upload"].includes(episode.state);
   const showPublishPanel = ["approved_for_upload", "uploaded_private", "unlisted", "scheduled", "public"].includes(episode.state);
@@ -171,7 +206,7 @@ export default function ProductionDetailPage() {
   return (
     <div>
       <PageHeader
-        kicker={`Step 3 · ${STATE_LABELS[episode.state] || episode.state.replaceAll("_", " ")}`}
+        kicker={`Step 4 · ${STATE_LABELS[episode.state] || episode.state.replaceAll("_", " ")}`}
         title={episode.title || "Short"}
         action={
           episode.state === "approved_for_upload" ? (
@@ -181,7 +216,7 @@ export default function ProductionDetailPage() {
           ) : null
         }
       />
-      <WorkflowBar activeStep={3} />
+      <WorkflowBar activeStep={4} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {progressError && rendering ? <Banner>Could not refresh render progress. Reconnecting…</Banner> : null}
       {starting ? <Banner><span role="status">Starting render…</span></Banner> : null}
@@ -249,6 +284,11 @@ export default function ProductionDetailPage() {
                 </StatusBadge>
               ) : null}
             </div>
+            {alignment && alignment.script_average_score !== undefined && alignment.script_average_score < (alignment.average_score ?? 100) ? (
+              <p className="mt-1 text-xs text-muted">
+                The script alone mapped {alignment.script_average_score}% of what it describes; the scene director filled in the rest before rendering.
+              </p>
+            ) : null}
             {scenes.length === 0 ? (
               <p className="mt-2 text-sm text-muted">Scene-level engine &amp; QC details will appear here after rendering.</p>
             ) : (
@@ -262,6 +302,7 @@ export default function ProductionDetailPage() {
                       </p>
                       <p className="text-muted">Engine: {row.engine} · ${row.cost_usd.toFixed(3)}</p>
                       {row.qc_notes ? <p className="mt-0.5 text-[11px] text-muted">{row.qc_notes}</p> : null}
+                      <SceneEntities report={alignment?.scenes?.find((r) => r.scene_index === row.scene_index)} />
                     </div>
                     <StatusBadge tone={row.qc_passed === false ? "bad" : "good"}>
                       {row.status}

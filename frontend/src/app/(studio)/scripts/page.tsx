@@ -54,7 +54,7 @@ export default function ScriptsPage() {
       loadContent(signal),
       api<ScriptDraftRun[]>("/api/script-drafts", { signal }),
     ]);
-    setRuns(latest);
+    setRuns(latest.filter((run) => !run.story_id));
   }, [loadContent]);
 
   useEffect(() => {
@@ -68,6 +68,7 @@ export default function ScriptsPage() {
 
   useScriptDraftUpdates({
     onRun: (incoming) => {
+      if (incoming.story_id) return; // story-scoped drafts are tracked in the Stories library
       setRuns((current) => {
         const existing = current.find((item) => item.id === incoming.id);
         if (existing && Date.parse(incoming.updated_at) < Date.parse(existing.updated_at)) {
@@ -119,11 +120,11 @@ export default function ScriptsPage() {
   return (
     <div>
       <PageHeader
-        kicker="Step 2 · Writing & Storyboarding"
+        kicker="Step 3 · Writing & Storyboarding"
         title="Scripts"
         subtitle="Draft scripts from accepted topics, then open any draft to configure video type, render settings, and beats."
       />
-      <WorkflowBar activeStep={2} />
+      <WorkflowBar activeStep={3} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {progressError ? <Banner>{progressError}</Banner> : null}
       {ready?.script_id ? (
