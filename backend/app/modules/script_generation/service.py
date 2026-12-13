@@ -105,6 +105,17 @@ def _script_system_for(video_type: str) -> str:
 
 SCRIPT_SYSTEM = SCRIPT_SYSTEM_BASE
 
+VOICE_PERFORMANCE_GUIDANCE = (
+    "VOICE PERFORMANCE: give every scene lines: [{speaker, text, emotion, intensity, pace}] that together say exactly "
+    "the scene's narration, in order (narration must equal the lines' text joined with spaces). speaker is 'narrator' or "
+    "a character id; when a character speaks, put only their spoken words in that line (no 'she said'). Use real "
+    "dialogue between characters wherever the story has an exchange, and keep narration for description. "
+    "emotion is one word such as neutral, happy, excited, curious, surprised, scared, sad, angry, calm, whisper, "
+    "mysterious, serious, determined, laughing; intensity is 0.0 to 1.0; pace is slow, normal or fast "
+    "(fast for action and climax, slow for sad or suspenseful moments). Give every character a voice "
+    "{gender (female|male|neutral), age (child|young|adult|elder)} that matches who they are."
+)
+
 
 def pattern_brief(db, channel_id: uuid.UUID) -> str:
     lines = []
@@ -260,6 +271,7 @@ def generate_script(
                 report=report,
                 story=_story_brief(story) if story else None,
                 preferences=prompt_brief(content_config),
+                enhanced=(getattr(channel, "pipeline_version", None) or "v1") == "v2",
             )
         finally:
             close = getattr(model, "close", None)
@@ -389,9 +401,12 @@ def _sync_characters(db, channel_id: uuid.UUID, parsed: ScriptPayload) -> None:
                     rig_type=spec.rig_type,
                     palette=palette,
                     appearance_prompt=spec.appearance_prompt,
+                    voice_profile=spec.voice.model_dump() if spec.voice else None,
                 )
             )
         else:
+            if spec.voice:
+                existing.voice_profile = spec.voice.model_dump()
             existing.palette = palette
             existing.rig_type = spec.rig_type
             existing.appearance_prompt = spec.appearance_prompt or existing.appearance_prompt
@@ -617,6 +632,7 @@ def _normalize_model_script(
                 "camera": scene.get("camera") if isinstance(scene.get("camera"), dict) else None,
                 "transition_in": scene.get("transition_in") or "cut",
                 "sfx": scene.get("sfx") if isinstance(scene.get("sfx"), list) else [],
+                "lines": scene.get("lines") if isinstance(scene.get("lines"), list) else [],
             }
         )
     narration = " ".join(scene["narration"] for scene in scenes)
@@ -657,10 +673,12 @@ def _role(scene: dict, visual_prompt: str) -> str:
 def _from_model(
     db, channel_id, topic: TopicIdea, audience: str, model, patterns: str, *,
     language: NarrationLanguage, visual_style: str, voice_style: str, video_type: str = "2d_animated", report,
-    story: dict | None = None, preferences: dict | None = None,
+    story: dict | None = None, preferences: dict | None = None, enhanced: bool = False,
 ) -> dict:
     banned = ", ".join(BLOCKLIST[:12])
     system_prompt = _script_system_for(video_type)
+    if enhanced:
+        system_prompt += "\n\n" + VOICE_PERFORMANCE_GUIDANCE
     if story:
         system_prompt += (
             "\n\nSTORY BRIEF: Script exactly the supplied story brief. Keep its title idea, opening hook, cast, setting, "
