@@ -8,6 +8,7 @@ import httpx
 from PIL import Image, ImageDraw, ImageFont
 
 from app.core.config import get_settings
+from app.core.tenant import ai_settings
 
 FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -319,7 +320,7 @@ class IllustratedImages:
 
 
 def image_provider_for(channel, *, on_wait=None):
-    settings = get_settings()
+    settings = ai_settings()
     choice = getattr(channel, "image_provider", "placeholder") or "placeholder"
     if choice == "openai":
         if not settings.openai_api_key:

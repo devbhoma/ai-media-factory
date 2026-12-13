@@ -10,7 +10,7 @@ from app.core.time import utcnow
 from app.models import AIRecommendation, APIUsage, AutomationRun, Episode, PublishingJob, Script, SystemAlert, TopicIdea
 from app.modules.channels.service import current_channel
 from app.modules.ops.alerts import YOUTUBE_AUTH, open_alerts, raise_alert, resolve_alerts
-from app.modules.ops.quota import UPLOAD_UNITS, quota_status
+from app.modules.ops.quota import quota_status
 from app.modules.ops.retention import prune_published_assets
 from app.modules.ops.sweeper import sweep_stuck_work
 from app.modules.publishing import service as publishing
@@ -73,15 +73,15 @@ def test_stale_uploading_job_can_be_retried(db, tmp_path):
     done = publishing.publish_episode(db, episode.id, privacy="private", publish_at=None, uploader=lambda **_: "vid-1")
     assert done.status == "uploaded"
     usage = db.scalar(select(APIUsage).where(APIUsage.operation == "videos.insert"))
-    assert usage.units >= UPLOAD_UNITS
+    assert quota_status(db)["uploads_left"] == 99
 
 
 def test_upload_blocked_when_quota_used(db, tmp_path):
     channel, episode = _episode(db, tmp_path)
-    db.add(APIUsage(channel_id=channel.id, provider="youtube", operation="search.list", units=9000))
+    db.add_all(APIUsage(channel_id=channel.id, provider="youtube", operation="videos.insert", units=0) for _ in range(100))
     db.commit()
     assert quota_status(db)["uploads_left"] == 0
-    with pytest.raises(AppError, match="quota"):
+    with pytest.raises(AppError, match="limit"):
         publishing.publish_episode(db, episode.id, privacy="private", publish_at=None, uploader=lambda **_: "x")
 
 
@@ -165,7 +165,7 @@ def test_pattern_brief_includes_the_winning_hook(db):
 
 
 def test_ops_endpoints(client):
-    token = client.post("/api/auth/login", json={"username": "admin", "password": "test-pass"}).json()["token"]
+    token = client.post("/api/auth/login", json={"identifier": "admin@example.com", "password": "test-pass-1"}).json()["token"]
     headers = {"Authorization": f"Bearer {token}"}
     status = client.get("/api/ops/status", headers=headers).json()
     assert status["youtube_quota"]["limit"] == 10000

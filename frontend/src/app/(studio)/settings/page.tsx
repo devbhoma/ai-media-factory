@@ -63,6 +63,7 @@ function SettingsForm() {
           name: settings.name,
           language: settings.language,
           seed_keywords: keywords.split("\n").map((item) => item.trim()).filter(Boolean),
+          made_for_kids: settings.made_for_kids,
           daily_script_cap: Number(settings.daily_script_cap),
           daily_render_cap: Number(settings.daily_render_cap),
           image_provider: settings.image_provider,
@@ -302,7 +303,13 @@ function SettingsForm() {
             </label>
           ))}
         </div>
-        <p className="text-sm text-muted">{settings.locks.made_for_kids}</p>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" className="mt-1" checked={settings.made_for_kids} onChange={(event) => setSettings({ ...settings, made_for_kids: event.target.checked })} />
+          <span>
+            This channel is made for kids
+            <span className="block text-muted">Sent to YouTube with every new upload. YouTube turns off comments and some features for these videos. Videos already published are not changed.</span>
+          </span>
+        </label>
         <p className="text-sm text-muted">{settings.locks.auto_publish_public}</p>
         <div className="flex flex-wrap gap-2">
           <PrimaryButton type="submit">Save</PrimaryButton>

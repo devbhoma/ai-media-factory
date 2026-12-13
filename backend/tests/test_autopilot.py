@@ -163,7 +163,7 @@ def test_inbox_lists_what_needs_the_operator(db, tmp_path):
 
 
 def _auth(client):
-    token = client.post("/api/auth/login", json={"username": "admin", "password": "test-pass"}).json()["token"]
+    token = client.post("/api/auth/login", json={"identifier": "admin@example.com", "password": "test-pass-1"}).json()["token"]
     return {"Authorization": f"Bearer {token}"}
 
 

@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.serialize import episode_out, job_out
 from app.core.config import get_settings
+from app.core.tenant import bind_channel_id
 from app.core.db import get_session, init_engine
 from app.core.errors import AppError
 from app.core.time import as_utc, iso, utcnow
@@ -18,7 +19,7 @@ from app.integrations.youtube_publish import VALID_CATEGORY_IDS, YOUTUBE_CATEGOR
 from app.models import Channel, Episode, PublishingJob, Script
 from app.modules.channels.service import current_channel
 from app.modules.costs.service import record_usage
-from app.modules.ops.quota import THUMBNAIL_UNITS, UPLOAD_UNITS
+from app.modules.ops.quota import THUMBNAIL_UNITS
 from app.modules.publishing.oauth import load_credentials
 from app.realtime import EventType, build_event, publish_event
 
@@ -525,7 +526,7 @@ def _execute_upload(
         episode_id=episode.id,
         provider="youtube",
         operation="videos.insert",
-        units=UPLOAD_UNITS + (THUMBNAIL_UNITS if episode.thumbnail_path else 0),
+        units=THUMBNAIL_UNITS if episode.thumbnail_path else 0,
         estimated_cost_usd=0,
         detail={"video_id": video_id, "privacy": privacy},
     )
@@ -692,7 +693,7 @@ def start_publish_episode(
     def _run_in_background() -> None:
         bg_db = get_session()
         try:
-            bg_channel = bg_db.get(Channel, channel_id)
+            bg_channel = bind_channel_id(bg_db, channel_id)
             bg_episode = bg_db.get(Episode, ep_id)
             bg_job = bg_db.get(PublishingJob, job_id)
             if bg_channel is None or bg_episode is None or bg_job is None:
@@ -731,7 +732,7 @@ def execute_publish_job(
     init_engine()
     bg_db = get_session()
     try:
-        bg_channel = bg_db.get(Channel, uuid.UUID(channel_id))
+        bg_channel = bind_channel_id(bg_db, uuid.UUID(channel_id))
         bg_episode = bg_db.get(Episode, uuid.UUID(episode_id))
         bg_job = bg_db.get(PublishingJob, uuid.UUID(job_id))
         if bg_channel is None or bg_episode is None or bg_job is None:

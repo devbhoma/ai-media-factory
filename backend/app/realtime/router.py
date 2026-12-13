@@ -12,9 +12,11 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db
 from app.core.config import get_settings
 from app.core.db import get_session
-from app.core.security import issue_ws_ticket, read_token, read_ws_ticket
+from app.core.security import issue_ws_ticket, read_ws_ticket
+from app.core.tenant import bind_workspace
 from app.core.time import iso, utcnow
 from app.modules.channels.service import current_channel
+from app.modules.identity.service import user_for_token, workspace_of
 from app.realtime.bus import event_bus
 from app.realtime.events import EventType
 from app.realtime.manager import connection_manager
@@ -57,22 +59,20 @@ def _authenticate_websocket(websocket: WebSocket) -> tuple[str, str] | None:
         parsed = read_ws_ticket(ticket, settings.auth_secret)
         if not parsed:
             return None
-        if parsed["subject"] != settings.admin_username:
-            return None
         if not event_bus.consume_ticket_nonce(parsed["nonce"]):
             return None
         return parsed["subject"], parsed["channel_id"]
 
     cookie_token = websocket.cookies.get("mf_session")
     if cookie_token:
-        subject = read_token(cookie_token, settings.auth_secret)
-        if subject == settings.admin_username:
-            db = get_session()
-            try:
-                channel = current_channel(db)
-                return subject, str(channel.id)
-            finally:
-                db.close()
+        db = get_session()
+        try:
+            user = user_for_token(db, cookie_token)
+            if user is not None:
+                bind_workspace(db, workspace_of(db, user).id)
+                return str(user.id), str(current_channel(db).id)
+        finally:
+            db.close()
     return None
 
 

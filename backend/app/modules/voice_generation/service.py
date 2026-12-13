@@ -12,6 +12,7 @@ from xml.sax.saxutils import escape, quoteattr
 import httpx
 
 from app.core.config import get_settings
+from app.core.tenant import ai_settings
 
 SPEEDS = {"slow": "130", "brisk": "160", "fast": "175"}
 NEURAL_RATES = {"slow": "-10%", "brisk": "+8%", "fast": "+15%"}
@@ -53,7 +54,7 @@ def synthesize(
 
     Without voice_name/prosody this behaves exactly like the classic single-narrator path.
     """
-    settings = get_settings()
+    settings = ai_settings()
     voice = voice or {}
     speed = str(voice.get("speed") or "").lower()
     out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -62,7 +62,7 @@ def test_ws_ticket_security_and_single_use(client):
     with client.websocket_connect(f"/api/ws?ticket={ws_ticket}") as ws:
         hello = ws.receive_json()
         assert hello["type"] == EventType.WS_CONNECTED
-        assert hello["payload"]["user_id"] == "admin"
+        assert hello["payload"]["user_id"] == client.get("/api/auth/me", headers=headers).json()["id"]
 
     # Reusing the same ticket fails with 4401 (single-use nonce consumed)
     with client.websocket_connect(f"/api/ws?ticket={ws_ticket}") as ws:

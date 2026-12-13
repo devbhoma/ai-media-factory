@@ -45,7 +45,7 @@ def channel_out(channel, profile, sources, youtube_connected: bool) -> dict:
         "profile": profile_out(profile),
         "sources": [source_out(source) for source in sources],
         "locks": {
-            "made_for_kids": "This channel is general audience. Made for Kids stays off.",
+            "made_for_kids": "Uploads are declared as made for kids." if channel.made_for_kids else "Uploads are declared as not made for kids.",
             "auto_publish_public": "Public auto-publish stays off until a format is validated.",
         },
     }
