@@ -18,6 +18,7 @@ import {
 import { api, bulkTopics, ContentConfig, ContentTemplate, restoreTopic, StoryRun, Topic } from "@/lib/api";
 import { useResearchUpdates, useStoryUpdates } from "@/lib/realtime";
 
+import { EpisodeTabs } from "@/components/ChannelTabs";
 const DECISIONS: Record<string, string> = {
   strong: "Strong candidate",
   review: "Review",
@@ -54,7 +55,8 @@ function TopicsView() {
   const [templates, setTemplates] = useState<ContentTemplate[]>([]);
   const [topics, setTopics] = useState<Topic[]>([]);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>(
-    (search.get("status") as StatusFilter) || (search.get("category") ? "all" : "active"),
+    // Default shows new ideas too (series topics arrive as "new"), not only accepted ones.
+    (search.get("status") as StatusFilter) || "all",
   );
   const [categoryFilter, setCategoryFilter] = useState<string | null>(search.get("category"));
   const [automatedFilter, setAutomatedFilter] = useState<"" | "true" | "false">(
@@ -191,6 +193,7 @@ function TopicsView() {
 
   return (
     <div>
+      <EpisodeTabs />
       <PageHeader
         kicker="Pipeline · Topics"
         title="Topics"
@@ -236,12 +239,12 @@ function TopicsView() {
         <label className="block text-xs uppercase tracking-wide text-muted">
           Status
           <select className="field mt-1 text-sm normal-case" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}>
+            <option value="all">All but dismissed</option>
+            <option value="new">New (not accepted yet)</option>
             <option value="active">Active (accepted + scripted)</option>
-            <option value="new">New from research</option>
             <option value="accepted">Accepted</option>
             <option value="scripted">Scripted</option>
             <option value="dismissed">Dismissed</option>
-            <option value="all">All but dismissed</option>
           </select>
         </label>
         <label className="block text-xs uppercase tracking-wide text-muted">

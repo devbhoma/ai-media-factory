@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { relativeTime } from "@/lib/labels";
 import { useRealtimeEvent, useRealtimeReconnect } from "@/lib/realtime";
 
+import { EpisodeTabs } from "@/components/ChannelTabs";
 type Card = {
   kind: "topic" | "story";
   id: string;
@@ -49,6 +50,7 @@ export default function EpisodesPage() {
 
   return (
     <div>
+      <EpisodeTabs />
       <PageHeader
         kicker="Pipeline"
         title="Episodes"

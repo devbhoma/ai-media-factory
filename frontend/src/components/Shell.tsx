@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { Fragment } from "react";
+import { AreaTab, CHANNEL_TABS, EPISODE_TABS, tabActive } from "@/components/ChannelTabs";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { api, clearToken, getInbox, getToken } from "@/lib/api";
@@ -13,18 +15,18 @@ import {
   WebSocketProvider,
 } from "@/lib/realtime";
 
-type NavLink = { href: string; label: string; badge?: boolean; also?: string[] };
+type NavLink = { href: string; label: string; badge?: boolean; also?: string[]; children?: AreaTab[] };
 
-// Six places. The old list pages stay reachable (board "Full list" links, deep links) and light up their area.
+// Six places; Episodes and Channel list their pages underneath (desktop) and as a tab bar on each page.
 const NAV_GROUPS: Array<{ title: string | null; links: NavLink[] }> = [
   {
     title: null,
     links: [
       { href: "/", label: "Inbox", badge: true },
-      { href: "/episodes", label: "Episodes", also: ["/topics", "/stories", "/scripts", "/production", "/publishing"] },
+      { href: "/episodes", label: "Episodes", also: ["/topics", "/stories", "/scripts", "/production", "/publishing"], children: EPISODE_TABS },
       { href: "/calendar", label: "Calendar" },
       { href: "/analytics", label: "Analytics" },
-      { href: "/series", label: "Channel", also: ["/automation", "/templates", "/categories", "/settings"] },
+      { href: "/series", label: "Channel", also: ["/automation", "/templates", "/categories", "/settings"], children: CHANNEL_TABS },
       { href: "/account", label: "Account" },
     ],
   },
@@ -52,24 +54,39 @@ function NavGroup({
         {links.map((link) => {
           const active = link.href === "/" ? pathname === "/" : [link.href, ...(link.also || [])].some((path) => pathname.startsWith(path));
           return (
-            <Link
-              key={link.href}
-              href={link.href}
-              aria-current={active ? "page" : undefined}
-              className={`flex shrink-0 items-center justify-between gap-2 rounded-full px-3 py-2 text-sm transition lg:rounded-xl ${
-                active ? "bg-white/15 font-medium text-white" : "text-[#d7cbb8] hover:bg-white/5"
-              }`}
-            >
-              <span>{link.label}</span>
-              {link.badge && inboxCount ? (
-                <span
-                  className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-white"
-                  aria-label={`${inboxCount} items need you`}
-                >
-                  {inboxCount > 99 ? "99+" : inboxCount}
-                </span>
+            <Fragment key={link.href}>
+              <Link
+                href={link.href}
+                aria-current={active ? "page" : undefined}
+                className={`flex shrink-0 items-center justify-between gap-2 rounded-full px-3 py-2 text-sm transition lg:rounded-xl ${
+                  active ? "bg-white/15 font-medium text-white" : "text-[#d7cbb8] hover:bg-white/5"
+                }`}
+              >
+                <span>{link.label}</span>
+                {link.badge && inboxCount ? (
+                  <span
+                    className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-white"
+                    aria-label={`${inboxCount} items need you`}
+                  >
+                    {inboxCount > 99 ? "99+" : inboxCount}
+                  </span>
+                ) : null}
+              </Link>
+              {link.children ? (
+                // Desktop: the area's pages under it. Phones use the tab bar at the top of each page instead.
+                <div className="hidden flex-col gap-0.5 pb-1 pl-4 lg:flex">
+                  {link.children.map((child) => {
+                    const on = tabActive(child, pathname);
+                    return (
+                      <Link key={child.href} href={child.href} aria-current={on ? "page" : undefined}
+                        className={`rounded-lg px-3 py-1 text-[13px] transition ${on ? "bg-white/10 text-white" : "text-[#a99e8d] hover:bg-white/5 hover:text-[#d7cbb8]"}`}>
+                        {child.label}
+                      </Link>
+                    );
+                  })}
+                </div>
               ) : null}
-            </Link>
+            </Fragment>
           );
         })}
       </nav>

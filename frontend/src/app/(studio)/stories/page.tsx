@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { PageHeader } from "@/components/Shell";
 import { StoryList } from "@/components/stories";
 
+import { EpisodeTabs } from "@/components/ChannelTabs";
 function StoriesFromUrl() {
   const search = useSearchParams();
   return <StoryList initialStatus={search.get("status") || ""} initialStage={search.get("stage") || ""} />;
@@ -14,6 +15,7 @@ function StoriesFromUrl() {
 export default function StoriesPage() {
   return (
     <div>
+      <EpisodeTabs />
       <PageHeader
         kicker="Pipeline · Stories"
         title="Stories library"
