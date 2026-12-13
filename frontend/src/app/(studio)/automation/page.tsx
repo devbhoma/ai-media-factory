@@ -7,6 +7,7 @@ import { pathLabel } from "@/components/content";
 import { api, AutomationPlan, AutomationRun, AutomationSettingsView, ChannelAutomation, FactCheckMode, PublishPrivacy } from "@/lib/api";
 import { useAutomationUpdates } from "@/lib/realtime";
 
+import { ChannelTabs } from "@/components/ChannelTabs";
 const FACT_CHECK_MODES: Array<{ value: FactCheckMode; label: string; hint: string }> = [
   { value: "llm", label: "AI checks, I review doubts", hint: "A second AI pass checks every claim. Only videos with doubtful claims wait for you." },
   { value: "review", label: "I review every fact", hint: "Any video that states facts waits in the Inbox until you approve it." },
@@ -116,6 +117,7 @@ export default function AutomationPage() {
 
   return (
     <div>
+      <ChannelTabs />
       <PageHeader
         kicker="Setup"
         title="Autopilot"

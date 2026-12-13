@@ -62,11 +62,11 @@ autopilot, sweeper) has ever run. Also, analytics windows wait 24 h + 48 h lag, 
 - [x] 5.6 Tests + real render.
 
 ## Phase 6: Simpler app
-- [ ] 6.1 Episodes board (topic → story → script → video → published) with one episode page and stage tabs.
-- [ ] 6.2 Channel page with tabs (series & cast, autopilot, formats, categories, settings).
-- [ ] 6.3 Navigation reduced to Inbox, Episodes, Calendar, Analytics, Channel, Account; old URLs redirect.
-- [ ] 6.4 Inbox usable on a phone.
-- [ ] 6.5 Build + browser check of every page, desktop and phone width.
+- [x] 6.1 Episodes board (topic → story → script → video → published) with one episode page and stage tabs.
+- [x] 6.2 Channel page with tabs (series & cast, autopilot, formats, categories, settings).
+- [x] 6.3 Navigation reduced to Inbox, Episodes, Calendar, Analytics, Channel, Account; old URLs redirect.
+- [x] 6.4 Inbox usable on a phone.
+- [x] 6.5 Build + browser check of every page, desktop and phone width.
 
 ## Final
 - [ ] Full test suite, frontend build, end-to-end run (topic → story → script → render) on the real setup.
@@ -116,3 +116,12 @@ autopilot, sweeper) has ever run. Also, analytics windows wait 24 h + 48 h lag, 
   storyboard 12 shots in 51 s, full storybook render with voice 65 s, QC passed, 1080x1920, 32.6 s, cast consistent
   in every shot. Tests: 11 new; full suite 231 passed. Limits: the free illustrator is slow (8–105 s per picture) and
   can't use references; the 2D owl rig is simple.
+- **Phase 6 done (13 Dec).** Episodes board (Ideas → Stories → Scripts → Videos → Published, "needs you" marked,
+  realtime refresh, "Only what needs you" filter) and one episode page with Idea/Story/Script/Video tabs (story checklist
+  and actions, storyboard, inline video). Channel area: Series & cast, Autopilot, Formats, Categories, Settings share a
+  tab bar. Menu: Inbox, Episodes, Calendar, Analytics, Channel, Account; old list pages stay reachable ("Full list"
+  links, deep links) and light up their area. Inbox on a phone: alerts get a short headline with the explanation below;
+  the workers tile no longer says "Not responding" in single-process mode. Verified: production build (24 routes);
+  headless Chrome on a copy of the real data, 21 pages × desktop and phone = 42 loads, 0 page errors, 0 sideways
+  scroll. Also from the screenshots: an old story used "शराबी" (drunk): Hindi kids-safety terms now match word forms,
+  ambiguous words became phrases. Tests: 3 new; full suite 234 passed.

@@ -24,6 +24,20 @@ from app.modules.autopilot.release import hold_reasons, next_publish_slot
 from app.modules.content_config.service import channel_automation
 from app.modules.ops.alerts import alert_out, open_alerts
 
+# A short headline per alert kind; the full explanation (what happened, what to do) is the detail.
+ALERT_TITLES = {
+    "youtube_auth": "YouTube sign-in needs attention",
+    "youtube_quota": "YouTube upload limit reached",
+    "budget": "Monthly budget reached",
+    "stuck_work": "Stopped work was recovered",
+    "storage": "Storage is running low",
+    "worker_down": "Background workers aren't responding",
+    "automation_failed": "Autopilot run failed",
+    "publish_failed": "A video didn't publish",
+    "analytics_setup": "View data needs a Google setting",
+    "image_quota": "Pictures come from the free illustrator",
+}
+
 RECENT = timedelta(days=14)
 LIST_LIMIT = 25
 SEVERITY_ORDER = {"error": 0, "warning": 1, "action": 2, "info": 3}
@@ -50,7 +64,8 @@ def build_inbox(db, channel: Channel) -> dict:
     for alert in open_alerts(db, channel.id):
         items.append({
             "type": "alert", "id": f"alert:{alert.id}", "entity_id": str(alert.id), "severity": alert.severity,
-            "title": alert.message, "detail": alert.kind.replace("_", " "), "created_at": iso(alert.updated_at),
+            "title": ALERT_TITLES.get(alert.kind, alert.kind.replace("_", " ").capitalize()), "detail": alert.message,
+            "created_at": iso(alert.updated_at),
             "meta": alert_out(alert),
         })
 

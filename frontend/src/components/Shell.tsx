@@ -13,35 +13,18 @@ import {
   WebSocketProvider,
 } from "@/lib/realtime";
 
-type NavLink = { href: string; label: string; badge?: boolean };
+type NavLink = { href: string; label: string; badge?: boolean; also?: string[] };
 
+// Six places. The old list pages stay reachable (board "Full list" links, deep links) and light up their area.
 const NAV_GROUPS: Array<{ title: string | null; links: NavLink[] }> = [
-  { title: null, links: [{ href: "/", label: "Inbox", badge: true }] },
   {
-    title: "Pipeline",
+    title: null,
     links: [
-      { href: "/topics", label: "Topics" },
-      { href: "/stories", label: "Stories" },
-      { href: "/scripts", label: "Scripts" },
-      { href: "/production", label: "Videos" },
-      { href: "/publishing", label: "Publishing" },
-    ],
-  },
-  {
-    title: "Insights",
-    links: [
-      { href: "/analytics", label: "Analytics" },
+      { href: "/", label: "Inbox", badge: true },
+      { href: "/episodes", label: "Episodes", also: ["/topics", "/stories", "/scripts", "/production", "/publishing"] },
       { href: "/calendar", label: "Calendar" },
-    ],
-  },
-  {
-    title: "Setup",
-    links: [
-      { href: "/series", label: "Series & cast" },
-      { href: "/automation", label: "Autopilot" },
-      { href: "/categories", label: "Categories" },
-      { href: "/templates", label: "Formats" },
-      { href: "/settings", label: "Settings" },
+      { href: "/analytics", label: "Analytics" },
+      { href: "/series", label: "Channel", also: ["/automation", "/templates", "/categories", "/settings"] },
       { href: "/account", label: "Account" },
     ],
   },
@@ -65,9 +48,9 @@ function NavGroup({
           {title}
         </p>
       ) : null}
-      <nav className="flex gap-1 lg:flex-col" aria-label={title || "Inbox"}>
+      <nav className="flex gap-1 lg:flex-col" aria-label={title || "Main"}>
         {links.map((link) => {
-          const active = link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
+          const active = link.href === "/" ? pathname === "/" : [link.href, ...(link.also || [])].some((path) => pathname.startsWith(path));
           return (
             <Link
               key={link.href}
