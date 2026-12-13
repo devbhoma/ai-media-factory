@@ -11,6 +11,7 @@ from typing import Any
 
 from app.modules.video_types.entities import (
     AIR_VEHICLES,
+    is_undrawable_prop,
     ENTITY_BY_KIND,
     VEHICLE_KINDS,
     build_entity_registry,
@@ -507,7 +508,18 @@ def reconcile_scene(
         camera_angle=str(sc.get("camera_angle") or "medium"),
         theme=str(bg_spec.get("theme") or ""),
     )
-    sc["props"] = kept_props + entity_props
+    # Never draw an object no engine knows (it used to become a labelled box) or a creature written as a prop.
+    undrawn = [str(item) for item in (sc.get("undrawn") or []) if str(item).strip()]
+    drawable = []
+    for prop in kept_props + entity_props:
+        if is_undrawable_prop(prop["kind"], str(prop.get("label") or "")):
+            label = str(prop.get("label") or "").strip()
+            if label and label not in undrawn:
+                undrawn.append(label)
+            continue
+        drawable.append(prop)
+    sc["props"] = drawable
+    sc["undrawn"] = undrawn[:12]
     if entity_camera:
         # Follow the moving vehicle; keep an authored camera's zoom, only re-aim and add impact shake.
         authored = sc.get("camera") if isinstance(sc.get("camera"), dict) else None
@@ -701,6 +713,30 @@ _WATERLINE_Y = {"beach": 0.70, "river": 0.84, "harbor": 0.78, "ocean": 0.80, "un
 _VEHICLE_SCALE = {"bicycle": 0.72, "motorcycle": 0.8, "bus": 1.25, "train": 1.35, "tractor": 0.95}
 
 
+# Water backgrounds: where land vehicles can still stand (river: the far bank above the water).
+_BANK_Y = {"river": 0.735}
+_NO_LAND = {"underwater", "ocean"}
+
+
+def _is_land_vehicle(kind: str, action: str) -> bool:
+    return kind in VEHICLE_KINDS and kind != "boat" and kind not in AIR_VEHICLES and action != "fly"
+
+
+def _vehicle_misplaced(kind: str, action: str, theme: str, scene_kinds: list[str]) -> bool:
+    """A vehicle that cannot be drawn on this background without breaking physics."""
+
+    if not theme:
+        return False
+    if kind == "boat":
+        return theme not in _WATERLINE_Y
+    if not _is_land_vehicle(kind, action) or theme not in _WATERLINE_Y:
+        return False
+    if theme in _NO_LAND:
+        return True
+    # A land vehicle next to a boat on water: the boat is the story's vehicle here.
+    return "boat" in scene_kinds
+
+
 def story_entity_registry(data: dict[str, Any]) -> dict[str, dict[str, Any]]:
     """Registry for a payload dict, honouring entities the writer (or an earlier pass) declared."""
     return build_entity_registry(
@@ -832,11 +868,22 @@ def _reconcile_entity_props(
             "scale": 1.0,
         }
         group = entity_group(kind)
+        if group == "vehicle":
+            misplaced = _vehicle_misplaced(kind, action, theme, ordered_kinds)
+            if misplaced:
+                # Not drawable here (a car on a river, a boat in a classroom): listed as undrawn, never floated.
+                placed.append({**base, "kind": "custom_object", "label": base["label"] or kind.replace("_", " "),
+                               "action": "none", "from_x": 0.5, "from_y": 0.7, "to_x": 0.5, "to_y": 0.7})
+                continue
         if group == "vehicle" and vehicle_prop is None:
             fx, fy, tx, ty = _vehicle_path(kind, action, text)
+            scale = _VEHICLE_SCALE.get(kind, 1.0)
             if kind == "boat" and theme in _WATERLINE_Y:
                 fy = ty = _WATERLINE_Y[theme]
-            base.update(from_x=fx, from_y=fy, to_x=tx, to_y=ty, scale=_VEHICLE_SCALE.get(kind, 1.0))
+            elif _is_land_vehicle(kind, action) and theme in _BANK_Y:
+                fy = ty = _BANK_Y[theme]  # the far bank, smaller because it is farther away
+                scale *= 0.7
+            base.update(from_x=fx, from_y=fy, to_x=tx, to_y=ty, scale=scale)
             base["rider"] = _pick_rider(kind, action, text, actors, cast_map)
             vehicle_prop = base
         elif group == "vehicle":

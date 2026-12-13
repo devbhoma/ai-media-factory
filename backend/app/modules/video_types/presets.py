@@ -281,6 +281,9 @@ class RenderConfig(BaseModel):
     duration_max_s: int = Field(default=60, ge=10, le=600)
     max_budget_usd: float = Field(default=0.25, ge=0.0, le=20.0)
     i2v_provider: Literal["local_25d", "replicate", "fal"] = "local_25d"
+    # Cut each scene into shots of about shot_seconds (wide, medium, close-up, reaction); "single" keeps one move per scene.
+    shot_pacing: Literal["dynamic", "single"] = "dynamic"
+    shot_seconds: float = Field(default=2.6, ge=1.5, le=6.0)
 
     @model_validator(mode="after")
     def sync_dimensions_and_overlays(self):

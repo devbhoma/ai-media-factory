@@ -479,17 +479,9 @@ def _draw_object(draw: ImageDraw.ImageDraw, prop: PropBeat, pose: EntityPose, t:
         _flame(pen, 0.0, -1.0, 0.5, t)
     elif k == "wheel":
         pen.wheel(0.0, -0.7, 0.7, -t * 4.0)
-    else:  # custom_object: a clear, labelled object so an unknown story item is never silently dropped
-        pen.rect(-0.8, 0.0, 0.8, -1.2, color)
-        pen.line([(-0.8, -0.6), (0.8, -0.6)], _shade(color, 0.75), 0.04)
-        label = (prop.label or "").strip()
-        if label:
-            font = load_font(max(18, int(pose.unit * 0.42)), label)
-            box = draw.textbbox((0, 0), label, font=font)
-            tw, th = box[2] - box[0], box[3] - box[1]
-            cx, cy = pen.pt(0.0, -1.55)
-            draw.rounded_rectangle((cx - tw / 2 - 12, cy - th / 2 - 8, cx + tw / 2 + 12, cy + th / 2 + 10), radius=10, fill=(255, 255, 255), outline=INK, width=3)
-            draw.text((cx - tw / 2, cy - th / 2 - box[1]), label, font=font, fill=INK)
+    # custom_object: nothing is drawn. The scene director lists it in scene.undrawn instead of
+    # showing a labelled box (boxes with text read as a broken video, and the text was often in the
+    # wrong language).
 
 
 def _flame(pen: Pen, u: float, v: float, size: float, t: float) -> None:
@@ -634,7 +626,7 @@ def draw_entities_front(
         if prop.entity_id:
             poses[prop.entity_id] = (prop, pose)
     vehicles = [p for p in props if p.kind in VEHICLE_KINDS]
-    objects = [p for p in props if is_entity_prop(p) and entity_group(p.kind) == "object" or p.kind == "custom_object"]
+    objects = [p for p in props if p.kind in ENTITY_BY_KIND and entity_group(p.kind) == "object"]
     effects = [p for p in props if entity_group(p.kind) == "effect" and p.kind in ENTITY_BY_KIND]
     # Smoke and splashes sit behind the vehicle body; fire, debris and explosions in front.
     for prop in effects:

@@ -25,14 +25,14 @@ autopilot, sweeper) has ever run. Also, analytics windows wait 24 h + 48 h lag, 
       user's channel.
 
 ## Phase 2: Scene fixes
-- [ ] 2.1 Unknown objects: never a labelled box. Map common words to a drawable kind (synonyms, Hindi included);
+- [x] 2.1 Unknown objects: never a labelled box. Map common words to a drawable kind (synonyms, Hindi included);
       otherwise draw a neutral icon-like silhouette with no text.
-- [ ] 2.2 No on-picture text in the wrong language (labels, prop text); subtitles stay in the script language.
-- [ ] 2.3 Placement rules: land vehicles on ground, boats on water, aircraft in the sky; riders inside vehicles;
+- [x] 2.2 No on-picture text in the wrong language (labels, prop text); subtitles stay in the script language.
+- [x] 2.3 Placement rules: land vehicles on ground, boats on water, aircraft in the sky; riders inside vehicles;
       characters not standing in water.
-- [ ] 2.4 Pacing: split each scene into shots of ~2–3 s (wide / medium / close-up / reaction) by camera, keeping
+- [x] 2.4 Pacing: split each scene into shots of ~2–3 s (wide / medium / close-up / reaction) by camera, keeping
       audio timing exact.
-- [ ] 2.5 Tests + render of a real script; contact-sheet check before/after.
+- [x] 2.5 Tests + render of a real script; contact-sheet check before/after.
 
 ## Phase 3: Series and a fixed cast
 - [ ] 3.1 `series` table: name, pillar, premise, lesson focus, audience, cast (character ids), language, active.
@@ -79,3 +79,10 @@ autopilot, sweeper) has ever run. Also, analytics windows wait 24 h + 48 h lag, 
   one clear `analytics_setup` alert that resolves itself (verified on the real channel), analytics page status line.
   Morning research now runs only for autopilot channels (autopilot already researches first). Tests: 12 new; full suite 140+ passed.
   Needs the user: enable "YouTube Analytics API" in Google Cloud for retention data.
+- **Phase 2 done (13 Dec).** Also found: 15 listed object kinds (desk, bag, key, ball, box…) had no drawing and showed
+  as a yellow dot; all now drawn, fallback removed. Unknown objects/creatures go to `scene.undrawn` (shown later in the
+  storyboard). Labels that name a different vehicle win over the written kind (the "trade boat" written as a car).
+  Shots: wide → medium → close/reaction every ~2.6 s, cut on speaker changes; each shot drawn at a resolution matched
+  to its zoom, so close-ups are sharp with no added render time (cosmic-villain video: 81 s for 48 s before and after).
+  Verified by re-rendering two published videos (contact sheets). Tests: 60 new; full suite 202 passed.
+  Not changed: scenes with a moving vehicle keep one camera that follows it.
