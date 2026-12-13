@@ -19,6 +19,7 @@ type Settings = {
   render_config?: Record<string, unknown>;
   youtube_connected: boolean;
   made_for_kids: boolean;
+  blocked_terms?: string[];
   auto_publish_public: boolean;
   sources: Array<{ kind: string; name: string; enabled: boolean }>;
   profile: {
@@ -64,6 +65,7 @@ function SettingsForm() {
           language: settings.language,
           seed_keywords: keywords.split("\n").map((item) => item.trim()).filter(Boolean),
           made_for_kids: settings.made_for_kids,
+          blocked_terms: (settings.blocked_terms || []).map((term) => term.trim()).filter(Boolean),
           daily_script_cap: Number(settings.daily_script_cap),
           daily_render_cap: Number(settings.daily_render_cap),
           image_provider: settings.image_provider,
@@ -309,6 +311,12 @@ function SettingsForm() {
             This channel is made for kids
             <span className="block text-muted">Sent to YouTube with every new upload. YouTube turns off comments and some features for these videos. Videos already published are not changed.</span>
           </span>
+        </label>
+        <label className="block text-sm">
+          Names this channel must never use (one per line)
+          <span className="block text-muted">Added to the built-in list of other people&apos;s characters, franchises, games and brands. Topics, stories and videos that use them are stopped.</span>
+          <textarea className="field mt-1" rows={3} value={(settings.blocked_terms || []).join("\n")}
+            onChange={(event) => setSettings({ ...settings, blocked_terms: event.target.value.split("\n") })} />
         </label>
         <p className="text-sm text-muted">{settings.locks.auto_publish_public}</p>
         <div className="flex flex-wrap gap-2">

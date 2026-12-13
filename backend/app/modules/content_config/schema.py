@@ -116,6 +116,10 @@ class ChannelAutomation(BaseModel):
     run_hour_ist: int = Field(default=7, ge=0, le=23)
     # Run trend research inside the autopilot run when today's research has not happened yet.
     research_first: bool = True
+    # Where new topics come from. "auto": the channel's active series when it has any, else trend research.
+    topic_source: Literal["auto", "series", "research"] = "auto"
+    # New series topics generated per run when the series backlog is empty (spread across active series).
+    series_topics_per_run: int = Field(default=4, ge=1, le=12)
     daily_story_cap: int = Field(default=30, ge=0, le=200)
     max_topics_per_run: int = Field(default=5, ge=1, le=30)
     max_pending_stories: int = Field(default=40, ge=1, le=500)

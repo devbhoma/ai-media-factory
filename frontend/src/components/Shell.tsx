@@ -37,6 +37,7 @@ const NAV_GROUPS: Array<{ title: string | null; links: NavLink[] }> = [
   {
     title: "Setup",
     links: [
+      { href: "/series", label: "Series & cast" },
       { href: "/automation", label: "Autopilot" },
       { href: "/categories", label: "Categories" },
       { href: "/templates", label: "Formats" },

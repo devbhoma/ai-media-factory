@@ -588,6 +588,8 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         expected_height=config.height,
         min_duration=float(config.duration_min_s),
         max_duration=float(config.duration_max_s),
+        extra_terms=channel.blocked_terms or [],
+        made_for_kids=bool(channel.made_for_kids),
     )
     report["pipeline"] = pipeline_spec
     report["character_consistency"] = consistency_report

@@ -8,6 +8,8 @@ from sqlalchemy import func, select, text, update
 from app.core.errors import AppError
 from app.core.tenant import ai_settings, bind_channel, unbind
 from app.models import (
+    Character,
+    Series,
     AutomationRun, Category, Channel, ContentTemplate, Episode, OAuthCredential, PublishingJob, Script,
     Story, SystemAlert, TopicIdea, TrendSnapshot, User,
 )
@@ -16,7 +18,8 @@ from app.modules.identity import service as identity
 from tests.conftest import login
 
 # A second account with one record of every addressable kind.
-PARAMS = ("topic_id", "script_id", "episode_id", "story_id", "category_id", "template_id", "snapshot_id", "alert_id", "run_id")
+PARAMS = ("topic_id", "script_id", "episode_id", "story_id", "category_id", "template_id", "snapshot_id", "alert_id", "run_id",
+          "series_id", "character_id")
 SECRET = "OTHER-USERS-PRIVATE-TEXT"
 
 
@@ -41,7 +44,9 @@ def _seed_private_records(db, email):
     category = Category(channel_id=channel.id, name=SECRET, slug="secret-cat")
     alert = SystemAlert(channel_id=channel.id, kind="stuck_work", message=SECRET)
     run = AutomationRun(channel_id=channel.id, run_date=__import__("datetime").date.today(), status="completed")
-    db.add_all([topic, snapshot, template, category, alert, run])
+    character = Character(channel_id=channel.id, slug="secret-cast", name=SECRET, is_cast=True, palette={}, appearance_prompt=SECRET)
+    series = Series(channel_id=channel.id, name=SECRET, premise=SECRET, cast_ids=[], seed_keywords=[])
+    db.add_all([topic, snapshot, template, category, alert, run, character, series])
     db.flush()
     story = Story(channel_id=channel.id, topic_id=topic.id, title=SECRET)
     db.add(story)
@@ -54,7 +59,7 @@ def _seed_private_records(db, email):
     db.flush()
     db.add(PublishingJob(channel_id=channel.id, episode_id=episode.id, status="failed", error=SECRET))
     db.commit()
-    return dict(zip(PARAMS, (str(x.id) for x in (topic, script, episode, story, category, template, snapshot, alert, run))))
+    return dict(zip(PARAMS, (str(x.id) for x in (topic, script, episode, story, category, template, snapshot, alert, run, series, character))))
 
 
 @pytest.fixture

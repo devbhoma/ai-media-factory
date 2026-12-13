@@ -35,14 +35,14 @@ autopilot, sweeper) has ever run. Also, analytics windows wait 24 h + 48 h lag, 
 - [x] 2.5 Tests + render of a real script; contact-sheet check before/after.
 
 ## Phase 3: Series and a fixed cast
-- [ ] 3.1 `series` table: name, pillar, premise, lesson focus, audience, cast (character ids), language, active.
-- [ ] 3.2 Character bible: locked look (rig, colours, outfit, accessory), voice, personality; reused in stories,
+- [x] 3.1 `series` table: name, pillar, premise, lesson focus, audience, cast (character ids), language, active.
+- [x] 3.2 Character bible: locked look (rig, colours, outfit, accessory), voice, personality; reused in stories,
       scripts, renders and image references.
-- [ ] 3.3 Topic generation inside series (evergreen ideas + Hindi search suggestions instead of trends for kids
+- [x] 3.3 Topic generation inside series (evergreen ideas + Hindi search suggestions instead of trends for kids
       channels); seed keywords per series.
-- [ ] 3.4 Safety check on topics/stories/titles: brand and franchise names, kid-safety rules (made-for-kids channels).
-- [ ] 3.5 Starter series for the kids channel created from the UI, not hardcoded.
-- [ ] 3.6 Tests: isolation per workspace, CRUD, topic generation, safety check.
+- [x] 3.4 Safety check on topics/stories/titles: brand and franchise names, kid-safety rules (made-for-kids channels).
+- [x] 3.5 Starter series for the kids channel created from the UI, not hardcoded.
+- [x] 3.6 Tests: isolation per workspace, CRUD, topic generation, safety check.
 
 ## Phase 4: Better writing
 - [ ] 4.1 Story writer gets the series, cast and the list of drawable places/objects/poses.
@@ -86,3 +86,11 @@ autopilot, sweeper) has ever run. Also, analytics windows wait 24 h + 48 h lag, 
   to its zoom, so close-ups are sharp with no added render time (cosmic-villain video: 81 s for 48 s before and after).
   Verified by re-rendering two published videos (contact sheets). Tests: 60 new; full suite 202 passed.
   Not changed: scenes with a moving vehicle keep one camera that follows it.
+- **Phase 3 done (13 Dec).** Series + character bible (cast look/voice locked: scripts can't change it, the render
+  never re-infers it, the script sync never overwrites it). Topics generated inside a series with YouTube search phrases;
+  autopilot uses series topics instead of trend research while a series is active (`topic_source`). Safety: franchise
+  list now in English + Hindi (the "पिकाचु" title is caught), per-channel blocked terms, kids-safety terms for
+  made-for-kids channels; applied to topics, cast, series, stories (blocks approval) and video QC. Starter series come
+  from "Suggest series" in the UI, not from code. Verified with real model calls on a copy of the real database:
+  3 original kids series with casts (5.3 s), 6 on-premise Hindi topics (4.8 s). Tests: 10 new + tenancy test covers
+  the new routes; full suite 212 passed. Migration 013 applied to the real database (additive).

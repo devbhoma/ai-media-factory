@@ -310,6 +310,11 @@ def generate_script(
             close = getattr(model, "close", None)
             if close:
                 close()
+    cast = _cast_for(db, topic)
+    if cast:
+        from app.modules.series.service import lock_cast
+
+        payload = lock_cast(payload, cast)
     parsed = ScriptPayload.model_validate(
         {
             **payload,
@@ -378,6 +383,18 @@ def generate_script(
     return script
 
 
+def _cast_for(db, topic: TopicIdea) -> list:
+    """The series cast for this topic, if the topic belongs to a series."""
+
+    if not getattr(topic, "series_id", None):
+        return []
+    from app.models import Series
+    from app.modules.series.service import series_cast
+
+    series = db.get(Series, topic.series_id)
+    return series_cast(db, series) if series is not None else []
+
+
 def _legacy_story(db, channel_id: uuid.UUID, topic: TopicIdea, parsed: ScriptPayload) -> Story:
     """Scripts drafted straight from a topic still get a Story so every script has one."""
 
@@ -425,7 +442,13 @@ def _sync_characters(db, channel_id: uuid.UUID, parsed: ScriptPayload) -> None:
             "hair_color": spec.hair_color,
             "accessory": spec.accessory,
         }
+        if existing is not None and existing.is_cast:
+            continue  # the character bible is edited by the owner, never by a script
         if existing is None:
+            if db.scalars(select(Character).where(
+                Character.channel_id == channel_id, Character.is_cast.is_(True), Character.name == spec.name,
+            )).first():
+                continue
             db.add(
                 Character(
                     channel_id=channel_id,
