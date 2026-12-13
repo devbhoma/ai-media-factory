@@ -15,6 +15,7 @@ VideoType = Literal[
     "cartoon",
     "motion_graphics",
     "hybrid",
+    "storybook",
 ]
 
 RenderableVideoType = Literal[
@@ -25,6 +26,7 @@ RenderableVideoType = Literal[
     "cartoon",
     "motion_graphics",
     "hybrid",
+    "storybook",
 ]
 
 SceneEngine = Literal[
@@ -36,6 +38,7 @@ SceneEngine = Literal[
     "motion_graphic",
     "3d_scene",
     "ai_video",
+    "storybook",
 ]
 
 AspectRatio = Literal["9:16", "16:9", "1:1"]
@@ -55,6 +58,7 @@ ALL_VIDEO_TYPES: tuple[str, ...] = (
     "cartoon",
     "motion_graphics",
     "hybrid",
+    "storybook",
 )
 
 RENDERABLE_VIDEO_TYPES: tuple[str, ...] = (
@@ -65,6 +69,7 @@ RENDERABLE_VIDEO_TYPES: tuple[str, ...] = (
     "cartoon",
     "motion_graphics",
     "hybrid",
+    "storybook",
 )
 
 ASPECT_DIMENSIONS: dict[str, tuple[int, int]] = {
@@ -101,6 +106,18 @@ class TitleStyle(BaseModel):
 
 
 PIPELINE_SPECS: dict[str, dict] = {
+    "storybook": {
+        "video_type": "storybook",
+        "script_mode": "character_story",
+        "character_engine": "locked_cast_2d_rig",
+        "environment_engine": "ai_painted_background_plate",
+        "animation_engine": "storybook",
+        "motion_technique": "articulated_characters_on_painted_places_multi_shot",
+        "audio_sync_mode": "lip_sync_and_beat_timing",
+        "render_engine": "pil_ffmpeg_storybook",
+        "qc_profile": "character_consistency",
+        "cost_tier": "free_to_low",
+    },
     "image_based": {
         "video_type": "image_based",
         "script_mode": "visual_narration",
@@ -244,6 +261,14 @@ VIDEO_TYPE_CATALOG: list[dict] = [
         "cost_tier": "low",
         "description": "Original AI-illustrated scenes with smooth Ken Burns camera motion and clean transitions.",
         "pipeline": PIPELINE_SPECS["image_based"],
+    },
+    {
+        "id": "storybook",
+        "label": "Storybook",
+        "engine": "storybook",
+        "cost_tier": "free_to_low",
+        "description": "Your fixed cast, animated on painted backgrounds: hand-painted look, characters identical in every video.",
+        "pipeline": PIPELINE_SPECS["storybook"],
     },
     {
         "id": "hybrid",

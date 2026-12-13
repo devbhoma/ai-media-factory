@@ -27,6 +27,7 @@ from app.modules.image_generation.service import (
 from app.modules.video_rendering.audio_library import episode_mood, pick_music, pick_sfx_variant
 from app.modules.video_rendering.cache import ArtifactCache, engine_code_version, file_hash, stable_hash
 from app.modules.video_rendering.captions import BEAT_PAUSE, FPS, build_srt, build_timeline, build_word_srt
+from app.modules.image_generation.storybook import painted_background
 from app.modules.video_rendering.engines import (
     build_stage_background,
     render_3d_scene,
@@ -52,13 +53,27 @@ from app.modules.video_types.story_planner import plan_story_assets, validate_ch
 from app.modules.voice_generation.alignment import align
 from app.modules.voice_generation.performance import plan_episode_voice, render_beat_voice, resolve_provider
 from app.modules.voice_generation.service import synthesize
-from app.schemas.script import ScriptPayload
+from app.schemas.script import ScriptPayload, StageBackground
 
 logger = logging.getLogger(__name__)
 
 
 class RenderSuperseded(RuntimeError):
     pass
+
+
+def require_pictures(channel, video_type: str | None) -> None:
+    """Picture formats never fall back to text cards: refuse before rendering, with what to change."""
+
+    from app.modules.video_types.registry import spec_for
+
+    if not spec_for(video_type).needs_image_provider:
+        return
+    if not getattr(image_provider_for(channel), "real", False):
+        raise AppError(
+            f"{spec_for(video_type).label} needs pictures. In Settings, choose Illustrated (free) or OpenAI as the image "
+            "provider, or pick a format that draws everything itself (2D character animation).", 422,
+        )
 
 
 def begin_render(db, script_id: uuid.UUID) -> Episode:
@@ -71,6 +86,7 @@ def begin_render(db, script_id: uuid.UUID) -> Episode:
     parsed = ScriptPayload.model_validate(script.payload)
     if parsed.format != "short":
         raise AppError("Long-form rendering is not in this version", 400)
+    require_pictures(channel, script.video_type or parsed.video_type)
     episode = db.scalars(
         select(Episode).where(Episode.script_id == script.id).with_for_update().execution_options(populate_existing=True)
     ).first()
@@ -190,6 +206,7 @@ def _report(db, episode: Episode, phase: str, **details) -> None:
 
 
 def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
+    image_provider = None  # set when this format paints pictures; checked for the quota alert
     script = db.get(Script, episode.script_id)
     channel = current_channel(db)
     parsed = ScriptPayload.model_validate(script.payload)
@@ -305,8 +322,15 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             return " ".join(p for p in parts if p).strip()
 
         provider = image_provider_for(channel, on_wait=report_image_wait)
-        if cache.enabled:
-            provider = _CachedImages(provider, cache)
+        # Pictures are always cached (any pipeline): a painted place or a storyboard picture is never paid for twice.
+        picture_cache = ArtifactCache(root, enabled=settings.render_cache_enabled)
+        if picture_cache.enabled:
+            provider = _CachedImages(provider, picture_cache)
+        image_provider = provider
+        if spec_for_type(resolved_type).needs_image_provider and not getattr(provider, "real", False):
+            raise RuntimeError("This format needs pictures: choose Illustrated or OpenAI as the image provider in Settings.")
+        references = _cast_references(db, channel.id, parsed)
+        painted_places: dict[str, Path] = {}
         first_picture = last_picture = None
         clips = []
         title_display = parsed.hook_banner or parsed.title
@@ -384,6 +408,31 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         thumb_src = image_dir / "stage-bg.png"
                         stage_bg_cache[bg_id].save(thumb_src, format="PNG")
                         first_picture = thumb_src
+                elif engine == "storybook":
+                    place_id = bg_spec.id if bg_spec else "default"
+                    if place_id not in painted_places:
+                        _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
+                        painted_places[place_id] = painted_background(
+                            provider, bg_spec or StageBackground(id="default", theme="park"), image_dir,
+                            width=config.width, height=config.height, seed_key=str(channel.id),
+                        )
+                        record_usage(
+                            db, channel_id=channel.id, episode_id=episode.id, provider=provider.name, operation="image",
+                            units=1, estimated_cost_usd=0.0, detail={"scene": index, "pipeline": "storybook", "place": place_id},
+                        )
+                    painted = painted_places[place_id]
+                    key = f"painted:{place_id}"
+                    if key not in stage_bg_cache:
+                        stage_bg_cache[key] = build_stage_background(config.width, config.height, bg_spec, custom_image=painted)
+                    _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
+                    render_puppet_scene(
+                        ffmpeg=ffmpeg, out_path=clip, scene=scene, scene_index=index, frames=beat.frames, config=config,
+                        cast=cast, stage_bg=stage_bg_cache[key], bg_spec=bg_spec, voice_path=beat_voice,
+                        title_text=title_display, episode_start_s=beat_start_s, background_image=painted,
+                    )
+                    if first_picture is None:
+                        first_picture = painted
+                    last_picture = painted
                 elif engine == "3d_scene":
                     _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
                     render_3d_scene(
@@ -407,7 +456,8 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     else:
                         _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
                         locked_prompt = build_locked_image_prompt(scene, bg_spec)
-                        image_cost = provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        image_cost = provider.generate(locked_prompt, image_path, (config.width, config.height),
+                                                       references=_scene_references(scene, references))
                         cost += image_cost
                         record_usage(
                             db, channel_id=channel.id, episode_id=episode.id, provider=provider.name,
@@ -449,7 +499,8 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     else:
                         _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
                         locked_prompt = build_locked_image_prompt(scene, bg_spec)
-                        image_cost = provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        image_cost = provider.generate(locked_prompt, image_path, (config.width, config.height),
+                                                       references=_scene_references(scene, references))
                         cost += image_cost
                         if first_picture is None:
                             first_picture = image_path
@@ -577,6 +628,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     texts = [parsed.title, parsed.narration, parsed.description]
     for scene in parsed.scenes:
         texts.extend([scene.visual_prompt, scene.on_screen_text])
+    _image_quota_alert(db, channel, image_provider)
     report = evaluate_qc(
         probe,
         captions,
@@ -686,13 +738,15 @@ class _CachedImages:
     def __getattr__(self, item):
         return getattr(self._provider, item)
 
-    def generate(self, prompt: str, out_path: Path, size: tuple[int, int] = (1080, 1920)) -> float:
+    def generate(self, prompt: str, out_path: Path, size: tuple[int, int] = (1080, 1920), references=None, seed=None) -> float:
         if self.name == "placeholder":
             return self._provider.generate(prompt, out_path, size)
-        key = stable_hash("image", self.name, getattr(self._provider, "model", ""), prompt, list(size))
+        refs = [Path(r) for r in references or [] if Path(r).is_file()] if getattr(self._provider, "supports_references", False) else []
+        key = stable_hash("image", self.name, getattr(self._provider, "model", ""), prompt, list(size), seed,
+                          [file_hash(r) for r in refs])
         if self._cache.fetch("images", key, ".png", out_path):
             return 0.0
-        cost = self._provider.generate(prompt, out_path, size)
+        cost = self._provider.generate(prompt, out_path, size, references=refs, seed=seed)
         self._cache.store("images", key, ".png", out_path)
         return cost
 
@@ -822,3 +876,44 @@ def approve_for_upload(db, episode_id: uuid.UUID) -> Episode:
         )
     )
     return episode
+
+
+def spec_for_type(video_type: str | None):
+    from app.modules.video_types.registry import spec_for
+
+    return spec_for(video_type)
+
+
+def _cast_references(db, channel_id, parsed: ScriptPayload) -> dict[str, Path]:
+    """{script character id: reference picture} for cast members that have one."""
+
+    from app.models import Character
+
+    names = {spec.name.strip().lower(): spec.id for spec in parsed.characters if spec.locked}
+    if not names:
+        return {}
+    found = {}
+    for row in db.scalars(select(Character).where(Character.channel_id == channel_id, Character.is_cast.is_(True))).all():
+        char_id = names.get(row.name.strip().lower())
+        if char_id and row.reference_sheet_path and Path(row.reference_sheet_path).is_file():
+            found[char_id] = Path(row.reference_sheet_path)
+    return found
+
+
+def _scene_references(scene, references: dict[str, Path]) -> list[Path]:
+    return [references[a.character_id] for a in scene.actors if a.character_id in references][:4]
+
+
+def _image_quota_alert(db, channel, provider) -> None:
+    """Tell the owner once when their Gemini key can't make pictures and the free illustrator is used instead."""
+
+    if provider is None or not getattr(provider, "api_key", "") or getattr(provider, "last_source", "") != "pollinations":
+        return
+    from app.modules.ops.alerts import IMAGE_QUOTA, safe_raise_alert
+
+    safe_raise_alert(
+        db, kind=IMAGE_QUOTA, channel_id=channel.id, severity="warning",
+        message=("Your Gemini key has no image quota, so pictures come from the free illustrator. It works, but it can't "
+                 "use your characters' reference pictures and it can be slow. Enable billing for Gemini images, or add an "
+                 "OpenAI key, for painted scenes that keep your cast identical."),
+    )

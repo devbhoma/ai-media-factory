@@ -236,6 +236,7 @@ export const VIDEO_TYPE_LABELS: Record<string, string> = {
   motion_graphics: "Motion Graphics",
   image_based: "Basic Image-Based",
   hybrid: "Hybrid (Multi-Engine)",
+  storybook: "Storybook (your cast on painted backgrounds)",
 };
 
 function ConnectionBadge() {

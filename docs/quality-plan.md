@@ -54,12 +54,12 @@ autopilot, sweeper) has ever run. Also, analytics windows wait 24 h + 48 h lag, 
 - [x] 4.6 Tests with recorded model responses + one real generation per step.
 
 ## Phase 5: Storybook visuals
-- [ ] 5.1 Character reference image per cast member (generated once, stored, reused).
-- [ ] 5.2 Scene images generated with the character references for consistency.
-- [ ] 5.3 Storybook engine: multi-shot camera moves + parallax over each scene picture.
-- [ ] 5.4 Reliable image provider handling (clear status when quota is exhausted, no silent fallback to text cards).
-- [ ] 5.5 Storyboard preview (per-shot thumbnail + lines) before full render.
-- [ ] 5.6 Tests + real render.
+- [x] 5.1 Character reference image per cast member (generated once, stored, reused).
+- [x] 5.2 Scene images generated with the character references for consistency.
+- [x] 5.3 Storybook engine: multi-shot camera moves + parallax over each scene picture.
+- [x] 5.4 Reliable image provider handling (clear status when quota is exhausted, no silent fallback to text cards).
+- [x] 5.5 Storyboard preview (per-shot thumbnail + lines) before full render.
+- [x] 5.6 Tests + real render.
 
 ## Phase 6: Simpler app
 - [ ] 6.1 Episodes board (topic → story → script → video → published) with one episode page and stage tabs.
@@ -104,3 +104,15 @@ autopilot, sweeper) has ever run. Also, analytics windows wait 24 h + 48 h lag, 
   wrong-script words, correct speakers, locked cast (monkey/red, owl/grey) visible in the render with speaker-following
   shots. Found and fixed during validation: a too-short writer field broke the merge; the fallback writer dropped
   punctuation (now a rule). Tests: 8 new; full suite 220 passed.
+- **Phase 5 done (13 Dec).** Checked first: the Gemini key has no image quota (429 on both image models), so
+  reference-guided painting needs billing or an OpenAI key. Built: "Storybook" format = each place painted once by the
+  image provider (no characters in it) + the locked cast drawn on top by the character engine, with Phase 2 shots;
+  reference pictures per cast member (UI button), passed to providers that accept references (Gemini with quota:
+  inline images; OpenAI: image edits) for painted formats; picture cache for every pipeline; "no Gemini image quota"
+  remembered for an hour + an Inbox alert; picture formats refuse to render with text cards (clear message);
+  storyboard (per-shot picture + lines + undrawn items) on the script page, same shot plan as the render; storybook
+  places painted for the storyboard are reused by the render. Verified on the copy with real calls: cast reference
+  pictures (first attempt drew a girl for the monkey: fixed by species-first prompts with colour words), storybook
+  storyboard 12 shots in 51 s, full storybook render with voice 65 s, QC passed, 1080x1920, 32.6 s, cast consistent
+  in every shot. Tests: 11 new; full suite 231 passed. Limits: the free illustrator is slow (8–105 s per picture) and
+  can't use references; the 2D owl rig is simple.

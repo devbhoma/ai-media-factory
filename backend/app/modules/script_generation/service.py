@@ -95,6 +95,12 @@ def _script_system_for(video_type: str) -> str:
             "VIDEO TYPE: BASIC IMAGE-BASED STORY. Write rich, cohesive visual_prompt art directions with recurring character outfits "
             "and settings for smooth illustrated storytelling."
         ),
+        "storybook": (
+            "VIDEO TYPE: STORYBOOK. The cast is animated over a painted background of each place. Prioritize clear "
+            "character action and dialogue between the cast, few places with rich descriptions (each stage_background's "
+            "description and prompt become the painting: describe the place, its colours and its details), and "
+            "expressive poses."
+        ),
         "hybrid": (
             "VIDEO TYPE: HYBRID MULTI-ENGINE. Mix 2D animated character interaction beats, cinematic illustrated hero reveals, "
             "and crisp motion-graphic beats where each fits the story moment best."

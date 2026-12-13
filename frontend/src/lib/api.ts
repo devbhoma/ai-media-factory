@@ -957,3 +957,10 @@ export const startYoutubeOAuth = async () => {
   const row = await api<{ authorization_url: string }>("/api/youtube/oauth/start");
   window.location.href = row.authorization_url;
 };
+
+/** Any signed-in file (storyboard pictures, cast reference pictures) as a blob. */
+export async function authedBlob(path: string, signal?: AbortSignal) {
+  const response = await fetch(`${API_URL}${path}`, { headers: authHeaders(), cache: "no-store", signal });
+  if (!response.ok) throw new Error("Picture is not ready");
+  return response.blob();
+}

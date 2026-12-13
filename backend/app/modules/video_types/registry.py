@@ -72,6 +72,12 @@ REGISTRY: dict[str, FormatSpec] = {
             render_minutes=1.5,
         ),
         FormatSpec(
+            "storybook", "Storybook (your cast on painted backgrounds)",
+            {"default": "storybook", "graphic": "motion_graphic"},
+            needs_image_provider=True,
+            render_minutes=6,
+        ),
+        FormatSpec(
             "2d_animated", "2D character animation",
             {"default": "2d_puppet", "graphic": "motion_graphic"},
             render_minutes=6,

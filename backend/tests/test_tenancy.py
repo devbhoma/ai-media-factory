@@ -91,7 +91,7 @@ def test_no_route_reaches_another_workspace(client, db, two_users):
             continue
         for name in PARAMS:
             path = path.replace("{" + name + "}", ids[name])
-        path = path.replace("{kind}", "video").replace("{action}", "approve")
+        path = path.replace("{kind}", "video").replace("{action}", "approve").replace("{name}", "s0-0.jpg")
         assert "{" not in path, f"add an id for {template}"
         for method in methods:
             body = {"ids": [ids["topic_id"]], "action": "dismiss"} if method in {"POST", "PATCH", "PUT"} else None

@@ -44,6 +44,15 @@ def test_approved_script_renders_a_short_with_audio_and_edited_captions(db, tmp_
     payload["scenes"][-1]["narration"] = final_line
     update_script(db, script.id, payload)
     approve_script(db, script.id, facts_acknowledged=True)
+
+    from app.modules.image_generation.service import PlaceholderImages
+
+    class StandInPictures(PlaceholderImages):
+        """Offline pictures standing in for a real image provider (picture formats refuse text-card providers)."""
+        name = "stand-in"
+        real = True
+
+    monkeypatch.setattr(render_service, "image_provider_for", lambda channel, on_wait=None: StandInPictures())
     episode = begin_render(db, script.id)
     assert episode.render_progress["phase"] == "queued"
     execute_render(str(episode.id), "stale-attempt")
@@ -61,14 +70,14 @@ def test_approved_script_renders_a_short_with_audio_and_edited_captions(db, tmp_
         return synthesize(*args, **kwargs)
 
     def observe_provider(channel, *, on_wait):
-        provider = select_provider(channel)
+        provider = select_provider(channel, on_wait=on_wait)
         generate = provider.generate
 
-        def observe_image(*args):
+        def observe_image(*args, **kwargs):
             observed.append(get_progress())
             on_wait(20)
             observed.append(get_progress())
-            return generate(*args)
+            return generate(*args, **kwargs)
 
         provider.generate = observe_image
         return provider
