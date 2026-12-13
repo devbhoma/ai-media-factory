@@ -482,6 +482,7 @@ export function stageTone(stage: StoryStage): "good" | "warn" | "bad" | "accent"
 
 export function flagLabel(flag: string) {
   if (flag.startsWith("copyright:")) return `Possible copyrighted name: ${flag.slice("copyright:".length)}`;
+  if (flag.startsWith("kids:")) return `Not suitable for a kids channel: ${flag.slice("kids:".length)}`;
   if (flag.startsWith("incomplete:")) return `Missing ${flag.slice("incomplete:".length).replace(/_/g, " ")}`;
   if (flag === "low_originality") return "Close to an existing story";
   if (flag === "needs_fact_check") return "Needs a fact check";

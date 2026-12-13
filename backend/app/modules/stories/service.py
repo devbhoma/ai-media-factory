@@ -17,7 +17,7 @@ from app.modules.costs.service import record_usage
 from app.modules.stories import generator
 from app.modules.stories.similarity import premise_vector, Known, assess, fingerprint, story_tokens
 from app.realtime import EventType, build_event, publish_event
-from app.textutil import find_blocklist, tokenize
+from app.textutil import find_blocklist, find_kids_unsafe, tokenize
 
 logger = logging.getLogger(__name__)
 
@@ -497,7 +497,7 @@ def generate_for_topic(
         story.priority_score, story.score_breakdown = score_story(predicted, originality, history, rationale)
         if overrides:
             story.score_breakdown = {**story.score_breakdown, "language_suggestion": {"language": language, "reason": language_reason}}
-        story.quality_flags = quality_flags(story)
+        story.quality_flags = quality_flags(story, channel)
         db.add(story)
         stories.append(story)
     if stories:
@@ -555,14 +555,17 @@ def score_story(predicted: float, originality: float, history: dict, rationale: 
     }
 
 
-def quality_flags(story: Story) -> list[str]:
+def quality_flags(story: Story, channel: Channel | None = None) -> list[str]:
     flags = []
     text = " ".join([
         story.title or "", story.summary or "", story.concept or "", story.hook or "", story.setting or "",
         " ".join(c.get("name", "") + " " + c.get("description", "") for c in story.characters or []),
     ])
-    for term in find_blocklist(text):
+    for term in find_blocklist(text, (channel.blocked_terms or []) if channel is not None else ()):
         flags.append(f"copyright:{term}")
+    if channel is not None and channel.made_for_kids:
+        for term in find_kids_unsafe(text):
+            flags.append(f"kids:{term}")
     missing = [name for name in ("hook", "conflict", "ending") if not (getattr(story, name) or "").strip()]
     if missing:
         flags.append("incomplete:" + ",".join(missing))
@@ -574,7 +577,7 @@ def quality_flags(story: Story) -> list[str]:
 
 
 def blocking_flags(story: Story) -> list[str]:
-    return [flag for flag in story.quality_flags or [] if flag.startswith(("copyright:", "incomplete:"))]
+    return [flag for flag in story.quality_flags or [] if flag.startswith(("copyright:", "incomplete:", "kids:"))]
 
 
 # ---------------------------------------------------------------- manual edits and status
@@ -598,7 +601,7 @@ def create_manual_story(db, topic_id: uuid.UUID, payload: dict) -> Story:
     story.fingerprint = fingerprint(story.title)
     story.predicted_engagement = float(payload.get("predicted_engagement") or 50)
     story.priority_score, story.score_breakdown = score_story(story.predicted_engagement, story.originality_score, {}, "Entered manually")
-    story.quality_flags = quality_flags(story)
+    story.quality_flags = quality_flags(story, channel)
     db.add(story)
     db.commit()
     db.refresh(story)
@@ -632,7 +635,7 @@ def update_story(db, story_id: uuid.UUID, payload: dict) -> Story:
         raise AppError("This story is locked while its script is in production. Reject the script to edit it.", 409)
     _apply_edits(story, payload)
     story.fingerprint = fingerprint(story.title)
-    story.quality_flags = quality_flags(story)
+    story.quality_flags = quality_flags(story, channel)
     story.updated_at = utcnow()
     db.commit()
     db.refresh(story)

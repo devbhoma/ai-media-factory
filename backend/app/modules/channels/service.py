@@ -125,6 +125,10 @@ def update_settings(db, payload: dict) -> Channel:
     channel = current_channel(db)
     if payload.get("made_for_kids") is not None:
         channel.made_for_kids = bool(payload["made_for_kids"])
+    if payload.get("blocked_terms") is not None:
+        channel.blocked_terms = list(dict.fromkeys(
+            " ".join(str(term).split()).lower()[:60] for term in payload["blocked_terms"] if str(term).strip()
+        ))[:200]
     if payload.get("auto_publish_public") is True:
         raise AppError("Public auto-publish stays off until a format is validated.")
     if "name" in payload and payload["name"]:

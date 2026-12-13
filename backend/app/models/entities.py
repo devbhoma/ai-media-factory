@@ -1,6 +1,7 @@
 import uuid
 from datetime import date, datetime
 
+from sqlalchemy import false as sa_false
 from sqlalchemy import (
     Boolean,
     Date,
@@ -102,6 +103,8 @@ class Channel(Base):
     voice_provider: Mapped[str] = mapped_column(String(32), default="auto")
     # "v1" = classic renderer; "v2" = enhanced pipeline (multi-voice dialogue, caching, music library)
     pipeline_version: Mapped[str] = mapped_column(String(8), default="v1", server_default="v1")
+    # Extra names this channel must never use (added to the built-in franchise list).
+    blocked_terms: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
     default_video_type: Mapped[str] = mapped_column(String(32), default="2d_animated")
     render_config: Mapped[dict] = mapped_column(JSON, default=dict)
     automation: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
@@ -271,6 +274,9 @@ class TopicIdea(Base):
     keywords: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
     template_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("content_templates.id", ondelete="SET NULL"), nullable=True
+    )
+    series_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("series.id", ondelete="SET NULL"), nullable=True, index=True
     )
     config: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
     automation: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
@@ -584,6 +590,39 @@ class Character(Base):
     voice_profile: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     appearance_prompt: Mapped[str] = mapped_column(Text, default="")
     reference_sheet_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Cast members are defined by the owner (the character bible) and never overwritten by a script.
+    is_cast: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
+    kind: Mapped[str] = mapped_column(String(24), default="custom", server_default="custom")
+    role: Mapped[str] = mapped_column(String(60), default="", server_default="")
+    personality: Mapped[str] = mapped_column(Text, default="", server_default="")
+    description: Mapped[str] = mapped_column(Text, default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class Series(Base):
+    """A recurring show on a channel: one premise, one lesson style, one fixed cast.
+
+    Topics are generated inside a series, stories use its cast, so viewers meet the same characters
+    again and again (what makes kids come back) and every video looks consistent."""
+
+    __tablename__ = "series"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    pillar: Mapped[str] = mapped_column(String(40), default="stories")
+    premise: Mapped[str] = mapped_column(Text, default="")
+    lesson_focus: Mapped[str] = mapped_column(Text, default="")
+    audience: Mapped[str] = mapped_column(String(200), default="")
+    language: Mapped[str] = mapped_column(String(8), default="")
+    content_nature: Mapped[str] = mapped_column(String(16), default="fiction")
+    cast_ids: Mapped[list] = mapped_column(JSON, default=list)
+    seed_keywords: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(16), default="active", index=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

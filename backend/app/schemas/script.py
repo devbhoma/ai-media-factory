@@ -350,6 +350,8 @@ class CharacterSpec(BaseModel):
     personality: str = Field(default="", max_length=160)
     appearance_prompt: str = Field(default="", max_length=400)
     voice: CharacterVoice | None = None
+    # A cast member from the channel's character bible: its look is fixed and never re-inferred from text.
+    locked: bool = False
 
     @model_validator(mode="before")
     @classmethod

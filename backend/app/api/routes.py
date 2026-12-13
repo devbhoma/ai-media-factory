@@ -83,6 +83,7 @@ class SettingsBody(BaseModel):
     rss_enabled: bool | None = None
     made_for_kids: bool | None = None
     auto_publish_public: bool | None = None
+    blocked_terms: list[str] | None = Field(default=None, max_length=200)
 
 
 class ProfileBody(BaseModel):

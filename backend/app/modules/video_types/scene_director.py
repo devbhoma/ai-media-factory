@@ -79,6 +79,10 @@ def reconcile_characters(
     reconciled: list[dict[str, Any]] = []
     for idx, raw in enumerate(characters):
         c = dict(raw)
+        if c.get("locked"):
+            # Character bible: keep the owner's design exactly; only make sure it validates.
+            reconciled.append(CharacterSpec.model_validate(c).model_dump())
+            continue
         name = str(c.get("name") or f"Character {idx + 1}").strip()
         role = str(c.get("role") or ("protagonist" if idx == 0 else "companion")).strip()
         appearance = str(c.get("appearance_prompt") or "").strip()

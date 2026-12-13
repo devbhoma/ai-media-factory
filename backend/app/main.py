@@ -12,6 +12,7 @@ from app.api.content_routes import router as content_router
 from app.api.identity_routes import router as identity_router
 from app.api.ops_routes import router as ops_router
 from app.api.routes import router
+from app.api.series_routes import router as series_router
 from app.core.config import ensure_storage, get_settings
 from app.core.db import get_session, init_engine
 from app.core.errors import AppError
@@ -77,6 +78,7 @@ def create_app() -> FastAPI:
     app.include_router(identity_router, prefix="/api")
     app.include_router(router, prefix="/api")
     app.include_router(content_router, prefix="/api")
+    app.include_router(series_router, prefix="/api")
     app.include_router(ops_router, prefix="/api")
     app.include_router(realtime_router, prefix="/api")
     return app

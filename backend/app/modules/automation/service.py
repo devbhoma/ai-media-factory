@@ -180,8 +180,49 @@ def _select(candidates: list[dict], slots: int, explore_ratio: float) -> list[di
 
 # ---------------------------------------------------------------- execution
 
-def _auto_accept(db, channel: Channel, settings, needed: int) -> list[dict]:
-    """Accept the strongest new research topics; top up from the evergreen catalog when research is thin."""
+def topic_source(db, channel: Channel, settings) -> str:
+    """"series" or "research" for this run."""
+
+    if settings.topic_source != "auto":
+        return settings.topic_source
+    from app.models import Series
+
+    has_series = db.scalars(select(Series.id).where(Series.channel_id == channel.id, Series.status == "active")).first()
+    return "series" if has_series else "research"
+
+
+def _series_topics(db, channel: Channel, settings, needed: int, llm, notes: list[str]) -> list[TopicIdea]:
+    """New series topics, generating more (spread across active series) when the backlog is short."""
+
+    from app.modules.series.service import generate_topics, list_series
+
+    def backlog():
+        return list(db.scalars(select(TopicIdea).where(
+            TopicIdea.channel_id == channel.id, TopicIdea.status == "new", TopicIdea.series_id.is_not(None),
+        ).order_by(TopicIdea.first_seen_at.asc()).limit(needed * 3)).all())
+
+    rows = backlog()
+    if len(rows) >= needed:
+        return rows
+    active = list_series(db, channel, active_only=True)
+    if not active:
+        return rows
+    per_series = max(1, -(-max(settings.series_topics_per_run, needed - len(rows)) // len(active)))
+    # Rotate which series goes first so no series is starved when generation stops early.
+    start = utcnow().toordinal() % len(active)
+    for series in active[start:] + active[:start]:
+        try:
+            result = generate_topics(db, channel, series.id, per_series, llm=llm)
+        except AppError as exc:
+            notes.append(f"{series.name}: {exc.message}")
+            break
+        if result["rejected"]:
+            notes.append(f"{series.name}: skipped {len(result['rejected'])} unsafe or repeated ideas")
+    return backlog()
+
+
+def _auto_accept(db, channel: Channel, settings, needed: int, *, llm="auto", notes: list[str] | None = None) -> list[dict]:
+    """Accept new topics: from the channel's series, or the strongest research topics topped up from the catalog."""
 
     if not settings.auto_accept_topics or needed <= 0:
         return []
@@ -198,6 +239,10 @@ def _auto_accept(db, channel: Channel, settings, needed: int) -> list[dict]:
             topic.automation = {**(topic.automation or {}), "enabled": True}
             accepted.append({"topic_id": str(topic.id), "title": topic.title, "score": topic.latest_score, "source": source})
 
+    if topic_source(db, channel, settings) == "series":
+        take(_series_topics(db, channel, settings, needed, llm, notes if notes is not None else []), "series")
+        db.commit()
+        return accepted
     take(db.scalars(select(TopicIdea).where(
         TopicIdea.channel_id == channel.id, TopicIdea.status == "new",
         TopicIdea.latest_score >= settings.auto_accept_min_score,
@@ -308,10 +353,14 @@ def _research_first(db, channel: Channel, settings, research: bool | None, llm) 
 
 def _execute(db, channel: Channel, *, llm="auto", research: bool | None = None) -> dict:
     settings = channel_automation(channel)
-    research_result = _research_first(db, channel, settings, research, llm)
+    source = topic_source(db, channel, settings)
+    # Series channels don't need trend research: their topics come from the series.
+    research_result = _research_first(db, channel, settings, research, llm) if source == "research" or research else None
     rollup_count = compute_rollups(db, channel)
     current = plan(db, channel)
-    accepted = _auto_accept(db, channel, settings, settings.max_topics_per_run - len(current["selected"]))
+    topic_notes: list[str] = []
+    accepted = _auto_accept(db, channel, settings, settings.max_topics_per_run - len(current["selected"]),
+                            llm=llm, notes=topic_notes)
     if accepted:
         current = plan(db, channel)
     created: list[Story] = []
@@ -343,11 +392,12 @@ def _execute(db, channel: Channel, *, llm="auto", research: bool | None = None) 
         publishing = "Auto-publish is off: finished videos wait in the Inbox for Approve & schedule."
     return {
         "research": research_result,
+        "topic_source": source,
         "rollups": rollup_count,
         "topics_accepted": accepted,
         "decisions": decisions,
         "skipped": skipped,
-        "notes": current["notes"] + (["Monthly budget reached: stopped before paid steps."] if budget_stop else []),
+        "notes": current["notes"] + topic_notes + (["Monthly budget reached: stopped before paid steps."] if budget_stop else []),
         "stories_created": len(created),
         "stories_approved": approved,
         "scripts_drafted": [item["script_id"] for item in scripted],
