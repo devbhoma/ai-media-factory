@@ -198,6 +198,12 @@ def test_busy_story_model_falls_back_and_rests():
     client = FallbackLLM(Busy(), Fine())
     assert client.complete("s", "u").model == "lite" and Busy.calls == 1
     assert client.complete("s", "u").model == "lite" and Busy.calls == 1  # resting: not asked again
+
+    class OtherUsersKey(Busy):
+        api_key = "someone-else"
+
+    FallbackLLM(OtherUsersKey(), Fine()).complete("s", "u")
+    assert Busy.calls == 2  # another key's limit is separate
     FallbackLLM._resting.clear()
 
     class Broken(Busy):
