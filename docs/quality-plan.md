@@ -1,0 +1,81 @@
+# Content quality plan (Dec 2026)
+
+Branch: `feature/content-quality`. Every phase: analyze → plan → implement → test → validate → review → finalize.
+A box is ticked only after its test or check has passed. Status after each phase is recorded at the bottom.
+
+## Findings that started this (13 Dec 2026)
+- No views or retention saved for any of the 11 published videos.
+- Published frames: one character in one pose, unknown objects drawn as labelled boxes (English labels in Hindi
+  videos), a car floating over a river, 6–10 s per shot.
+- A published title names a franchise character ("पिकाचु"), on a made-for-kids channel.
+- Topics come from gaming/news trends and seed keywords that don't fit a kids channel.
+- Every story invents a new cast; the story writer doesn't know what the renderer can draw.
+- Stories use the lightest model and grade themselves; one giant prompt writes both the Hindi lines and the scene data.
+- 14 menu items; one video crosses 5 pages.
+
+## Phase 1: View data
+Root cause: `RUN_JOBS_INLINE=true` and no `make beat`, so no scheduled job (analytics 20:00, research 06:00,
+autopilot, sweeper) has ever run. Also, analytics windows wait 24 h + 48 h lag, so there's no early signal at all.
+- [x] 1.1 In-process scheduler for single-process mode (runs the same beat table; cross-process lock so reloads or
+      two API processes never run a job twice; off when Celery beat is used).
+- [x] 1.2 Early stats from the YouTube Data API (views, likes, comments; real time, 1 unit per 50 videos),
+      refreshed in place, alongside the settled Analytics windows.
+- [x] 1.3 Analytics page shows early stats and when data was last collected; manual "collect now" reports errors.
+- [x] 1.4 Tests: scheduler due/lock logic, early stats upsert, collection error paths. Real collection run on the
+      user's channel.
+
+## Phase 2: Scene fixes
+- [ ] 2.1 Unknown objects: never a labelled box. Map common words to a drawable kind (synonyms, Hindi included);
+      otherwise draw a neutral icon-like silhouette with no text.
+- [ ] 2.2 No on-picture text in the wrong language (labels, prop text); subtitles stay in the script language.
+- [ ] 2.3 Placement rules: land vehicles on ground, boats on water, aircraft in the sky; riders inside vehicles;
+      characters not standing in water.
+- [ ] 2.4 Pacing: split each scene into shots of ~2–3 s (wide / medium / close-up / reaction) by camera, keeping
+      audio timing exact.
+- [ ] 2.5 Tests + render of a real script; contact-sheet check before/after.
+
+## Phase 3: Series and a fixed cast
+- [ ] 3.1 `series` table: name, pillar, premise, lesson focus, audience, cast (character ids), language, active.
+- [ ] 3.2 Character bible: locked look (rig, colours, outfit, accessory), voice, personality; reused in stories,
+      scripts, renders and image references.
+- [ ] 3.3 Topic generation inside series (evergreen ideas + Hindi search suggestions instead of trends for kids
+      channels); seed keywords per series.
+- [ ] 3.4 Safety check on topics/stories/titles: brand and franchise names, kid-safety rules (made-for-kids channels).
+- [ ] 3.5 Starter series for the kids channel created from the UI, not hardcoded.
+- [ ] 3.6 Tests: isolation per workspace, CRUD, topic generation, safety check.
+
+## Phase 4: Better writing
+- [ ] 4.1 Story writer gets the series, cast and the list of drawable places/objects/poses.
+- [ ] 4.2 Separate story model setting (stronger) from the structured-JSON model.
+- [ ] 4.3 Ranking pass with a fixed checklist (hook ≤2 s, ≤2 places, one lesson, kid-safe, drawable) replacing
+      self-graded engagement.
+- [ ] 4.4 Two-step script: writer (lines + dialogue) then director (scene data from those exact lines).
+- [ ] 4.5 Language check: no mixed Hindi/Latin words in Hindi titles and lines (repair pass, then reject).
+- [ ] 4.6 Tests with recorded model responses + one real generation per step.
+
+## Phase 5: Storybook visuals
+- [ ] 5.1 Character reference image per cast member (generated once, stored, reused).
+- [ ] 5.2 Scene images generated with the character references for consistency.
+- [ ] 5.3 Storybook engine: multi-shot camera moves + parallax over each scene picture.
+- [ ] 5.4 Reliable image provider handling (clear status when quota is exhausted, no silent fallback to text cards).
+- [ ] 5.5 Storyboard preview (per-shot thumbnail + lines) before full render.
+- [ ] 5.6 Tests + real render.
+
+## Phase 6: Simpler app
+- [ ] 6.1 Episodes board (topic → story → script → video → published) with one episode page and stage tabs.
+- [ ] 6.2 Channel page with tabs (series & cast, autopilot, formats, categories, settings).
+- [ ] 6.3 Navigation reduced to Inbox, Episodes, Calendar, Analytics, Channel, Account; old URLs redirect.
+- [ ] 6.4 Inbox usable on a phone.
+- [ ] 6.5 Build + browser check of every page, desktop and phone width.
+
+## Final
+- [ ] Full test suite, frontend build, end-to-end run (topic → story → script → render) on the real setup.
+- [ ] Report: results, tests, remaining limits.
+
+## Status log
+- **Phase 1 done (13 Dec).** Root causes: (a) no scheduler in single-process mode, (b) YouTube Analytics API disabled in
+  the user's Google Cloud project (403 accessNotConfigured), previously swallowed per video. Fixes: in-process scheduler
+  (verified: API start registered 6 jobs), live counters (verified on the real channel: 11 videos, 9,509 views),
+  one clear `analytics_setup` alert that resolves itself (verified on the real channel), analytics page status line.
+  Morning research now runs only for autopilot channels (autopilot already researches first). Tests: 12 new; full suite 140+ passed.
+  Needs the user: enable "YouTube Analytics API" in Google Cloud for retention data.

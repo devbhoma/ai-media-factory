@@ -743,6 +743,34 @@ def list_analytics(db=Depends(get_db), _user: str = Depends(get_current_user)):
     return payload
 
 
+@router.get("/analytics/status")
+def analytics_status(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    from sqlalchemy import func as sqlfunc
+
+    from app.core.config import get_settings
+    from app.workers.inline_scheduler import should_run
+
+    channel = current_channel(db)
+    counts = dict(db.execute(
+        select(VideoAnalytics.window, sqlfunc.count()).where(VideoAnalytics.channel_id == channel.id)
+        .group_by(VideoAnalytics.window)
+    ).all())
+    last = db.scalar(select(sqlfunc.max(VideoAnalytics.captured_at)).where(VideoAnalytics.channel_id == channel.id))
+    published = db.scalar(select(sqlfunc.count()).select_from(Episode).where(
+        Episode.channel_id == channel.id, Episode.youtube_video_id.is_not(None), Episode.published_at.is_not(None),
+    )) or 0
+    settings = get_settings()
+    automatic = should_run(settings) or not settings.run_jobs_inline
+    return {
+        "published_videos": published,
+        "live_rows": counts.get("live", 0),
+        "settled_rows": sum(count for window, count in counts.items() if window != "live"),
+        "last_collected_at": iso(last) if last else None,
+        "automatic": automatic,
+        "schedule": "Every day at 20:00 IST" if automatic else "Only when you press Collect now",
+    }
+
+
 @router.get("/recommendations")
 def list_recommendations(db=Depends(get_db), _user: str = Depends(get_current_user)):
     channel = current_channel(db)

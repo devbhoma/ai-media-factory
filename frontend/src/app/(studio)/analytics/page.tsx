@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
 import { Tabs } from "@/components/content";
 import { api, InsightReport, Rollup } from "@/lib/api";
+import { formatIST } from "@/lib/labels";
 import { useRealtimeEvent, useRealtimeReconnect } from "@/lib/realtime";
 
 type Row = {
@@ -21,6 +22,17 @@ type Recommendation = {
   summary: string;
   payload: { keywords?: string[]; hook?: string; series?: string };
 };
+
+type CollectStatus = {
+  published_videos: number;
+  live_rows: number;
+  settled_rows: number;
+  last_collected_at: string | null;
+  automatic: boolean;
+  schedule: string;
+};
+
+const WINDOW_LABEL: Record<string, string> = { live: "Now (live counts)", "24h": "First 24 hours", "72h": "First 3 days", "7d": "First 7 days" };
 
 type Section = "insights" | "breakdown" | "snapshots";
 type SortKey = "avg_views" | "avg_view_percentage" | "engagement_rate" | "videos" | "cost_per_1k_views";
@@ -46,14 +58,18 @@ export default function AnalyticsPage() {
   const [sortKey, setSortKey] = useState<SortKey>("avg_views");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [status, setStatus] = useState<CollectStatus | null>(null);
+  const [collecting, setCollecting] = useState(false);
 
   const load = useCallback(async () => {
-    const [analytics, recs, insights, rollupData] = await Promise.all([
+    const [analytics, recs, insights, rollupData, collectStatus] = await Promise.all([
       api<Row[]>("/api/analytics"),
       api<Recommendation[]>("/api/recommendations"),
       api<InsightReport>("/api/analytics/insights"),
       api<{ dimensions: Record<string, string>; rows: Rollup[] }>("/api/analytics/rollups"),
+      api<CollectStatus>("/api/analytics/status"),
     ]);
+    setStatus(collectStatus);
     setRows(analytics);
     setRecommendations(recs);
     setReport(insights);
@@ -71,12 +87,19 @@ export default function AnalyticsPage() {
   async function collect() {
     setError("");
     setMessage("");
+    setCollecting(true);
     try {
-      const result = await api<{ snapshots_added: number }>("/api/analytics/collect", { method: "POST" });
-      setMessage(`Saved ${result.snapshots_added} analytics snapshots.`);
+      const result = await api<{ snapshots_added: number; live_updated: number; failed: number; setup_problem: string | null }>(
+        "/api/analytics/collect", { method: "POST" },
+      );
+      if (result.setup_problem) setError(result.setup_problem);
+      const parts = [`Updated live counts for ${result.live_updated} videos`, `saved ${result.snapshots_added} settled reports`];
+      setMessage(parts.join(", ") + (result.failed ? `. ${result.failed} requests failed; see the server log.` : "."));
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Analytics collection failed");
+    } finally {
+      setCollecting(false);
     }
   }
 
@@ -115,12 +138,24 @@ export default function AnalyticsPage() {
         action={
           <>
             <GhostButton onClick={refresh}>Recompute</GhostButton>
-            <PrimaryButton onClick={collect}>Collect due windows</PrimaryButton>
+            <PrimaryButton onClick={collect} disabled={collecting}>{collecting ? "Collecting…" : "Collect now"}</PrimaryButton>
           </>
         }
       />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}
+      {status ? (
+        status.automatic ? (
+          <p className="mb-3 text-xs text-muted">
+            {status.last_collected_at ? `Last collected ${formatIST(status.last_collected_at)}. ` : "Not collected yet. "}
+            {status.schedule}.
+          </p>
+        ) : (
+          <Banner tone="bad">
+            View data is collected only when you press Collect now: scheduled jobs are switched off (INLINE_SCHEDULER=false and no Celery beat).
+          </Banner>
+        )
+      ) : null}
 
       <div className="mb-4 grid gap-3 sm:grid-cols-4">
         <Tile label="Videos with data" value={fmt(baseline?.videos)} />
@@ -285,16 +320,26 @@ export default function AnalyticsPage() {
       {section === "snapshots" ? (
         <div>
           <p className="mb-4 max-w-2xl text-sm text-muted">
-            Snapshots are taken at 24 hours, 72 hours, and 7 days. Breakdowns use the latest window per video.
+            Live counts update on every collection, from the day a video goes out. YouTube&apos;s detailed reports (time viewed,
+            click rate) arrive about two days late, so they are saved for the first 24 hours, 3 days and 7 days. Breakdowns
+            prefer the detailed reports and use live counts until one exists.
           </p>
           <div className="space-y-2">
             {rows.map((row) => (
               <article key={row.id} className="desk-card p-4 text-sm">
-                <p className="font-semibold">{row.title || "Video"} · {row.window}</p>
-                <p className="text-muted">
-                  Views {String(row.metrics.views ?? "–")} · viewed {String(row.metrics.averageViewPercentage ?? "–")}% · CTR{" "}
-                  {String(row.metrics.impressionClickThroughRate ?? "–")}
-                </p>
+                <p className="font-semibold">{row.title || "Video"} · {WINDOW_LABEL[row.window] || row.window}</p>
+                {row.window === "live" ? (
+                  <p className="text-muted">
+                    Views {String(row.metrics.views ?? "–")} · likes {String(row.metrics.likes ?? "–")} · comments {String(row.metrics.comments ?? "–")}
+                    {row.metrics.privacy === "unavailable" ? " · no longer available on YouTube" : row.metrics.privacy ? ` · ${row.metrics.privacy}` : ""}
+                    {row.captured_at ? ` · ${formatIST(row.captured_at)}` : ""}
+                  </p>
+                ) : (
+                  <p className="text-muted">
+                    Views {String(row.metrics.views ?? "–")} · viewed {String(row.metrics.averageViewPercentage ?? "–")}% · CTR{" "}
+                    {String(row.metrics.impressionClickThroughRate ?? "–")}
+                  </p>
+                )}
               </article>
             ))}
             {rows.length === 0 ? <p className="text-muted">No snapshots yet.</p> : null}

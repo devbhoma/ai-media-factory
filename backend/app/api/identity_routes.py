@@ -9,7 +9,8 @@ from sqlalchemy import select
 from app.api.deps import get_current_user, get_db, require_admin, signed_in_user
 from app.core.errors import AppError
 from app.core.passwords import hash_password, verify_password
-from app.models import Invitation, User
+from app.core.time import iso
+from app.models import Invitation, ScheduledJobRun, User
 from app.modules.identity import service as identity
 
 router = APIRouter()
@@ -137,3 +138,30 @@ def put_keys(body: KeysBody, user: User = Depends(signed_in_user), db=Depends(ge
     workspace = identity.workspace_of(db, user)
     identity.save_keys(db, workspace, body.keys)
     return identity.key_status(db, workspace)
+
+
+@router.get("/admin/schedule")
+def schedule_status(db=Depends(get_db), _admin: User = Depends(require_admin)):
+    """Periodic jobs and their last run (filled only when the API runs the schedule itself)."""
+
+    from app.core.config import get_settings
+    from app.workers.celery_app import celery_app
+    from app.workers.inline_scheduler import SKIP, should_run
+
+    settings = get_settings()
+    runs = {row.name: row for row in db.scalars(select(ScheduledJobRun)).all()}
+    jobs = []
+    for name, entry in celery_app.conf.beat_schedule.items():
+        if name in SKIP:
+            continue
+        row = runs.get(name)
+        jobs.append({
+            "name": name,
+            "schedule": str(entry["schedule"]),
+            "last_run_at": iso(row.last_run_at) if row else None,
+            "finished_at": iso(row.finished_at) if row and row.finished_at else None,
+            "status": row.status if row else "never",
+            "error": row.error if row else "",
+        })
+    mode = "api" if should_run(settings) else ("off" if settings.run_jobs_inline else "celery-beat")
+    return {"mode": mode, "jobs": jobs}

@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     youtube_redirect_uri: str = "http://localhost:8000/api/youtube/oauth/callback"
     frontend_origin: str = "http://localhost:3000"
     run_jobs_inline: bool = True
+    # With RUN_JOBS_INLINE the API also runs the daily schedule (analytics, research, autopilot, cleanup)
+    # unless Celery beat is used. Set false to run no periodic jobs at all.
+    inline_scheduler: bool = True
     research_fixtures: bool = False
     # Language for a newly created channel (Hindi first; English and others can be chosen per channel or per idea).
     default_channel_language: str = "hi"
