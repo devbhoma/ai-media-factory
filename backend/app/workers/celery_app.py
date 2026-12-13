@@ -23,6 +23,10 @@ celery_app.conf.update(
             "task": "app.workers.tasks.run_content_automation",
             "schedule": crontab(minute=15),
         },
+        "storage-cleanup": {
+            "task": "app.workers.tasks.prune_render_storage",
+            "schedule": crontab(hour=3, minute=30),
+        },
         "evening-analytics": {
             "task": "app.workers.tasks.collect_due_analytics",
             "schedule": crontab(hour=20, minute=0),

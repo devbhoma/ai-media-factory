@@ -1,0 +1,168 @@
+"""Voice casting: give the narrator and every speaking character a distinct, fitting voice.
+
+Works from whatever the script says about a character (explicit voice profile, rig, name,
+role, appearance) and never depends on a particular story or category.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from app.schemas.script import CharacterSpec
+
+NARRATOR = "narrator"
+
+# Pools per provider -> language -> (gender, age). Order matters: earlier entries are preferred.
+# Azure and Edge share Microsoft neural voice names. Voices that lack a speaking style ignore it.
+_MS_POOLS: dict[str, dict[tuple[str, str], list[str]]] = {
+    "en": {
+        ("female", "adult"): ["en-US-JennyNeural", "en-US-AriaNeural", "en-US-SaraNeural", "en-IN-NeerjaNeural", "en-US-JaneNeural"],
+        ("male", "adult"): ["en-US-GuyNeural", "en-US-DavisNeural", "en-US-TonyNeural", "en-IN-PrabhatNeural", "en-US-JasonNeural"],
+        ("female", "child"): ["en-US-AnaNeural"],
+        ("male", "child"): ["en-US-AnaNeural"],
+        ("female", "elder"): ["en-US-NancyNeural", "en-US-JaneNeural"],
+        ("male", "elder"): ["en-US-DavisNeural", "en-US-GuyNeural"],
+    },
+    "hi": {
+        ("female", "adult"): ["hi-IN-SwaraNeural"],
+        ("male", "adult"): ["hi-IN-MadhurNeural"],
+        ("female", "child"): ["hi-IN-SwaraNeural"],
+        ("male", "child"): ["hi-IN-SwaraNeural"],
+        ("female", "elder"): ["hi-IN-SwaraNeural"],
+        ("male", "elder"): ["hi-IN-MadhurNeural"],
+    },
+}
+_KOKORO_POOLS: dict[str, dict[tuple[str, str], list[str]]] = {
+    "en": {
+        ("female", "adult"): ["af_heart", "af_bella", "af_nicole", "bf_emma", "af_sarah", "bf_isabella"],
+        ("male", "adult"): ["am_michael", "am_adam", "bm_george", "am_eric", "bm_lewis", "am_liam"],
+        ("female", "child"): ["af_sky", "af_nova"],
+        ("male", "child"): ["am_puck", "af_sky"],
+        ("female", "elder"): ["bf_alice", "af_sarah"],
+        ("male", "elder"): ["bm_daniel", "am_onyx", "bm_fable"],
+    },
+    "hi": {
+        ("female", "adult"): ["hf_alpha", "hf_beta"],
+        ("male", "adult"): ["hm_omega", "hm_psi"],
+        ("female", "child"): ["hf_beta", "hf_alpha"],
+        ("male", "child"): ["hm_psi", "hf_beta"],
+        ("female", "elder"): ["hf_beta", "hf_alpha"],
+        ("male", "elder"): ["hm_omega", "hm_psi"],
+    },
+}
+_KOKORO_NARRATOR = {"en": "af_heart", "hi": "hf_alpha"}
+
+# Pitch nudges so a shared voice still sounds like a different person (child, elder, creature).
+_AGE_PITCH = {"child": 12, "young": 4, "adult": 0, "elder": -6}
+_RIG_PITCH = {"robot": -4, "alien": 6, "bear": -10, "elephant": -10, "lion": -8, "tiger": -8, "rabbit": 10,
+              "bird": 12, "owl": -2, "frog": 6, "monkey": 8, "cat": 8, "dog": 2, "fox": 4, "deer": 4}
+
+_FEMALE = re.compile(r"\b(she|her|girl|woman|women|lady|mother|mom|mum|queen|princess|sister|aunt|grandma|grandmother|daughter|wife|female|maa|didi|beti)\b")
+_MALE = re.compile(r"\b(he|his|him|boy|man|men|gentleman|father|dad|king|prince|brother|uncle|grandpa|grandfather|son|husband|male|papa|bhaiya|beta)\b")
+_CHILD = re.compile(r"\b(child|kid|little|baby|toddler|boy|girl|young (?:boy|girl)|schoolkid|student|cub|chick|puppy|kitten)\b")
+_ELDER = re.compile(r"\b(old|elder|elderly|grandma|grandpa|grandmother|grandfather|wise|ancient|aged|dadi|nani|dada|nana)\b")
+_FEMALE_NAME_ENDINGS = ("a", "i", "ee", "ya")
+
+
+@dataclass(frozen=True)
+class CastVoice:
+    speaker: str
+    voice_name: str
+    pitch_pct: int = 0
+    style: str = ""
+
+
+def _profile_text(spec: CharacterSpec) -> str:
+    return f"{spec.name} {spec.role} {spec.personality} {spec.appearance_prompt}".lower()
+
+
+def infer_gender(spec: CharacterSpec) -> str:
+    if spec.voice and spec.voice.gender:
+        return spec.voice.gender
+    text = _profile_text(spec)
+    female, male = len(_FEMALE.findall(text)), len(_MALE.findall(text))
+    if female != male:
+        return "female" if female > male else "male"
+    return ""
+
+
+def infer_age(spec: CharacterSpec) -> str:
+    if spec.voice and spec.voice.age:
+        return spec.voice.age
+    if spec.rig_type == "child":
+        return "child"
+    if spec.rig_type == "elder":
+        return "elder"
+    text = _profile_text(spec)
+    if _ELDER.search(text):
+        return "elder"
+    if _CHILD.search(text):
+        return "child"
+    return "adult"
+
+
+def _pools(provider: str, language: str) -> dict[tuple[str, str], list[str]] | None:
+    lang = "hi" if language.lower().startswith("hi") else "en"
+    if provider == "kokoro":
+        return _KOKORO_POOLS[lang]
+    if provider in {"azure", "edge", "hindi"}:
+        return _MS_POOLS[lang]
+    return None  # espeak / piper: a single voice, only pitch can vary
+
+
+def _fits_provider(voice_id: str, provider: str) -> bool:
+    if provider == "kokoro":
+        return bool(re.fullmatch(r"[a-z]{2}_[a-z]+", voice_id))
+    if provider in {"azure", "edge", "hindi"}:
+        return voice_id.endswith("Neural")
+    return False
+
+
+def narrator_voice(provider: str, language: str, settings) -> str:
+    hindi = language.lower().startswith("hi")
+    if provider == "kokoro":
+        return _KOKORO_NARRATOR["hi" if hindi else "en"]
+    if provider == "azure":
+        return settings.azure_speech_hi_voice if hindi else settings.azure_speech_en_voice
+    if provider in {"edge", "hindi"}:
+        return settings.hindi_voice if hindi else settings.azure_speech_en_voice
+    return ""
+
+
+def cast_voices(
+    characters: list[CharacterSpec], speakers: set[str], *, provider: str, language: str, settings
+) -> dict[str, CastVoice]:
+    """Assign a voice per speaking character. Characters avoid the narrator's voice and each other's when the pool allows."""
+    narrator = narrator_voice(provider, language, settings)
+    cast: dict[str, CastVoice] = {NARRATOR: CastVoice(NARRATOR, narrator)}
+    pools = _pools(provider, language)
+    used: dict[str, int] = {narrator: 1} if narrator else {}
+    alternate = ["female", "male"]
+    for index, spec in enumerate(characters):
+        if spec.id not in speakers:
+            continue
+        gender = infer_gender(spec)
+        if gender not in {"female", "male"}:
+            gender = alternate[index % 2]
+        age = infer_age(spec)
+        pitch = _AGE_PITCH.get(age, 0) + _RIG_PITCH.get(spec.rig_type, 0)
+        if spec.voice and spec.voice.pitch:
+            pitch = int(spec.voice.pitch.rstrip("%"))
+        pitch = max(-15, min(15, pitch))
+        style = spec.voice.style if spec.voice else ""
+        explicit = spec.voice.voice_id if spec.voice else ""
+        if explicit and _fits_provider(explicit, provider):
+            name = explicit
+        elif pools:
+            pool = pools.get((gender, "adult" if age == "young" else age)) or pools[(gender, "adult")]
+            # Least-used voice first, so distinct characters get distinct voices while any remain.
+            name = min(pool, key=lambda v: (used.get(v, 0), pool.index(v)))
+        else:
+            name = narrator
+        if used.get(name, 0) and not (spec.voice and spec.voice.pitch):
+            # Same timbre as someone else: shift pitch so the two remain distinguishable.
+            pitch = max(-15, min(15, pitch + (6 if used[name] % 2 else -6)))
+        used[name] = used.get(name, 0) + 1
+        cast[spec.id] = CastVoice(spec.id, name, pitch, style)
+    return cast

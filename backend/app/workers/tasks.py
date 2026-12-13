@@ -88,3 +88,23 @@ def automation_run_task(run_id: str) -> None:
 @celery_app.task(name="app.workers.tasks.run_content_automation")
 def run_content_automation() -> None:
     scheduled_run_all()
+
+
+@celery_app.task(name="app.workers.tasks.prune_render_storage")
+def prune_render_storage() -> dict:
+    from app.core.config import get_settings
+    from app.core.storage_guard import storage_status
+    from app.modules.video_rendering.cache import prune_storage
+
+    settings = get_settings()
+    status = storage_status(settings)
+    if not status.ok and status.free_gb is None:
+        logger.warning("Skipping storage cleanup: %s", status.message)
+        return {"skipped": status.message}
+    result = prune_storage(
+        settings.storage_path,
+        cache_max_age_days=settings.cache_max_age_days,
+        work_max_age_hours=settings.work_dir_max_age_hours,
+    )
+    logger.info("Storage cleanup: %s", result)
+    return result

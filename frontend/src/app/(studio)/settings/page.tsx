@@ -14,6 +14,7 @@ type Settings = {
   daily_render_cap: number;
   image_provider: string;
   voice_provider: string;
+  pipeline_version?: "v1" | "v2";
   default_video_type?: string;
   render_config?: Record<string, unknown>;
   youtube_connected: boolean;
@@ -66,6 +67,7 @@ function SettingsForm() {
           daily_render_cap: Number(settings.daily_render_cap),
           image_provider: settings.image_provider,
           voice_provider: settings.voice_provider,
+          pipeline_version: settings.pipeline_version || "v1",
           default_video_type: settings.default_video_type || "2d_animated",
           render_config: {
             aspect_ratio: (settings.render_config?.aspect_ratio as string) || "9:16",
@@ -154,9 +156,18 @@ function SettingsForm() {
             <select className="field mt-1" value={settings.voice_provider} onChange={(event) => setSettings({ ...settings, voice_provider: event.target.value })}>
               <option value="auto">Auto</option>
               <option value="azure">Azure Speech</option>
+              <option value="kokoro">Kokoro (local, free)</option>
+              <option value="edge">Edge neural voices</option>
               {settings.language === "hi" ? <option value="hindi">Hindi neural narrator</option> : null}
               <option value="piper">Piper</option>
               <option value="espeak">espeak-ng</option>
+            </select>
+          </label>
+          <label className="text-sm">
+            Production pipeline
+            <select className="field mt-1" value={settings.pipeline_version || "v1"} onChange={(event) => setSettings({ ...settings, pipeline_version: event.target.value as "v1" | "v2" })}>
+              <option value="v1">Classic</option>
+              <option value="v2">Enhanced (beta): character voices, emotion, render cache, music library</option>
             </select>
           </label>
           <label className="text-sm">

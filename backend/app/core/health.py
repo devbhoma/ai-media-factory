@@ -31,7 +31,10 @@ def health_status() -> tuple[dict, int]:
 
     database_ok, database_error = check_database()
     redis_ok, redis_error = check_redis()
+    from app.core.storage_guard import storage_status
+
     body = {
+        "storage": storage_status().as_dict(),
         "database": database_ok,
         "redis": redis_ok,
         "environment": get_settings().app_env,
