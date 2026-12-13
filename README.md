@@ -13,7 +13,7 @@ The first channel profile is general-audience curiosity entertainment: What If s
 
 ## Daily operating model
 
-Turn on **Setup → Autopilot** and the desk runs the whole loop once a day: research, topics, story ideas, scripts, a fact check, renders, and release. The **Inbox** (home page) lists only what needs you: videos to approve and schedule, scripts it could not approve, failures and alerts.
+Turn on **Channel → Autopilot** and the desk runs the whole loop once a day: topics (from your series, or trend research), story ideas, scripts, a fact check, renders, and release. The **Inbox** (home page) lists only what needs you: videos to approve and schedule, scripts it could not approve, failures and alerts.
 
 **Auto-publish** is a toggle:
 - **Off (default):** finished videos wait for one-tap **Approve & schedule**, which uses the next free publish slot.
@@ -71,6 +71,36 @@ Create the administrator once, from `backend/` (it asks for a password):
 Open http://localhost:3000 and sign in with that email or phone number. Sign-up is invite-only: the administrator invites people from the **Account** page, and each person gets a separate workspace and enters their own AI keys.
 
 Text generation uses `OPENAI_API_KEY` when it is set. If that key is empty and `GEMINI_API_KEY` is set, topic angles and scripts use Gemini instead. Scene art uses Gemini's image model when that plan allows images. If the image quota is closed, scenes are still illustrated rather than drawn as text cards.
+
+## Series, stories and the cast
+
+- **Channel → Series & cast.** A series is a recurring show (premise, lesson, search phrases) with a fixed cast.
+  *Suggest series* proposes original shows with characters; *New topics* writes episode ideas inside a series, using
+  what people search on YouTube. While any series is active, autopilot takes its topics from series instead of trend
+  research (`topic_source` in Autopilot settings).
+- **Cast = character bible.** Look, colours and voice are fixed: scripts can't change them and every render draws them
+  the same. *Draw reference picture* makes a picture of each character; image providers that accept references
+  (Gemini with image quota, OpenAI) use it to keep painted scenes consistent.
+- **Writing.** Stories use a stronger model (`GEMINI_STORY_MODEL`, default `gemini-3.5-flash`, falling back to
+  `GEMINI_MODEL` when busy) and know the series, the cast and what the animation can draw. A second, cheaper call
+  checks each story against a checklist (hook, places, lesson, kid safety, drawable, cast, originality); that score
+  ranks stories. Scripts are written in two steps: the words first, then the scene data from exactly those words
+  (`SCRIPT_TWO_STEP=false` returns to one step). Words in the wrong script (Latin letters in Hindi) are repaired, or the
+  draft is refused.
+- **Safety.** Other people's characters, franchises, games and brands (English and Hindi) are blocked in topics,
+  stories, cast and video checks; add your own in Settings. Made-for-kids channels also block unsuitable themes.
+
+## Formats, storyboard and episodes
+
+- **Storybook** format: each place is painted once by the image provider (no characters in it) and the cast is drawn on
+  top, so characters look identical in every video. Needs an image provider (Illustrated is free; it works without a
+  key but is slow and can't use reference pictures). Picture formats never fall back to text cards.
+- Every scene is cut into 2–3 second shots (wide, medium, close-up, reaction) following who speaks (`shot_pacing`,
+  `shot_seconds` in the render settings).
+- **Storyboard** on the script page shows every shot with its lines in seconds, before the full render, and lists
+  anything that can't be drawn. Storybook places painted for the storyboard are reused by the render.
+- **Episodes** shows the whole pipeline on one board; each card opens one episode with Idea, Story, Script and Video
+  tabs. The older list pages stay available from each column's *Full list*.
 
 ## Narration and preview
 

@@ -69,8 +69,8 @@ autopilot, sweeper) has ever run. Also, analytics windows wait 24 h + 48 h lag, 
 - [x] 6.5 Build + browser check of every page, desktop and phone width.
 
 ## Final
-- [ ] Full test suite, frontend build, end-to-end run (topic → story → script → render) on the real setup.
-- [ ] Report: results, tests, remaining limits.
+- [x] Full test suite (234 passed), frontend production build, end-to-end run (series → topics → stories → two-step script → storyboard → storybook render with voice) with real AI/image/voice calls on a copy of the real database.
+- [x] Report: results, tests, remaining limits.
 
 ## Status log
 - **Phase 1 done (13 Dec).** Root causes: (a) no scheduler in single-process mode, (b) YouTube Analytics API disabled in
@@ -125,3 +125,11 @@ autopilot, sweeper) has ever run. Also, analytics windows wait 24 h + 48 h lag, 
   headless Chrome on a copy of the real data, 21 pages × desktop and phone = 42 loads, 0 page errors, 0 sideways
   scroll. Also from the screenshots: an old story used "शराबी" (drunk): Hindi kids-safety terms now match word forms,
   ambiguous words became phrases. Tests: 3 new; full suite 234 passed.
+- **Final review (13 Dec).** Whole-branch scan: no debug leftovers or secrets; every new route requires sign-in and
+  the tenancy test (all routes, another workspace's ids) passes; storyboard file names are pattern-checked. Fixed in
+  review: the story-model rest was shared by all users (a rate limit is per key) and is now per model + key. Docs:
+  README sections for series/cast/writing/safety/formats/storyboard/episodes; .env.example story-model settings.
+  Cleanup: database copy dropped; files written for copy-only records removed from storage.
+  Open (needs the owner): enable YouTube Analytics API in Google Cloud; Gemini image quota (billing) or an OpenAI key
+  for reference-guided painting; choose Storybook as the channel format if wanted; create the first series.
+  Known limits: cast lock matches characters by exact name; the free illustrator is slow; the 2D rig is simple.

@@ -1,4 +1,5 @@
 import json
+import hashlib
 import logging
 import re
 import time
@@ -237,12 +238,15 @@ class FallbackLLM:
         self.fallback = fallback
         self.model = primary.model
         self.provider = primary.provider
+        # Rate limits belong to one key, so a rest applies to this model with this key only (other users unaffected).
+        key = getattr(primary, "api_key", "") or ""
+        self._rest_key = f"{primary.model}:{hashlib.sha256(key.encode()).hexdigest()[:12]}"
 
     COOLDOWN_S = 300
-    _resting: dict[str, float] = {}  # model -> monotonic time until which it is skipped (shared by all instances)
+    _resting: dict[str, float] = {}  # "model:key fingerprint" -> monotonic time until which it is skipped
 
     def complete(self, system: str, user: str) -> LLMResult:
-        if time.monotonic() < self._resting.get(self.primary.model, 0.0):
+        if time.monotonic() < self._resting.get(self._rest_key, 0.0):
             return self.fallback.complete(system, user)
         try:
             return self.primary.complete(system, user)
@@ -250,7 +254,7 @@ class FallbackLLM:
             if not exc.retryable:
                 raise
             # Don't spend the retry wait on every call while the busy model recovers.
-            FallbackLLM._resting[self.primary.model] = time.monotonic() + self.COOLDOWN_S
+            FallbackLLM._resting[self._rest_key] = time.monotonic() + self.COOLDOWN_S
             logger.warning("%s unavailable (%s); using %s for the next %d s", self.primary.model, exc.message,
                            self.fallback.model, self.COOLDOWN_S)
             return self.fallback.complete(system, user)
