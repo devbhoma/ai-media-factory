@@ -349,7 +349,7 @@ export default function ScriptEditorPage() {
   return (
     <div>
       <PageHeader
-        kicker={`Step 2 · Story, Cast & Storyboard · ${script.status}`}
+        kicker={`Step 3 · Story, Cast & Storyboard · ${script.status}`}
         title={payload.title || "Script"}
         action={
           script.status === "approved" ? (
@@ -366,7 +366,7 @@ export default function ScriptEditorPage() {
           ) : null
         }
       />
-      <WorkflowBar activeStep={2} />
+      <WorkflowBar activeStep={3} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}
       {payload.generator === "template" ? (

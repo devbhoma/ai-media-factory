@@ -258,8 +258,14 @@ def _run(db, snapshot: TrendSnapshot, collectors=None, llm="auto") -> None:
         recent_titles=recent_titles,
         adjustments=adjustments,
     )
+    from app.modules.categories.service import CategoryIndex
+
+    index = CategoryIndex.load(db, channel.id)
     for cluster, score in final_scores:
-        _upsert_topic(db, channel.id, snapshot.id, cluster, score, adjustments.get(cluster.key))
+        topic = _upsert_topic(db, channel.id, snapshot.id, cluster, score, adjustments.get(cluster.key))
+        if topic.category_id is None:
+            category = index.match(topic.title, topic.series)
+            topic.category_id = category.id if category else None
     snapshot.status = "completed"
     snapshot.warnings = warnings
     snapshot.error = None

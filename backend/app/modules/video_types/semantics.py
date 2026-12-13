@@ -349,6 +349,51 @@ def infer_character_colors_from_prompt(
     }
 
 
+# Words that say a place *is* a given theme. Used to infer new themes and to check that a background's
+# theme is supported by its own description (a "swamp" described background must not render as a desert).
+THEME_HINTS: dict[str, tuple[str, ...]] = {
+    "swamp": ("swamp", "marsh", "bog", "bayou", "wetland", "quagmire", "mire", "mud pit", "mud pits", "दलदल"),
+    "race_track": ("race track", "racetrack", "race course", "racecourse", "raceway", "speedway",
+                   "grand prix", "pit lane", "finish line", "starting grid", "rally stage", "race circuit", "रेस ट्रैक", "फिनिश लाइन"),
+    "road": ("highway", "freeway", "road trip", "dirt road", "open road", "country road", "mountain road",
+             "off-road trail", "हाईवे", "राजमार्ग"),
+    "stadium": ("stadium", "arena", "football field", "cricket ground", "स्टेडियम", "मैदान"),
+    "harbor": ("harbor", "harbour", "port", "dock", "docks", "pier", "wharf", "marina", "बंदरगाह"),
+    "airport": ("airport", "runway", "airfield", "hangar", "terminal gate", "हवाई अड्डा"),
+    "desert": ("desert", "pyramid", "egypt", "sand dune", "dunes", "camel", "sahara", "रेगिस्तान"),
+    "forest": ("forest", "jungle", "woods", "जंगल", "वन"),
+    "city_street": ("city", "street", "traffic", "downtown", "शहर", "सड़क"),
+    "mountain_valley": ("mountain", "everest", "valley", "peak", "पहाड़"),
+    "beach": ("beach", "island", "shore", "समुद्र तट"),
+    "river": ("river", "lake", "pond", "stream", "waterfall", "नदी", "झील"),
+    "space_station": ("space", "planet", "galaxy", "astronaut", "अंतरिक्ष"),
+    "underwater": ("underwater", "ocean", "deep sea", "coral", "समुद्र"),
+    "village": ("village", "farm", "cottage", "गांव", "खेत"),
+}
+
+# Themes that can stand in for each other without the scene being wrong.
+THEME_FAMILIES: tuple[frozenset[str], ...] = (
+    frozenset({"forest", "park", "garden", "village", "river", "mountain_valley", "sky_field"}),
+    frozenset({"beach", "ocean", "underwater", "river", "harbor"}),
+    frozenset({"city_street", "city_night", "market", "road"}),
+    frozenset({"race_track", "stadium", "road"}),
+    frozenset({"space", "space_station"}),
+    frozenset({"lab", "laboratory"}),
+    frozenset({"clinic", "hospital", "forest_clinic"}),
+    frozenset({"modern_room", "room", "office", "library", "kitchen", "classroom", "cafe"}),
+)
+
+
+def themes_compatible(a: str, b: str) -> bool:
+    return a == b or any(a in fam and b in fam for fam in THEME_FAMILIES)
+
+
+def theme_supported(theme: str, text: str) -> bool:
+    """True when the text names the theme itself (or has no strong place words that contradict it)."""
+    hints = THEME_HINTS.get(theme)
+    return bool(hints) and _matches_any(text, hints)
+
+
 def infer_environment_rich(text: str) -> tuple[str, str, str, list[str]]:
     """Infer an accurate, story-matched environment theme, time_of_day, weather, and elements."""
     lower = text.lower()
@@ -369,12 +414,24 @@ def infer_environment_rich(text: str) -> tuple[str, str, str, list[str]]:
 
     if _matches_any(lower, ("space", "mars", "planet", "galaxy", "astronaut", "moon", "rocket", "alien", "cosmos", "अंतरिक्ष", "ग्रह")):
         return "space_station", "night", "stars", ["viewport", "console", "stars", "planet"]
+    if _matches_any(lower, THEME_HINTS["airport"]):
+        return "airport", "day", "clouds", ["runway", "control_tower", "hangar"]
+    if _matches_any(lower, THEME_HINTS["harbor"]):
+        return "harbor", "day", "clouds", ["dock", "water", "crates"]
+    if _matches_any(lower, THEME_HINTS["swamp"]):
+        return "swamp", "sunset", "clouds", ["mud_pools", "dead_trees", "reeds"]
     if _matches_any(lower, ("ocean", "sea", "deep sea", "deep ocean", "submarine", "whale", "shark", "underwater", "fish", "समुद्र", "महासागर")):
         return "underwater", "day", "bubbles", ["coral", "seaweed", "bubbles"]
     if _matches_any(lower, ("beach", "island", "shore", "waves", "समुद्र तट", "किनारा")):
         return "beach", "day", "clouds", ["palms", "waves", "sand"]
     if _matches_any(lower, ("river", "lake", "pond", "stream", "waterfall", "नदी", "तालाब", "झील")):
         return "river", "day", "clouds", ["water", "trees", "stones"]
+    if _matches_any(lower, THEME_HINTS["race_track"]):
+        return "race_track", "day", "clear", ["track", "stands", "checkered_line"]
+    if _matches_any(lower, THEME_HINTS["stadium"]):
+        return "stadium", "night", "clear", ["stands", "floodlights", "field"]
+    if _matches_any(lower, THEME_HINTS["road"]):
+        return "road", "day", "clouds", ["road", "lane_lines", "hills"]
     if _matches_any(lower, ("park", "playground", "garden", "meadow", "बगीचा", "पार्क")):
         return "park", "day", "clouds", ["trees", "bench", "flowers", "path"]
     if has_forest or _matches_any(lower, ("tiger", "lion", "bear", "rabbit", "deer", "monkey", "bird", "nest", "animal", "भालू", "खरगोश", "बंदर", "पक्षी")):
