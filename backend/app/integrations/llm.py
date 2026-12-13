@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import httpx
 
 from app.core.config import get_settings
+from app.core.tenant import ai_settings
 
 logger = logging.getLogger(__name__)
 
@@ -224,7 +225,7 @@ class GeminiLLM:
 
 def maybe_llm() -> OpenAICompatibleLLM | GeminiLLM | None:
     """OpenAI stays the primary text client. Gemini is used only when that key is empty."""
-    settings = get_settings()
+    settings = ai_settings()
     if settings.openai_api_key:
         return OpenAICompatibleLLM(
             api_key=settings.openai_api_key,

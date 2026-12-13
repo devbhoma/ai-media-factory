@@ -6,6 +6,7 @@ from datetime import timedelta
 from sqlalchemy import select
 
 from app.core.config import get_settings
+from app.core.tenant import ai_settings, bind_channel_id
 from app.core.db import get_session, init_engine
 from app.core.time import utcnow
 from app.api.serialize import snapshot_out
@@ -59,7 +60,7 @@ def research_keywords(db, channel: Channel) -> list[str]:
 
 
 def build_collectors(db, channel: Channel, on_usage=None):
-    settings = get_settings()
+    settings = ai_settings()
     warnings: list[str] = []
     if settings.research_fixtures:
         return [FixtureCollector()], warnings
@@ -143,6 +144,7 @@ def run_snapshot(db, snapshot_id: uuid.UUID, collectors=None, llm="auto") -> Tre
     snapshot = db.get(TrendSnapshot, snapshot_id)
     if snapshot is None:
         raise ValueError("Research run not found")
+    bind_channel_id(db, snapshot.channel_id)
     try:
         _run(db, snapshot, collectors=collectors, llm=llm)
         db.commit()

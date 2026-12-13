@@ -6,6 +6,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.core.errors import AppError
+from app.core.tenant import bind_channel_id
 from app.core.time import as_utc, iso, ist_day_start, ist_month_start, utcnow
 from app.integrations.llm import llm_cost, maybe_llm, LLMError
 from app.models import APIUsage, Channel, Episode, Script, ScriptDraftRun, Story, StoryGenerationRun, TopicIdea
@@ -332,7 +333,7 @@ def run_story_generation(db, run_id: uuid.UUID, llm="auto") -> StoryGenerationRu
         return None
     run = db.get(StoryGenerationRun, run_id, populate_existing=True)
     _emit_run(EventType.STORY_RUN_PROGRESS, run)
-    channel = db.get(Channel, run.channel_id)
+    channel = bind_channel_id(db, run.channel_id)
     try:
         topic = get_topic(db, channel.id, run.topic_id)
         result = generate_for_topic(db, channel, topic, run.requested, llm=llm, run=run, guidance=run.guidance)

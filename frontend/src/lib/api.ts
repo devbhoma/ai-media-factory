@@ -758,16 +758,31 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function login(username: string, password: string) {
-  const response = await fetch(`${API_URL}/api/auth/login`, {
+async function startSession(path: string, body: unknown, fallback: string) {
+  const response = await fetch(`${API_URL}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify(body),
   });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(detailMessage(body, "Login failed"));
-  setToken(body.token);
-  return body as { username: string; token: string };
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(detailMessage(data, fallback));
+  setToken(data.token);
+  return data as { username: string; token: string };
+}
+
+export function login(identifier: string, password: string) {
+  return startSession("/api/auth/login", { identifier, password }, "Login failed");
+}
+
+export function acceptInvitation(body: { token: string; full_name: string; phone: string; password: string }) {
+  return startSession("/api/invitations/accept", body, "Could not create the account");
+}
+
+export async function readInvitation(token: string) {
+  const response = await fetch(`${API_URL}/api/invitations/${encodeURIComponent(token)}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(detailMessage(data, "This invitation is no longer valid"));
+  return data as { email: string };
 }
 
 export async function createWsTicket() {

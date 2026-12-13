@@ -22,7 +22,6 @@ from app.api.serialize import (
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.health import health_status
-from app.core.security import issue_token
 from app.core.time import iso
 from app.models import (
     AIRecommendation,
@@ -67,11 +66,6 @@ MEDIA_TYPES = {
     "captions": "text/plain",
     "audio": "audio/wav",
 }
-
-
-class LoginBody(BaseModel):
-    username: str
-    password: str
 
 
 class SettingsBody(BaseModel):
@@ -185,32 +179,6 @@ def list_characters(db=Depends(get_db), _user: str = Depends(get_current_user)):
         }
         for row in rows
     ]
-
-
-@router.post("/auth/login")
-def login(body: LoginBody, response: Response):
-    from app.core.security import secrets_equal
-
-    settings = get_settings()
-    if not (
-        secrets_equal(body.username, settings.admin_username)
-        and secrets_equal(body.password, settings.admin_password)
-    ):
-        raise AppError("Invalid username or password", 401)
-    token = issue_token(settings.admin_username, settings.auth_secret)
-    response.set_cookie("mf_session", token, httponly=True, samesite="lax", max_age=14 * 24 * 3600, path="/")
-    return {"ok": True, "username": settings.admin_username, "token": token}
-
-
-@router.post("/auth/logout")
-def logout(response: Response, _user: str = Depends(get_current_user)):
-    response.delete_cookie("mf_session", path="/")
-    return {"ok": True}
-
-
-@router.get("/auth/me")
-def me(user: str = Depends(get_current_user)):
-    return {"username": user}
 
 
 @router.get("/overview")

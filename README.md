@@ -34,7 +34,7 @@ source .venv/bin/activate
 
 ```bash
 cp .env.example .env
-# Set AUTH_SECRET and ADMIN_PASSWORD before anyone else can open the dashboard.
+# Set AUTH_SECRET and ENCRYPTION_KEY before anyone else can open the dashboard.
 
 docker compose up -d
 python3 -m venv .venv
@@ -60,7 +60,13 @@ make workers
 
 With `RUN_JOBS_INLINE=true`, the dashboard buttons run work in the API process, so you can use the desk before starting Celery. For daily use set `RUN_JOBS_INLINE=false` and run `make workers` (default queue, a one-at-a-time media queue for renders and uploads, and the beat scheduler). A restart then no longer kills a running render, and a sweeper recovers anything that stops.
 
-Open http://localhost:3000 and sign in with `ADMIN_USERNAME` / `ADMIN_PASSWORD`.
+Create the administrator once, from `backend/` (it asks for a password):
+
+```bash
+../.venv/bin/python -m app.cli create-admin --email you@example.com --name "Your Name" --phone +910000000000
+```
+
+Open http://localhost:3000 and sign in with that email or phone number. Sign-up is invite-only: the administrator invites people from the **Account** page, and each person gets a separate workspace and enters their own AI keys.
 
 Text generation uses `OPENAI_API_KEY` when it is set. If that key is empty and `GEMINI_API_KEY` is set, topic angles and scripts use Gemini instead. Scene art uses Gemini's image model when that plan allows images. If the image quota is closed, scenes are still illustrated rather than drawn as text cards.
 

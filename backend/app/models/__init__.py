@@ -10,6 +10,8 @@ from app.models.entities import (
     ContentProfile,
     ContentTemplate,
     Episode,
+    Invitation,
+    Membership,
     OAuthCredential,
     PerformanceRollup,
     PublishingJob,
@@ -25,7 +27,10 @@ from app.models.entities import (
     TrendItem,
     TrendSnapshot,
     TrendSource,
+    User,
     VideoAnalytics,
+    Workspace,
+    WorkspaceSecret,
 )
 
 __all__ = [
@@ -40,6 +45,8 @@ __all__ = [
     "ContentProfile",
     "ContentTemplate",
     "Episode",
+    "Invitation",
+    "Membership",
     "OAuthCredential",
     "PerformanceRollup",
     "PublishingJob",
@@ -55,5 +62,8 @@ __all__ = [
     "TrendItem",
     "TrendSnapshot",
     "TrendSource",
+    "User",
     "VideoAnalytics",
+    "Workspace",
+    "WorkspaceSecret",
 ]

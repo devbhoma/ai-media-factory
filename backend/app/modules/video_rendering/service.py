@@ -10,6 +10,7 @@ from sqlalchemy import delete, select, update
 
 from app.api.serialize import episode_out
 from app.core.config import ensure_storage, get_settings
+from app.core.tenant import ai_settings, bind_channel_id
 from app.core.db import get_session
 from app.core.errors import AppError
 from app.core.storage_guard import StorageUnavailable, require_storage
@@ -126,6 +127,7 @@ def execute_render(episode_id: str, started_at: str | None = None) -> None:
         if not _is_queued(episode, started_at):
             return
         attempt_started_at = episode.render_started_at
+        bind_channel_id(db, episode.channel_id)
         try:
             try:
                 require_storage()
@@ -191,7 +193,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     script = db.get(Script, episode.script_id)
     channel = current_channel(db)
     parsed = ScriptPayload.model_validate(script.payload)
-    settings = get_settings()
+    settings = ai_settings()
     ffmpeg = settings.resolved_ffmpeg
     ffprobe = settings.resolved_ffprobe
     spoken_lines = [scene.narration for scene in parsed.scenes]

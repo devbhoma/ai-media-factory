@@ -32,8 +32,9 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://media:media@localhost:5432/media_factory"
     redis_url: str = "redis://localhost:6379/0"
     auth_secret: str = "dev-only-change-me"
-    admin_username: str = "admin"
-    admin_password: str = "change-me"
+    # Encrypts stored OAuth tokens and API keys. Falls back to AUTH_SECRET; changing it disconnects accounts.
+    encryption_key: str = ""
+    invitation_ttl_hours: int = 72
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     storage_root: str = ""
     # Mount point of an external drive that holds storage (e.g. /Volumes/MediaSSD). When set,
@@ -77,8 +78,9 @@ class Settings(BaseSettings):
     default_channel_language: str = "hi"
     # Minimum published videos before a pattern (topic, category, format) is trusted for decisions.
     pattern_min_videos: int = 4
-    # YouTube Data API quota per Google Cloud project per day (default 10,000; one upload ≈ 1,650 units).
+    # YouTube Data API quota per Google Cloud project per day (shared units, and a separate daily upload count).
     youtube_daily_quota: int = 10000
+    youtube_daily_uploads: int = 100
     # After a video is published, drop its intermediate audio and scene images after this many days.
     published_asset_retention_days: int = 14
     # Hard ceilings for Celery tasks (seconds); the sweeper recovers anything that dies silently.

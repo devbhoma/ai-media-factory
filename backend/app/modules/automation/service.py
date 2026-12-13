@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import get_settings
+from app.core.tenant import bind_channel_id
 from app.core.errors import AppError
 from app.core.time import IST, iso, ist_day_start, utcnow
 from app.models import AutomationRun, Channel, Script, Story, TopicIdea
@@ -240,7 +241,7 @@ def execute_run(db, run_id: uuid.UUID, *, llm="auto", research: bool | None = No
     run = db.get(AutomationRun, run_id)
     if run is None or run.status not in ("queued",):
         return run
-    channel = db.get(Channel, run.channel_id)
+    channel = bind_channel_id(db, run.channel_id)
     run.status = "running"
     db.commit()
     _emit(EventType.AUTOMATION_STARTED, run)

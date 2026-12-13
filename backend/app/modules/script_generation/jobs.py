@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.serialize import draft_run_out
 from app.core.config import get_settings
+from app.core.tenant import bind_channel_id
 from app.core.db import get_session
 from app.core.errors import AppError
 from app.core.time import utcnow
@@ -193,6 +194,7 @@ def run_draft(db, run_id: uuid.UUID, llm="auto"):
     if claimed.rowcount != 1:
         return None
     run = db.get(ScriptDraftRun, run_id, populate_existing=True)
+    bind_channel_id(db, run.channel_id)
     _emit_draft_event(EventType.SCRIPT_DRAFT_PROGRESS, run)
     try:
         return generate_script(

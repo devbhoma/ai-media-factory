@@ -1,7 +1,8 @@
 """YouTube Data API quota accounting.
 
-The Data API quota is per Google Cloud project and resets at midnight Pacific time.
-Analytics API calls use a separate quota and are not counted here.
+The quota belongs to the Google Cloud project, so it is shared by every workspace, and resets at
+midnight Pacific time. Uploads have their own bucket (100 calls a day by default); other calls such
+as thumbnails share a 10,000 unit bucket. Analytics API calls use a separate quota.
 """
 
 from datetime import datetime, timedelta
@@ -15,7 +16,6 @@ from app.core.time import utcnow
 from app.models import APIUsage
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
-UPLOAD_UNITS = 1600
 THUMBNAIL_UNITS = 50
 
 
@@ -24,36 +24,34 @@ def quota_day_start(now: datetime | None = None) -> datetime:
     return moment.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def quota_used_today(db, now: datetime | None = None) -> float:
-    start = quota_day_start(now)
-    used = db.scalar(
-        select(func.coalesce(func.sum(APIUsage.units), 0)).where(
-            APIUsage.provider == "youtube",
-            APIUsage.created_at >= start,
-            ~APIUsage.operation.like("analytics.%"),
-        )
+def _today(db, column, *where, now=None) -> float:
+    query = select(column).where(
+        APIUsage.provider == "youtube", APIUsage.created_at >= quota_day_start(now), *where
     )
-    return float(used or 0)
+    return float(db.scalar(query.execution_options(all_workspaces=True)) or 0)
 
 
 def quota_status(db, now: datetime | None = None) -> dict:
-    limit = get_settings().youtube_daily_quota
-    used = quota_used_today(db, now)
+    settings = get_settings()
+    used = _today(
+        db, func.coalesce(func.sum(APIUsage.units), 0),
+        ~APIUsage.operation.like("analytics.%"), APIUsage.operation != "search.list", now=now,
+    )
+    uploads = _today(db, func.count(APIUsage.id), APIUsage.operation == "videos.insert", now=now)
     resets = quota_day_start(now) + timedelta(days=1)
     return {
-        "limit": limit,
+        "limit": settings.youtube_daily_quota,
         "used": int(used),
-        "remaining": max(0, int(limit - used)),
-        "uploads_left": max(0, int((limit - used) // (UPLOAD_UNITS + THUMBNAIL_UNITS))),
+        "remaining": max(0, int(settings.youtube_daily_quota - used)),
+        "uploads_left": max(0, int(settings.youtube_daily_uploads - uploads)),
         "resets_at": resets.isoformat(),
     }
 
 
 def ensure_upload_quota(db, now: datetime | None = None) -> None:
-    status = quota_status(db, now)
-    if status["remaining"] < UPLOAD_UNITS + THUMBNAIL_UNITS:
+    if quota_status(db, now)["uploads_left"] <= 0:
         raise AppError(
-            f"YouTube upload quota is used up for today ({status['used']}/{status['limit']} units). "
-            "It resets at midnight Pacific time; the upload will be retried then.",
+            "YouTube upload limit is used up for today. It resets at midnight Pacific time; "
+            "the upload will be retried then.",
             429,
         )

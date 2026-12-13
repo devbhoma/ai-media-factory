@@ -48,7 +48,7 @@ Open `.env` and set at least:
 
 ```bash
 AUTH_SECRET=<a long random string: run `openssl rand -hex 32`>
-ADMIN_PASSWORD=<your dashboard password>
+ENCRYPTION_KEY=<another long random string; keep it safe>
 
 STORAGE_ROOT=/Volumes/MediaSSD/ai-media-factory/storage
 STORAGE_VOLUME=/Volumes/MediaSSD
@@ -84,7 +84,10 @@ The first render with Whisper downloads the `small` model (~500 MB) into `MODELS
 
 ```bash
 docker compose up -d
-cd backend && ../.venv/bin/alembic upgrade head && cd ..
+cd backend && ../.venv/bin/alembic upgrade head
+# first install only: create the administrator (it asks for a password)
+../.venv/bin/python -m app.cli create-admin --email you@example.com --name "Your Name" --phone +910000000000
+cd ..
 ```
 
 Then in three terminal tabs:

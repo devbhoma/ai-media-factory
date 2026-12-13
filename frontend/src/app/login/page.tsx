@@ -6,7 +6,7 @@ import { login } from "@/lib/api";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState("admin");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -31,8 +31,8 @@ export default function LoginPage() {
         <p className="text-xs uppercase tracking-[0.2em] text-muted">Assignment desk</p>
         <h1 className="mb-6 font-display text-5xl leading-none">Media Factory</h1>
         <label className="mb-3 block text-sm">
-          Username
-          <input className="field mt-1" value={username} onChange={(event) => setUsername(event.target.value)} />
+          Email or phone number
+          <input className="field mt-1" autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} />
         </label>
         <label className="mb-4 block text-sm">
           Password

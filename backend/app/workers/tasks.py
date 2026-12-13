@@ -5,6 +5,7 @@ from app.core.config import get_settings
 from sqlalchemy import select
 
 from app.core.db import get_session, init_engine
+from app.core.tenant import bind_channel_id, unbind
 from app.models import Channel
 from app.modules.analytics.service import collect_channel_analytics
 from app.modules.automation.service import execute_run_by_id, scheduled_run_all
@@ -80,10 +81,15 @@ def collect_due_analytics() -> None:
     init_engine()
     db = get_session()
     try:
-        collect_channel_analytics(db)
-    except Exception:
-        logger.exception("scheduled analytics collection failed")
-        db.rollback()
+        for channel_id in db.scalars(select(Channel.id)).all():
+            try:
+                bind_channel_id(db, channel_id)
+                collect_channel_analytics(db)
+            except Exception:
+                logger.exception("scheduled analytics collection failed for channel %s", channel_id)
+                db.rollback()
+            finally:
+                unbind(db)
     finally:
         db.close()
 

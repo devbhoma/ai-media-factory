@@ -2,8 +2,9 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.tenant import bind_channel
 from app.core.time import utcnow
-from app.models import Channel, ContentProfile, OAuthCredential, TrendSource
+from app.models import Channel, ContentProfile, OAuthCredential, TrendSource, Workspace
 from app.modules.channels.defaults import (
     CHANNEL_NAME,
     DEFAULT_DAILY_RENDER_CAP,
@@ -16,11 +17,20 @@ from app.schemas.script import NarrationLanguage
 
 
 def seed_if_needed(db) -> Channel:
+    """The oldest channel, creating a first workspace and channel on an empty database (tests and tools)."""
     channel = db.scalars(select(Channel).order_by(Channel.created_at.asc())).first()
     if channel:
         return channel
+    workspace = Workspace(name="Default workspace", uses_env_keys=True)
+    db.add(workspace)
+    db.flush()
+    return create_channel(db, workspace.id)
+
+
+def create_channel(db, workspace_id, name: str = CHANNEL_NAME) -> Channel:
     channel = Channel(
-        name=CHANNEL_NAME,
+        workspace_id=workspace_id,
+        name=name,
         language=get_settings().default_channel_language,
         made_for_kids=False,
         approval_required=True,
@@ -69,7 +79,19 @@ def seed_if_needed(db) -> Channel:
 
 
 def current_channel(db) -> Channel:
-    return seed_if_needed(db)
+    """The channel this request or job was bound to. Never guesses: an unbound session is a bug."""
+    workspace_id = db.info.get("workspace_id")
+    if workspace_id is None:
+        raise AppError("No workspace selected", 403)
+    channel_id = db.info.get("channel_id")
+    channel = db.get(Channel, channel_id) if channel_id else None
+    if channel is None:
+        channel = db.scalars(
+            select(Channel).where(Channel.workspace_id == workspace_id).order_by(Channel.created_at.asc())
+        ).first()
+    if channel is None:
+        raise AppError("This workspace has no channel yet", 404)
+    return bind_channel(db, channel)
 
 
 def narration_language(channel: Channel) -> NarrationLanguage:
@@ -101,8 +123,8 @@ def youtube_connected(db, channel: Channel) -> bool:
 
 def update_settings(db, payload: dict) -> Channel:
     channel = current_channel(db)
-    if payload.get("made_for_kids") is True:
-        raise AppError("This channel stays general audience. Made for Kids remains off.")
+    if payload.get("made_for_kids") is not None:
+        channel.made_for_kids = bool(payload["made_for_kids"])
     if payload.get("auto_publish_public") is True:
         raise AppError("Public auto-publish stays off until a format is validated.")
     if "name" in payload and payload["name"]:
