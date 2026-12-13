@@ -11,7 +11,8 @@ from statistics import mean
 
 from app.textutil import significant_words
 
-WINDOW_RANK = {"24h": 1, "72h": 2, "7d": 3}
+# Live counters are used only until a settled window exists.
+WINDOW_RANK = {"live": 0, "24h": 1, "72h": 2, "7d": 3}
 
 
 @dataclass
@@ -53,7 +54,7 @@ def build_recommendations(perfs: list[Performance], min_videos: int | None = Non
     latest: dict[str, Performance] = {}
     for perf in perfs:
         current = latest.get(perf.episode_id)
-        if current is None or WINDOW_RANK.get(perf.window, 0) >= WINDOW_RANK.get(current.window, 0):
+        if current is None or WINDOW_RANK.get(perf.window, -1) >= WINDOW_RANK.get(current.window, -1):
             latest[perf.episode_id] = perf
     by_format: dict[str, list[Performance]] = {}
     for perf in latest.values():

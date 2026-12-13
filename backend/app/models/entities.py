@@ -649,6 +649,22 @@ class AutomationRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class ScheduledJobRun(Base):
+    """Last run of each periodic job when the API process schedules them itself (no Celery beat).
+
+    A process claims a due job by moving last_run_at forward in a locked transaction, so two API
+    processes, or a reload, never start the same job twice."""
+
+    __tablename__ = "scheduled_job_runs"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    last_run_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="idle")
+    error: Mapped[str] = mapped_column(Text, default="")
+
+
 class SystemAlert(Base):
     """Something the operator must act on that the system cannot fix by itself.
 

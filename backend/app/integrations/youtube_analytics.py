@@ -70,3 +70,38 @@ class YouTubeAnalyticsClient:
             if len(row) >= 2:
                 points.append({"elapsed": row[0], "ratio": row[1]})
         return points
+
+
+class YouTubeStatsClient:
+    """Live counters from the YouTube Data API. Unlike Analytics reports these have no 2-day lag,
+    so they give a first signal on the day a video goes out. One request covers up to 50 videos."""
+
+    BATCH = 50
+
+    def __init__(self, credentials):
+        self._service = build("youtube", "v3", credentials=credentials, cache_discovery=False, static_discovery=True)
+
+    def statistics(self, video_ids: list[str]) -> tuple[dict[str, dict], int]:
+        """Returns ({video_id: counters}, requests made). Videos YouTube no longer returns are absent."""
+        found: dict[str, dict] = {}
+        requests = 0
+        for start in range(0, len(video_ids), self.BATCH):
+            batch = video_ids[start : start + self.BATCH]
+            response = self._service.videos().list(part="statistics,status", id=",".join(batch), maxResults=self.BATCH).execute()
+            requests += 1
+            for item in response.get("items") or []:
+                stats = item.get("statistics") or {}
+                found[item["id"]] = {
+                    "views": _int(stats.get("viewCount")),
+                    "likes": _int(stats.get("likeCount")),
+                    "comments": _int(stats.get("commentCount")),
+                    "privacy": (item.get("status") or {}).get("privacyStatus") or "",
+                }
+        return found, requests
+
+
+def _int(value) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0

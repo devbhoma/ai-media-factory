@@ -58,7 +58,9 @@ Background workers and the daily schedule (research 06:00, autopilot at its run 
 make workers
 ```
 
-With `RUN_JOBS_INLINE=true`, the dashboard buttons run work in the API process, so you can use the desk before starting Celery. For daily use set `RUN_JOBS_INLINE=false` and run `make workers` (default queue, a one-at-a-time media queue for renders and uploads, and the beat scheduler). A restart then no longer kills a running render, and a sweeper recovers anything that stops.
+With `RUN_JOBS_INLINE=true`, the dashboard buttons run work in the API process, so you can use the desk before starting Celery. The API then also runs the daily schedule itself (analytics 20:00, autopilot, morning research for autopilot channels, cleanup and the stuck-work sweeper); set `INLINE_SCHEDULER=false` to turn that off. Admins can see each job's last run at `GET /api/admin/schedule`.
+
+Analytics needs two Google APIs enabled in the Google Cloud project of your YouTube sign-in: **YouTube Data API v3** (live views, likes, comments) and **YouTube Analytics API** (time viewed, retention; these arrive about two days late). If the second is off, the Inbox shows an alert. For daily use set `RUN_JOBS_INLINE=false` and run `make workers` (default queue, a one-at-a-time media queue for renders and uploads, and the beat scheduler). A restart then no longer kills a running render, and a sweeper recovers anything that stops.
 
 Create the administrator once, from `backend/` (it asks for a password):
 

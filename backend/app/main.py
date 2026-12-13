@@ -1,3 +1,5 @@
+import asyncio
+import contextlib
 import logging
 from contextlib import asynccontextmanager
 
@@ -41,9 +43,18 @@ async def lifespan(_app: FastAPI):
     finally:
         db.close()
     await event_bus.start(connection_manager)
+    from app.workers.inline_scheduler import scheduler_loop, should_run
+
+    stop = asyncio.Event()
+    scheduler = asyncio.create_task(scheduler_loop(stop)) if should_run(settings) else None
     try:
         yield
     finally:
+        stop.set()
+        if scheduler is not None:
+            scheduler.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await scheduler
         await connection_manager.close_all(code=1001, reason="Server shutting down")
         await event_bus.stop()
 

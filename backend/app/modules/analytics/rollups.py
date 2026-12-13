@@ -19,7 +19,7 @@ from app.modules.content_config.options import (
     label,
 )
 
-WINDOW_PREFERENCE = ("7d", "72h", "24h")
+WINDOW_PREFERENCE = ("7d", "72h", "24h", "live")
 PUBLISHED = ("uploaded_private", "unlisted", "scheduled", "public")
 
 

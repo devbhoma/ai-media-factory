@@ -30,7 +30,10 @@ def research_all_channels() -> None:
     db = get_session()
     snapshot_ids: list[str] = []
     try:
-        channels = db.scalars(select(Channel)).all()
+        from app.modules.content_config.service import channel_automation
+
+        # Only channels on autopilot get a morning refresh; others research when someone asks, with their own keys.
+        channels = [channel for channel in db.scalars(select(Channel)).all() if channel_automation(channel).enabled]
         for channel in channels:
             snapshot = open_snapshot(db, channel.id)
             snapshot_ids.append(str(snapshot.id))
