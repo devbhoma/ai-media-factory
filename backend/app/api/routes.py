@@ -707,6 +707,30 @@ def youtube_callback(code: str | None = None, state: str | None = None, error: s
     return RedirectResponse(f"{settings.frontend_origin}/settings?youtube=connected")
 
 
+@router.post("/scripts/{script_id}/storyboard")
+def post_storyboard(script_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    from app.modules.video_rendering.storyboard import build_storyboard
+
+    try:
+        return build_storyboard(db, script_id)
+    except RuntimeError as exc:
+        raise AppError(f"The storyboard could not be made: {exc}", 502) from exc
+
+
+@router.get("/scripts/{script_id}/storyboard")
+def get_storyboard(script_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    from app.modules.video_rendering.storyboard import read_storyboard
+
+    return read_storyboard(db, script_id)
+
+
+@router.get("/scripts/{script_id}/storyboard/{name}")
+def storyboard_file(script_id: uuid.UUID, name: str, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    from app.modules.video_rendering.storyboard import storyboard_picture
+
+    return FileResponse(storyboard_picture(db, script_id, name), media_type="image/jpeg")
+
+
 @router.post("/analytics/collect")
 def post_collect(db=Depends(get_db), _user: str = Depends(get_current_user)):
     return collect_channel_analytics(db)

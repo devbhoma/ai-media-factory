@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Storyboard } from "@/components/storyboard";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -443,6 +444,8 @@ export default function ScriptEditorPage() {
       ) : null}
 
       <div className="space-y-5">
+        <Storyboard scriptId={script.id} version={script.updated_at || ""} />
+
         {/* 1. Video Format & Dedicated Pipeline Configuration */}
         <section className="desk-card space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">

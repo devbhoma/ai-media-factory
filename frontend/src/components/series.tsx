@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Banner, GhostButton, PrimaryButton, StatusBadge } from "@/components/Shell";
+import { AuthedImage } from "@/components/media";
 import { api } from "@/lib/api";
 
 export type Look = {
@@ -26,6 +27,7 @@ export type CastMember = {
   voice: { gender?: string; age?: string };
   look: Look;
   reference_image: string | null;
+  updated_at?: string;
 };
 export type Series = {
   id: string;
@@ -230,6 +232,10 @@ export function SeriesManager() {
         <div className="grid gap-3 md:grid-cols-3">
           {data?.cast.map((member) => (
             <article key={member.id} className="rounded-2xl border border-line p-4 text-sm">
+              {member.reference_image ? (
+                <AuthedImage path={member.reference_image} alt={`${member.name} reference`} version={member.updated_at}
+                  className="mb-2 aspect-[9/16] w-full max-w-[9rem] rounded-xl border border-line object-cover" />
+              ) : null}
               <div className="flex items-center justify-between">
                 <h3 className="font-semibold">{member.name}</h3>
                 <span className="text-xs text-muted">{label(member.rig_type)}</span>
@@ -239,8 +245,12 @@ export function SeriesManager() {
                 <Swatch color={member.look.outfit_color} /> outfit <Swatch color={member.look.skin_color} /> skin
                 {member.voice?.gender ? ` · ${member.voice.gender} ${member.voice.age || ""} voice` : ""}
               </p>
-              <div className="mt-2 flex gap-2">
+              <div className="mt-2 flex flex-wrap gap-2">
                 <GhostButton onClick={() => setCastEdit(member)}>Edit</GhostButton>
+                <GhostButton disabled={!!busy} onClick={() => run(`ref-${member.id}`, () => api(`/api/cast/${member.id}/reference`, { method: "POST" }),
+                  () => `Drew a reference picture of ${member.name}.`)}>
+                  {busy === `ref-${member.id}` ? "Drawing…" : member.reference_image ? "Redraw picture" : "Draw reference picture"}
+                </GhostButton>
               </div>
             </article>
           ))}

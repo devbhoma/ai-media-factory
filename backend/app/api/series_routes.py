@@ -2,6 +2,7 @@ import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import get_current_user, get_db
@@ -142,3 +143,36 @@ def patch_cast(character_id: uuid.UUID, body: CastBody, db=Depends(get_db), _use
 @router.delete("/cast/{character_id}", status_code=204)
 def remove_cast(character_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
     service.delete_cast_member(db, current_channel(db), character_id)
+
+
+@router.post("/cast/{character_id}/reference")
+def make_cast_reference(character_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """Draw (or redraw) the cast member's reference picture with the channel's image provider."""
+    from app.core.errors import AppError
+    from app.modules.image_generation.service import image_provider_for
+    from app.modules.image_generation.storybook import make_reference
+
+    channel = current_channel(db)
+    character = service.get_cast_member(db, channel, character_id)
+    provider = image_provider_for(channel)
+    if not getattr(provider, "real", False):
+        raise AppError("Reference pictures need an image provider: choose Illustrated (free) or OpenAI in Settings.", 422)
+    try:
+        make_reference(provider, character)
+    except RuntimeError as exc:
+        raise AppError(f"The picture could not be made: {exc}", 502) from exc
+    db.commit()
+    db.refresh(character)
+    return cast_out(character)
+
+
+@router.get("/cast/{character_id}/reference")
+def cast_reference(character_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    from pathlib import Path
+
+    from app.core.errors import AppError
+
+    character = service.get_cast_member(db, current_channel(db), character_id)
+    if not character.reference_sheet_path or not Path(character.reference_sheet_path).is_file():
+        raise AppError("No reference picture yet", 404)
+    return FileResponse(character.reference_sheet_path, media_type="image/png")

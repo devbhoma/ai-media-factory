@@ -20,6 +20,7 @@ WORKER_DOWN = "worker_down"
 AUTOMATION_FAILED = "automation_failed"
 PUBLISH_FAILED = "publish_failed"
 ANALYTICS_SETUP = "analytics_setup"
+IMAGE_QUOTA = "image_quota"
 
 
 def raise_alert(

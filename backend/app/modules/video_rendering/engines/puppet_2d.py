@@ -1364,6 +1364,30 @@ def _default_actors(scene: Scene, scene_index: int, cast: dict[str, CharacterSpe
     ]
 
 
+def scene_camera(scene: Scene) -> CameraKeyframes:
+    return scene.camera or CameraKeyframes(
+        start_x=0.47 if scene.motion == "pan_left" else 0.50,
+        start_y=0.54,
+        start_zoom=1.02 if scene.motion != "zoom_out" else 1.14,
+        end_x=0.54 if scene.motion == "pan_left" else 0.50,
+        end_y=0.52,
+        end_zoom=1.12 if scene.motion == "zoom_in" else 1.02,
+    )
+
+
+def scene_shots(scene: Scene, scene_index: int, frames: int, config: RenderConfig, cast: dict[str, CharacterSpec]):
+    """The shots this engine cuts a scene into (the storyboard shows the same ones)."""
+
+    from app.modules.video_rendering.shots import Cam, plan_shots
+
+    cam = scene_camera(scene)
+    return plan_shots(
+        scene, _default_actors(scene, scene_index, cast), frames, config.fps, config.width, config.height,
+        establishing=(Cam(cam.start_x, cam.start_y, cam.start_zoom), Cam(cam.end_x, cam.end_y, cam.end_zoom)),
+        target_s=config.shot_seconds, mode=config.shot_pacing,
+    )
+
+
 def render_puppet_scene(
     *,
     ffmpeg: str,
@@ -1380,38 +1404,36 @@ def render_puppet_scene(
     hook_banner: str = "",
     episode_start_s: float = 0.0,
     cartoon_mode: bool = False,
-) -> None:
-    """Render one articulated 2D or Cartoon animated scene directly into an H.264 clip."""
+    background_image: Path | None = None,
+    capture: list[int] | None = None,
+) -> list[Image.Image] | None:
+    """Render one articulated 2D or Cartoon animated scene directly into an H.264 clip.
+
+    background_image: a painted place (storybook format) used instead of the drawn stage; the drawn
+    sky, clouds and other procedural scenery are then left out.
+    capture: frame numbers to return as pictures instead of encoding a clip (storyboard thumbnails)."""
     w, h, fps = config.width, config.height, config.fps
     sw, sh = stage_bg.size
     actors = _default_actors(scene, scene_index, cast)
     riders = rider_ids(scene.props)
     actor_by_id = {a.character_id: a for a in actors}
     legacy_props = [p for p in scene.props if not is_entity_prop(p)]
-    lips = analyze_wav_lipsync(voice_path, frames, fps)
-    cam = scene.camera or CameraKeyframes(
-        start_x=0.47 if scene.motion == "pan_left" else 0.50,
-        start_y=0.54,
-        start_zoom=1.02 if scene.motion != "zoom_out" else 1.14,
-        end_x=0.54 if scene.motion == "pan_left" else 0.50,
-        end_y=0.52,
-        end_zoom=1.12 if scene.motion == "zoom_in" else 1.02,
-    )
-    from app.modules.video_rendering.shots import Cam, camera_at, plan_shots, supersample_for
+    lips = analyze_wav_lipsync(voice_path if capture is None else None, frames, fps)
+    cam = scene_camera(scene)
+    from app.modules.video_rendering.shots import camera_at, supersample_for
 
-    shots = plan_shots(
-        scene, actors, frames, fps, w, h,
-        establishing=(Cam(cam.start_x, cam.start_y, cam.start_zoom), Cam(cam.end_x, cam.end_y, cam.end_zoom)),
-        target_s=config.shot_seconds, mode=config.shot_pacing,
-    )
+    shots = scene_shots(scene, scene_index, frames, config, cast)
     # Each shot is drawn on a stage sized for its zoom: close-ups are drawn large (sharp), wide shots stay cheap.
     # All positions are normalised, so the same scene draws identically at any stage size.
     stages: dict[float, Image.Image] = {1.0: stage_bg}
 
+    painted = background_image is not None and Path(background_image).is_file()
+
     def stage_for(zoom: float) -> Image.Image:
         factor = supersample_for(zoom)
         if factor not in stages:
-            stages[factor] = build_stage_background(int(w * factor), int(h * factor), bg_spec)
+            stages[factor] = build_stage_background(int(w * factor), int(h * factor), bg_spec,
+                                                    custom_image=background_image if painted else None)
         return stages[factor]
 
     shot_stage = {shot.start: stage_for(max(shot.begin.zoom, shot.finish.zoom)) for shot in shots}
@@ -1432,10 +1454,10 @@ def render_puppet_scene(
         "-c:v", "libx264", "-preset", config.ffmpeg_preset, "-crf", config.ffmpeg_crf,
         "-pix_fmt", "yuv420p", "-an", str(out_path),
     ]
-    proc = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-    assert proc.stdin is not None
+    captured: list[Image.Image] = []
+    proc = None if capture is not None else subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     try:
-        for f in range(frames):
+        for f in (capture if capture is not None else range(frames)):
             pct = f / max(frames - 1, 1)
             eased = _ease(pct)
             t = f / max(1, fps)
@@ -1449,7 +1471,8 @@ def render_puppet_scene(
             draw = ImageDraw.Draw(stage)
 
             # 1. Living animated background elements, then story landmarks (finish line, ramp, house...)
-            draw_environment_motion(draw, sw, sh, bg_spec, t + scene_index * 1.7)
+            if not painted:
+                draw_environment_motion(draw, sw, sh, bg_spec, t + scene_index * 1.7)
             draw_entities_behind(draw, scene.props, sw, sh, pct, t)
 
             # 2. Grounded furniture behind seated characters + Articulated characters (sorted back-to-front by y)
@@ -1519,12 +1542,18 @@ def render_puppet_scene(
                 elapsed_episode_s=episode_start_s + t,
                 scene_pct=pct,
             )
+            if proc is None:
+                captured.append(cropped)
+                continue
             proc.stdin.write(cropped.tobytes())
+        if proc is None:
+            return captured
         proc.stdin.close()
         stderr = proc.stderr.read().decode(errors="replace") if proc.stderr else ""
         if proc.wait(timeout=180) != 0:
             raise RuntimeError(stderr[-600:] or "2D animation ffmpeg encode failed")
+        return None
     finally:
-        if proc.poll() is None:
+        if proc is not None and proc.poll() is None:
             proc.kill()
             proc.wait()
