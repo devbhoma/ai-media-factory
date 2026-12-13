@@ -1,5 +1,7 @@
 import logging
 
+from app.core.config import get_settings
+
 from sqlalchemy import select
 
 from app.core.db import get_session, init_engine
@@ -40,17 +42,28 @@ def research_all_channels() -> None:
             logger.exception("scheduled research failed for %s", snapshot_id)
 
 
-@celery_app.task(name="app.workers.tasks.render_episode")
+_settings = get_settings()
+
+
+@celery_app.task(
+    name="app.workers.tasks.render_episode",
+    soft_time_limit=_settings.render_task_time_limit_s,
+    time_limit=_settings.render_task_time_limit_s + 120,
+)
 def render_episode(episode_id: str, started_at: str | None = None) -> None:
     execute_render(episode_id, started_at)
 
 
-@celery_app.task(name="app.workers.tasks.draft_script")
+@celery_app.task(
+    name="app.workers.tasks.draft_script",
+    soft_time_limit=_settings.llm_task_time_limit_s,
+    time_limit=_settings.llm_task_time_limit_s + 60,
+)
 def draft_script(run_id: str) -> None:
     execute_draft(run_id)
 
 
-@celery_app.task(name="app.workers.tasks.publish_episode_task")
+@celery_app.task(name="app.workers.tasks.publish_episode_task", soft_time_limit=3600, time_limit=3720)
 def publish_episode_task(
     channel_id: str,
     episode_id: str,
@@ -75,7 +88,11 @@ def collect_due_analytics() -> None:
         db.close()
 
 
-@celery_app.task(name="app.workers.tasks.generate_stories_task")
+@celery_app.task(
+    name="app.workers.tasks.generate_stories_task",
+    soft_time_limit=_settings.llm_task_time_limit_s,
+    time_limit=_settings.llm_task_time_limit_s + 60,
+)
 def generate_stories_task(run_id: str) -> None:
     execute_story_run(run_id)
 
@@ -108,3 +125,41 @@ def prune_render_storage() -> dict:
     )
     logger.info("Storage cleanup: %s", result)
     return result
+
+
+@celery_app.task(name="app.workers.tasks.heartbeat_default", expires=55)
+def heartbeat_default() -> None:
+    from app.modules.ops.heartbeat import beat
+
+    beat("default")
+
+
+@celery_app.task(name="app.workers.tasks.heartbeat_media", expires=55)
+def heartbeat_media() -> None:
+    from app.modules.ops.heartbeat import beat
+
+    beat("media")
+
+
+@celery_app.task(name="app.workers.tasks.sweep_stuck_work_task")
+def sweep_stuck_work_task() -> dict:
+    from app.modules.ops.sweeper import sweep_stuck_work
+
+    init_engine()
+    db = get_session()
+    try:
+        return sweep_stuck_work(db)
+    finally:
+        db.close()
+
+
+@celery_app.task(name="app.workers.tasks.prune_published_assets_task")
+def prune_published_assets_task() -> dict:
+    from app.modules.ops.retention import prune_published_assets
+
+    init_engine()
+    db = get_session()
+    try:
+        return prune_published_assets(db)
+    finally:
+        db.close()

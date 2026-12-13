@@ -16,7 +16,8 @@ STORY_SYSTEM = (
     "characters [{name, kind (human|cartoon|animal|robot|fantasy|talking_object|custom), description (appearance, clothing, colours, personality), role}], "
     "setting (environment and time of day), progression (3-6 short beats), conflict, climax, ending (with the twist if any), "
     "estimated_duration_s, target_audience, suggested_production {production_style, visual_style, character_types}, "
-    "content_nature (fiction|factual|mixed), engagement_estimate (0-100, your honest prediction), engagement_rationale. "
+    "content_nature (fiction|factual|mixed), engagement_estimate (0-100, your honest prediction), engagement_rationale, "
+    "language (hi|en: the language in production_preferences unless this premise clearly works better in the other one, for example English wordplay or a global tech topic), language_reason (empty when you keep the default). "
     "Rules: every story needs a different premise, cast and setting from each other and from avoid_titles. "
     "Invent 100% original characters and worlds. Never use trademarked games, franchises, brands, real celebrities, "
     "or copyrighted characters, music, or assets. Follow the production preferences, storytelling styles, character "
@@ -246,4 +247,6 @@ def normalize_brief(raw: dict, *, default_nature: str, default_duration: int) ->
         "content_nature": nature if nature in {"fiction", "factual", "mixed"} else default_nature,
         "engagement_estimate": max(0.0, min(100.0, engagement)),
         "engagement_rationale": str(raw.get("engagement_rationale") or "")[:400],
+        "language": str(raw.get("language") or "").strip().lower()[:8],
+        "language_reason": str(raw.get("language_reason") or "")[:300],
     }

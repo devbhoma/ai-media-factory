@@ -2,58 +2,226 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { api } from "@/lib/api";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { api, clearToken, getInbox, getToken } from "@/lib/api";
+import { formatIST } from "@/lib/labels";
 import {
   getRealtimeClient,
   useConnectionStatus,
+  useRealtimeEvent,
+  useRealtimeReconnect,
   WebSocketProvider,
 } from "@/lib/realtime";
 
-const WORKFLOW_LINKS: Array<[string, string, string]> = [
-  ["/", "Overview", "Home"],
-  ["/topics", "Topics", "1"],
-  ["/stories", "Stories", "2"],
-  ["/scripts", "Scripts", "3"],
-  ["/production", "Production", "4"],
-  ["/publishing", "Publishing", "5"],
+type NavLink = { href: string; label: string; badge?: boolean };
+
+const NAV_GROUPS: Array<{ title: string | null; links: NavLink[] }> = [
+  { title: null, links: [{ href: "/", label: "Inbox", badge: true }] },
+  {
+    title: "Pipeline",
+    links: [
+      { href: "/topics", label: "Topics" },
+      { href: "/stories", label: "Stories" },
+      { href: "/scripts", label: "Scripts" },
+      { href: "/production", label: "Videos" },
+      { href: "/publishing", label: "Publishing" },
+    ],
+  },
+  {
+    title: "Insights",
+    links: [
+      { href: "/analytics", label: "Analytics" },
+      { href: "/calendar", label: "Calendar" },
+    ],
+  },
+  {
+    title: "Setup",
+    links: [
+      { href: "/automation", label: "Autopilot" },
+      { href: "/categories", label: "Categories" },
+      { href: "/templates", label: "Formats" },
+      { href: "/settings", label: "Settings" },
+    ],
+  },
 ];
 
-const LIBRARY_LINKS: Array<[string, string]> = [
-  ["/categories", "Categories"],
-  ["/templates", "Content profiles"],
-];
-
-const STUDIO_LINKS: Array<[string, string]> = [
-  ["/automation", "Automation"],
-  ["/analytics", "Analytics"],
-  ["/calendar", "Calendar"],
-  ["/settings", "Settings"],
-];
-
-function NavGroup({ title, links, pathname }: { title: string; links: Array<[string, string]>; pathname: string }) {
+function NavGroup({
+  title,
+  links,
+  pathname,
+  inboxCount,
+}: {
+  title: string | null;
+  links: NavLink[];
+  pathname: string;
+  inboxCount: number | null;
+}) {
   return (
     <>
-      <p className="hidden px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#a99e8d] lg:mt-5 lg:block">
-        {title}
-      </p>
-      <nav className="flex gap-1 lg:flex-col">
-        {links.map(([href, label]) => {
-          const active = pathname.startsWith(href);
+      {title ? (
+        <p className="hidden px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#a99e8d] lg:mt-5 lg:block">
+          {title}
+        </p>
+      ) : null}
+      <nav className="flex gap-1 lg:flex-col" aria-label={title || "Inbox"}>
+        {links.map((link) => {
+          const active = link.href === "/" ? pathname === "/" : pathname.startsWith(link.href);
           return (
             <Link
-              key={href}
-              href={href}
-              className={`shrink-0 rounded-full px-3 py-2 text-sm transition lg:rounded-xl ${
+              key={link.href}
+              href={link.href}
+              aria-current={active ? "page" : undefined}
+              className={`flex shrink-0 items-center justify-between gap-2 rounded-full px-3 py-2 text-sm transition lg:rounded-xl ${
                 active ? "bg-white/15 font-medium text-white" : "text-[#d7cbb8] hover:bg-white/5"
               }`}
             >
-              {label}
+              <span>{link.label}</span>
+              {link.badge && inboxCount ? (
+                <span
+                  className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-accent px-1.5 text-[11px] font-semibold text-white"
+                  aria-label={`${inboxCount} items need you`}
+                >
+                  {inboxCount > 99 ? "99+" : inboxCount}
+                </span>
+              ) : null}
             </Link>
           );
         })}
       </nav>
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ inbox badge */
+
+type InboxBadgeValue = { count: number | null; setCount: (count: number) => void; refresh: () => void };
+
+const InboxBadgeContext = createContext<InboxBadgeValue>({ count: null, setCount: () => {}, refresh: () => {} });
+
+/** Lets the Inbox page push its fresh count to the nav badge (and ask for a refresh). */
+export function useInboxBadge() {
+  return useContext(InboxBadgeContext);
+}
+
+const INBOX_EVENTS = [
+  "render.completed",
+  "render.failed",
+  "publish.completed",
+  "publish.failed",
+  "script_draft.completed",
+  "script_draft.failed",
+  "script.status_changed",
+  "story.changed",
+  "story_run.completed",
+  "automation.completed",
+  "automation.failed",
+  "research.completed",
+] as const;
+
+function useInboxCount(): InboxBadgeValue {
+  const [count, setCount] = useState<number | null>(null);
+  const refresh = useCallback(() => {
+    getInbox()
+      .then((inbox) => setCount(inbox.counts.needs_me))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refresh();
+    const timer = setInterval(refresh, 60_000);
+    return () => clearInterval(timer);
+  }, [refresh]);
+
+  useRealtimeEvent(INBOX_EVENTS, () => refresh());
+  useRealtimeReconnect(refresh);
+
+  return useMemo(() => ({ count, setCount, refresh }), [count, refresh]);
+}
+
+/* ------------------------------------------------------------------ toasts */
+
+type Toast = { id: string; tone: "good" | "bad"; title: string; body?: string; href?: string };
+
+function useToastFeed() {
+  const [toasts, setToasts] = useState<Toast[]>([]);
+
+  const push = useCallback((toast: Omit<Toast, "id">) => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((current) => [...current.slice(-3), { ...toast, id }]);
+    setTimeout(() => setToasts((current) => current.filter((item) => item.id !== id)), 6000);
+  }, []);
+
+  const dismiss = useCallback((id: string) => setToasts((current) => current.filter((item) => item.id !== id)), []);
+
+  useRealtimeEvent(["render.completed", "render.failed"] as const, (event) => {
+    const episode = event.payload;
+    const ok = event.type === "render.completed";
+    push({
+      tone: ok ? "good" : "bad",
+      title: ok ? "Render finished" : "Render failed",
+      body: episode.title || undefined,
+      href: `/production/${episode.id}`,
+    });
+  });
+
+  useRealtimeEvent(["publish.completed", "publish.failed"] as const, (event) => {
+    const { job, status } = event.payload;
+    const ok = event.type === "publish.completed";
+    push({
+      tone: ok ? "good" : "bad",
+      title: ok ? (job.scheduled_for ? `Scheduled for ${formatIST(job.scheduled_for)}` : "Uploaded to YouTube") : "Upload failed",
+      body: ok ? job.title || undefined : status.error || job.title || undefined,
+      href: `/production/${status.episode_id}`,
+    });
+  });
+
+  useRealtimeEvent(["automation.completed", "automation.failed"] as const, (event) => {
+    const run = event.payload;
+    const ok = event.type === "automation.completed";
+    push({
+      tone: ok ? "good" : "bad",
+      title: ok ? "Autopilot run finished" : "Autopilot run failed",
+      body: ok
+        ? `${run.summary.stories_created ?? 0} stories · ${run.summary.scripts_drafted?.length ?? 0} scripts · ${run.summary.renders_started?.length ?? 0} renders`
+        : run.error || undefined,
+      href: "/automation",
+    });
+  });
+
+  return { toasts, dismiss };
+}
+
+function ToastStack() {
+  const { toasts, dismiss } = useToastFeed();
+  if (!toasts.length) return null;
+  return (
+    <div
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex flex-col gap-2 p-3 sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-80 sm:p-0"
+      aria-live="polite"
+    >
+      {toasts.map((toast) => (
+        <div
+          key={toast.id}
+          className={`pointer-events-auto flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm shadow-desk ${
+            toast.tone === "good" ? "border-good/30 bg-[#eef8f2] text-good" : "border-bad/30 bg-[#fff1f2] text-bad"
+          }`}
+          role="status"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">{toast.title}</p>
+            {toast.body ? <p className="mt-0.5 line-clamp-2 text-xs text-ink/80">{toast.body}</p> : null}
+            {toast.href ? (
+              <Link className="mt-1 inline-block text-xs font-medium underline" href={toast.href} onClick={() => dismiss(toast.id)}>
+                Open
+              </Link>
+            ) : null}
+          </div>
+          <button type="button" className="text-lg leading-none text-ink/50 hover:text-ink" aria-label="Dismiss" onClick={() => dismiss(toast.id)}>
+            ×
+          </button>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -101,15 +269,13 @@ function ConnectionBadge() {
 }
 
 export function Shell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [name, setName] = useState("Curiosity Desk");
   const [videoType, setVideoType] = useState("2d_animated");
 
   useEffect(() => {
-    const token = sessionStorage.getItem("mf_token");
-    if (!token) {
+    if (!getToken()) {
       router.replace("/login");
       return;
     }
@@ -129,51 +295,41 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <WebSocketProvider>
+      <StudioFrame name={name} videoType={videoType}>
+        {children}
+      </StudioFrame>
+    </WebSocketProvider>
+  );
+}
+
+function StudioFrame({ name, videoType, children }: { name: string; videoType: string; children: React.ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const badge = useInboxCount();
+
+  return (
+    <InboxBadgeContext.Provider value={badge}>
       <div className="min-h-screen lg:grid lg:grid-cols-[250px_1fr]">
-        <aside className="sticky top-0 z-10 flex gap-2 overflow-x-auto bg-sidebar px-4 py-4 text-paper lg:flex-col lg:gap-1 lg:overflow-visible lg:px-5 lg:py-7">
-          <div className="mr-6 shrink-0 lg:mb-6 lg:mr-0">
-            <p className="text-[11px] uppercase tracking-[0.22em] text-[#d7cbb8]">AI Media Factory</p>
-            <p className="font-display text-3xl leading-none text-[#f6f1e6]">{name}</p>
-            <p className="mt-2 inline-block rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-[#e7dcc8]">
+        <aside className="sticky top-0 z-20 flex items-center gap-2 overflow-x-auto bg-sidebar px-3 py-2.5 text-paper lg:h-screen lg:flex-col lg:items-stretch lg:gap-1 lg:overflow-y-auto lg:px-5 lg:py-7">
+          <div className="mr-2 shrink-0 lg:mb-6 lg:mr-0">
+            <p className="hidden text-[11px] uppercase tracking-[0.22em] text-[#d7cbb8] lg:block">AI Media Factory</p>
+            <p className="font-display text-lg leading-none text-[#f6f1e6] lg:text-3xl">{name}</p>
+            <p className="mt-2 hidden rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-[#e7dcc8] lg:inline-block">
               Default: {VIDEO_TYPE_LABELS[videoType] || videoType}
             </p>
           </div>
 
-          <p className="hidden px-3 text-[10px] font-semibold uppercase tracking-[0.2em] text-[#a99e8d] lg:mt-2 lg:block">
-            Pipeline
-          </p>
-          <nav className="flex gap-1 lg:flex-col">
-            {WORKFLOW_LINKS.map(([href, label, step]) => {
-              const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  className={`flex shrink-0 items-center justify-between rounded-full px-3 py-2 text-sm transition lg:rounded-xl ${
-                    active ? "bg-white/15 font-medium text-white" : "text-[#d7cbb8] hover:bg-white/5"
-                  }`}
-                >
-                  <span>{label}</span>
-                  {step !== "Home" ? (
-                    <span className="ml-2 hidden h-5 w-5 items-center justify-center rounded-full bg-white/10 text-[11px] lg:inline-flex">
-                      {step}
-                    </span>
-                  ) : null}
-                </Link>
-              );
-            })}
-          </nav>
+          {NAV_GROUPS.map((group) => (
+            <NavGroup key={group.title || "inbox"} title={group.title} links={group.links} pathname={pathname} inboxCount={badge.count} />
+          ))}
 
-          <NavGroup title="Library" links={LIBRARY_LINKS} pathname={pathname} />
-          <NavGroup title="Studio" links={STUDIO_LINKS} pathname={pathname} />
-
-          <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0 lg:mt-auto lg:flex-col lg:items-stretch">
+          <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0 lg:mt-auto lg:flex-col lg:items-stretch lg:pt-6">
             <ConnectionBadge />
             <button
               className="shrink-0 rounded-full border border-white/15 px-3 py-2 text-sm text-[#d7cbb8] hover:bg-white/10"
               onClick={() => {
                 getRealtimeClient().disconnect();
-                sessionStorage.removeItem("mf_token");
+                clearToken();
                 router.replace("/login");
               }}
               type="button"
@@ -182,9 +338,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         </aside>
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-8 sm:py-8">{children}</main>
+        <main className="mx-auto w-full max-w-6xl px-4 py-6 pb-24 sm:px-8 sm:py-8">{children}</main>
       </div>
-    </WebSocketProvider>
+      <ToastStack />
+    </InboxBadgeContext.Provider>
   );
 }
 
@@ -207,39 +364,6 @@ export function PageHeader({
         {subtitle ? <p className="mt-1 max-w-2xl text-sm text-muted">{subtitle}</p> : null}
       </div>
       {action ? <div className="flex flex-wrap items-center gap-2">{action}</div> : null}
-    </div>
-  );
-}
-
-export function WorkflowBar({ activeStep }: { activeStep: 1 | 2 | 3 | 4 | 5 }) {
-  const steps: Array<{ step: 1 | 2 | 3 | 4 | 5; label: string; href: string }> = [
-    { step: 1, label: "1. Topics", href: "/topics" },
-    { step: 2, label: "2. Stories", href: "/stories" },
-    { step: 3, label: "3. Script & Storyboard", href: "/scripts" },
-    { step: 4, label: "4. Animate & Render", href: "/production" },
-    { step: 5, label: "5. Approve & Publish", href: "/publishing" },
-  ];
-  return (
-    <div className="mb-5 grid gap-2 sm:grid-cols-5">
-      {steps.map((item) => {
-        const current = item.step === activeStep;
-        const done = item.step < activeStep;
-        return (
-          <Link
-            key={item.step}
-            href={item.href}
-            className={`rounded-2xl border px-3.5 py-2.5 text-xs font-medium transition ${
-              current
-                ? "border-accent bg-accent/10 text-ink"
-                : done
-                  ? "border-good/30 bg-[#eef8f2] text-good"
-                  : "border-line bg-card/70 text-muted hover:border-ink/40"
-            }`}
-          >
-            {item.label}
-          </Link>
-        );
-      })}
     </div>
   );
 }

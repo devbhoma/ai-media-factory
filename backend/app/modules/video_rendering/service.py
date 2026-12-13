@@ -405,10 +405,11 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     else:
                         _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
                         locked_prompt = build_locked_image_prompt(scene, bg_spec)
-                        cost += provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        image_cost = provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        cost += image_cost
                         record_usage(
                             db, channel_id=channel.id, episode_id=episode.id, provider=provider.name,
-                            operation="image", units=1, estimated_cost_usd=cost, detail={"scene": index, "pipeline": "image_to_video", "attempt": attempt},
+                            operation="image", units=1, estimated_cost_usd=image_cost, detail={"scene": index, "pipeline": "image_to_video", "attempt": attempt},
                         )
                     if first_picture is None:
                         first_picture = image_path
@@ -446,13 +447,14 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     else:
                         _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
                         locked_prompt = build_locked_image_prompt(scene, bg_spec)
-                        cost += provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        image_cost = provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        cost += image_cost
                         if first_picture is None:
                             first_picture = image_path
                         last_picture = image_path
                         record_usage(
                             db, channel_id=channel.id, episode_id=episode.id, provider=provider.name,
-                            operation="image", units=1, estimated_cost_usd=cost, detail={"scene": index, "attempt": attempt},
+                            operation="image", units=1, estimated_cost_usd=image_cost, detail={"scene": index, "attempt": attempt},
                         )
                     _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
                     overlay = None
@@ -655,6 +657,15 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             payload=episode_out(episode, script.title if script else None),
         )
     )
+    if report["passed"]:
+        # Autopilot release: publish now if allowed, otherwise record why the video waits in the Inbox.
+        try:
+            from app.modules.autopilot.release import after_render
+
+            after_render(db, episode.id)
+        except Exception:
+            logger.exception("Release step failed for episode %s; it stays in the Inbox", episode.id)
+            db.rollback()
 
 
 PROCEDURAL_ENGINES = {"2d_puppet", "cartoon_2d", "3d_scene", "motion_graphic"}

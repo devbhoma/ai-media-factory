@@ -14,7 +14,34 @@ celery_app.conf.update(
     enable_utc=True,
     task_track_started=True,
     imports=["app.workers.tasks"],
+    # One long job at a time per worker process; renders/uploads get their own queue so a
+    # 20-minute render never blocks research, scripts or the sweeper.
+    worker_prefetch_multiplier=1,
+    task_default_queue="default",
+    task_routes={
+        "app.workers.tasks.render_episode": {"queue": "media"},
+        "app.workers.tasks.publish_episode_task": {"queue": "media"},
+        "app.workers.tasks.heartbeat_media": {"queue": "media"},
+    },
+    broker_transport_options={"visibility_timeout": 4 * 3600},
     beat_schedule={
+        "heartbeat-default": {
+            "task": "app.workers.tasks.heartbeat_default",
+            "schedule": 60.0,
+        },
+        "heartbeat-media": {
+            "task": "app.workers.tasks.heartbeat_media",
+            "schedule": 60.0,
+            "options": {"queue": "media", "expires": 55},
+        },
+        "sweep-stuck-work": {
+            "task": "app.workers.tasks.sweep_stuck_work_task",
+            "schedule": crontab(minute="*/5"),
+        },
+        "published-asset-retention": {
+            "task": "app.workers.tasks.prune_published_assets_task",
+            "schedule": crontab(hour=3, minute=45),
+        },
         "daily-research": {
             "task": "app.workers.tasks.research_all_channels",
             "schedule": crontab(hour=6, minute=0),

@@ -255,3 +255,15 @@ def test_puppet_engine_draws_vehicle_with_rider(monkeypatch):
         if abs(px[0] - truck_rgb[0]) < 30 and abs(px[1] - truck_rgb[1]) < 30 and abs(px[2] - truck_rgb[2]) < 30
     )
     assert near > 400, "the truck should be clearly visible in the frame"
+
+
+def test_same_premise_with_a_new_title_is_a_duplicate_across_topics():
+    from app.modules.stories.similarity import Known, assess, premise_vector
+    from app.textutil import tokenize
+
+    old = ("Bolt's Mall Escape", "A nervous delivery robot gets lost in a giant shopping mall and must find its way out before closing time. It discovers the escalator is its greatest enemy.")
+    known = [Known("x", old[0], set(), tokenize(old[0]), False, premise_vector(old[1]))]
+    reworded = assess("Trapped After Hours", "A nervous delivery robot gets stuck inside a huge shopping mall and has to escape before it closes. The escalator turns out to be its biggest enemy.", set(), known)
+    assert reworded.duplicate and "Same premise" in reworded.reason
+    different = assess("Ember Bakes", "A tiny dragon who cannot breathe fire enters a baking contest and accidentally toasts the judges bread, winning first prize.", set(), known)
+    assert not different.duplicate

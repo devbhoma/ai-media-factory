@@ -15,7 +15,7 @@ from app.integrations.llm import extract_json, llm_cost, maybe_llm
 from app.models import AIRecommendation, Channel, Character, Episode, Script, ScriptDraftRun, Story, TopicIdea
 from app.modules.channels.service import channel_profile, current_channel, narration_language
 from app.modules.costs.service import record_usage
-from app.modules.video_types import default_render_config, get_pipeline_spec, resolve_video_type
+from app.modules.video_types import default_render_config, get_pipeline_spec
 from app.modules.video_types.story_planner import plan_story_assets
 from app.realtime import EventType, build_event, publish_event
 from app.schemas.script import NarrationLanguage, ScriptPayload
@@ -31,7 +31,7 @@ SCRIPT_SYSTEM_BASE = (
     "For Hindi write everyday Devanagari, including speakable forms of numbers and technical terms. "
     "For English use plain spoken English. Follow the supplied audience, visual style, video type, and voice style. "
     "Open with an intriguing story hook within two seconds, build rising action with character interactions, deliver a clear climax, and end with a satisfying resolution. "
-    "Aim for 6 to 9 scenes totaling 28 to 48 seconds at a natural speaking pace. "
+    "Aim for 6 to 9 scenes totaling 28 to 48 seconds at a natural speaking pace, unless the brief gives another duration range (never above 58 seconds for a Short). "
     "Define original characters in characters: [{id, name, role, rig_type, costume, outfit_color, accent, skin_color, hair_style, hair_color, accessory, personality, appearance_prompt}]. "
     "Pick rig_type accurately from: human, child, elder, doctor, scientist, detective, gamer, stylized_hero, robot, alien, bear, rabbit, bird, owl, lion, tiger, elephant, fox, deer, frog, monkey, cat, dog. "
     "Pick costume from: casual, doctor_coat, lab_coat, detective_coat, uniform, cape, apron, armor, scarf_outfit, none. "
@@ -117,6 +117,37 @@ VOICE_PERFORMANCE_GUIDANCE = (
 )
 
 
+def _format_choice(db, channel, requested: str | None, *, explicit, configured, sources: dict, series: str, title: str, seed: str) -> dict:
+    """Which video format this script uses, and why (shown in the UI and used by analytics)."""
+
+    from app.modules.video_types import RENDERABLE_VIDEO_TYPES
+    from app.modules.video_types.chooser import choose_video_type
+
+    if requested in RENDERABLE_VIDEO_TYPES:
+        if explicit:
+            return {"video_type": requested, "basis": "request", "reason": "Chosen for this draft"}
+        if configured:
+            source = sources.get("production_style") or {}
+            return {"video_type": requested, "basis": source.get("kind", "config"),
+                    "reason": f"Set by {source.get('name', 'the format settings')}"}
+        return {"video_type": requested, "basis": "channel", "reason": "Channel default format"}
+    return choose_video_type(db, channel, series=series, title=title, seed=seed)
+
+
+def _pattern_detail(kind: str, payload: dict) -> str:
+    """The concrete evidence behind a recommendation, so the model sees the winning hook itself."""
+
+    if kind == "hook" and (payload.get("hooks") or payload.get("hook")):
+        hooks = [str(item)[:200] for item in (payload.get("hooks") or [payload["hook"]])][:3]
+        quoted = " | ".join(f'"{item}"' for item in hooks)
+        return f" Best-retained opening lines (copy their rhythm and tension, not their words): {quoted}"
+    if kind == "structure" and payload.get("beats"):
+        return " Winning beat order: " + " → ".join(str(b) for b in payload["beats"][:8])
+    if kind == "topic_seed" and payload.get("keywords"):
+        return " Audience keywords: " + ", ".join(str(k) for k in payload["keywords"][:6])
+    return ""
+
+
 def pattern_brief(db, channel_id: uuid.UUID) -> str:
     lines = []
     for kind in ("structure", "hook", "topic_seed"):
@@ -129,7 +160,7 @@ def pattern_brief(db, channel_id: uuid.UUID) -> str:
             .order_by(AIRecommendation.created_at.desc())
         ).first()
         if recommendation:
-            lines.append(f"{kind}: {recommendation.summary}")
+            lines.append(f"{kind}: {recommendation.summary}{_pattern_detail(kind, recommendation.payload or {})}")
     if not lines:
         return "No performance pattern yet. Invent a fresh angle."
     return "Borrow the pattern, never the previous title.\n" + "\n".join(lines)
@@ -240,11 +271,13 @@ def generate_script(
         or getattr(channel, "default_video_type", "2d_animated")
     )
     subject = story.title if story else topic.title
-    resolved_video_type = resolve_video_type(
-        requested_type,
-        series=topic.series or "",
-        title=subject or "",
+    format_choice = _format_choice(
+        db, channel, requested_type, explicit=video_type or (render_config or {}).get("video_type"),
+        configured=configured_type, sources=resolve_config(db, channel, topic=topic, story=story)["sources"],
+        series=topic.series or "", title=subject or "", seed=str(story.id if story else topic.id),
     )
+    resolved_video_type = format_choice["video_type"]
+    content_config = {**content_config, "format_choice": format_choice}
     merged_rc = {**render_config_for(db, channel, content_config), **(render_config or {})}
     resolved_render_config = default_render_config(
         merged_rc,
@@ -646,7 +679,7 @@ def _normalize_model_script(
             "format": "short",
             "generator": "llm",
             "scenes": scenes,
-            "duration_target_seconds": min(40, max(28, int(payload.get("duration_target_seconds") or 34))),
+            "duration_target_seconds": min(58, max(15, int(payload.get("duration_target_seconds") or 34))),
             "voice": {
                 "tone": str(voice.get("tone") or "conversational"),
                 "speed": str(voice.get("speed") or "natural"),
@@ -719,7 +752,7 @@ def _from_model(
             provider=getattr(result, "provider", "openai"),
             operation="script",
             units=result.input_tokens + result.output_tokens,
-            estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens),
+            estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None)),
             detail={"model": result.model, "topic_id": str(topic.id)},
         )
         report("checking")

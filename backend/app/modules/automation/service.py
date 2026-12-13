@@ -180,22 +180,33 @@ def _select(candidates: list[dict], slots: int, explore_ratio: float) -> list[di
 # ---------------------------------------------------------------- execution
 
 def _auto_accept(db, channel: Channel, settings, needed: int) -> list[dict]:
+    """Accept the strongest new research topics; top up from the evergreen catalog when research is thin."""
+
     if not settings.auto_accept_topics or needed <= 0:
         return []
     index = CategoryIndex.load(db, channel.id)
-    rows = db.scalars(select(TopicIdea).where(
+    accepted = []
+
+    def take(rows, source: str) -> None:
+        for topic in rows:
+            if len(accepted) >= needed:
+                return
+            if topic.category_id and not index.automation_allowed(topic.category_id):
+                continue
+            topic.status = "accepted"
+            topic.automation = {**(topic.automation or {}), "enabled": True}
+            accepted.append({"topic_id": str(topic.id), "title": topic.title, "score": topic.latest_score, "source": source})
+
+    take(db.scalars(select(TopicIdea).where(
         TopicIdea.channel_id == channel.id, TopicIdea.status == "new",
         TopicIdea.latest_score >= settings.auto_accept_min_score,
-    ).order_by(TopicIdea.latest_score.desc()).limit(needed * 3)).all()
-    accepted = []
-    for topic in rows:
-        if topic.category_id and not index.automation_allowed(topic.category_id):
-            continue
-        topic.status = "accepted"
-        topic.automation = {**(topic.automation or {}), "enabled": True}
-        accepted.append({"topic_id": str(topic.id), "title": topic.title, "score": topic.latest_score})
-        if len(accepted) >= needed:
-            break
+        ~TopicIdea.cluster_key.like("catalog-%"),
+    ).order_by(TopicIdea.latest_score.desc()).limit(needed * 3)).all(), "research")
+    if settings.catalog_fallback and len(accepted) < needed:
+        take(db.scalars(select(TopicIdea).where(
+            TopicIdea.channel_id == channel.id, TopicIdea.status == "new",
+            TopicIdea.cluster_key.like("catalog-%"),
+        ).order_by(TopicIdea.latest_score.desc(), TopicIdea.first_seen_at.asc()).limit(needed * 3)).all(), "catalog")
     db.commit()
     return accepted
 
@@ -225,7 +236,7 @@ def start_run(db, channel: Channel, *, trigger: str = "manual") -> tuple[Automat
     return run, True
 
 
-def execute_run(db, run_id: uuid.UUID, *, llm="auto") -> AutomationRun:
+def execute_run(db, run_id: uuid.UUID, *, llm="auto", research: bool | None = None) -> AutomationRun:
     run = db.get(AutomationRun, run_id)
     if run is None or run.status not in ("queued",):
         return run
@@ -234,7 +245,7 @@ def execute_run(db, run_id: uuid.UUID, *, llm="auto") -> AutomationRun:
     db.commit()
     _emit(EventType.AUTOMATION_STARTED, run)
     try:
-        summary = _execute(db, channel, llm=llm)
+        summary = _execute(db, channel, llm=llm, research=research)
         run = db.get(AutomationRun, run_id, populate_existing=True)
         run.summary = summary
         run.status = "completed"
@@ -244,6 +255,10 @@ def execute_run(db, run_id: uuid.UUID, *, llm="auto") -> AutomationRun:
         run = db.get(AutomationRun, run_id, populate_existing=True)
         run.status = "failed"
         run.error = exc.message if isinstance(exc, AppError) else f"{type(exc).__name__}: automation stopped. See server logs."
+        from app.modules.ops.alerts import AUTOMATION_FAILED, safe_raise_alert
+
+        safe_raise_alert(db, kind=AUTOMATION_FAILED, channel_id=run.channel_id, severity="error",
+                         message=f"Today's autopilot run failed: {run.error}", detail={"run_id": str(run.id)}, commit=False)
     run.finished_at = utcnow()
     db.commit()
     db.refresh(run)
@@ -251,8 +266,48 @@ def execute_run(db, run_id: uuid.UUID, *, llm="auto") -> AutomationRun:
     return run
 
 
-def _execute(db, channel: Channel, *, llm="auto") -> dict:
+def _over_budget(db, channel: Channel, settings) -> bool:
+    if not settings.monthly_budget_usd:
+        return False
+    spent = month_spend(db, channel.id)
+    if spent < settings.monthly_budget_usd:
+        return False
+    from app.modules.ops.alerts import BUDGET, raise_alert
+
+    raise_alert(
+        db, kind=BUDGET, channel_id=channel.id, severity="warning",
+        message=f"Monthly budget reached (${spent:.2f} of ${settings.monthly_budget_usd:.2f}). Autopilot paused paid steps until next month or a higher budget.",
+        detail={"spent_usd": round(spent, 4), "budget_usd": settings.monthly_budget_usd},
+    )
+    return True
+
+
+def _research_first(db, channel: Channel, settings, research: bool | None, llm) -> dict | None:
+    """Run today's trend research inside the autopilot run when it has not happened yet."""
+
+    if not (settings.research_first if research is None else research):
+        return None
+    from app.models import TrendSnapshot
+    from app.modules.trend_research.service import open_snapshot, run_snapshot
+
+    done = db.scalars(select(TrendSnapshot).where(
+        TrendSnapshot.channel_id == channel.id, TrendSnapshot.started_at >= ist_day_start(),
+        TrendSnapshot.status.in_(("running", "completed", "partial")),
+    )).first()
+    if done is not None:
+        return {"snapshot_id": str(done.id), "ran": False}
+    snapshot = open_snapshot(db, channel.id)
+    try:
+        snapshot = run_snapshot(db, snapshot.id, llm=llm)
+    except Exception as exc:
+        logger.exception("autopilot research failed")
+        return {"snapshot_id": str(snapshot.id), "ran": True, "error": str(exc)[:300]}
+    return {"snapshot_id": str(snapshot.id), "ran": True, "status": snapshot.status, "topics": snapshot.topic_count}
+
+
+def _execute(db, channel: Channel, *, llm="auto", research: bool | None = None) -> dict:
     settings = channel_automation(channel)
+    research_result = _research_first(db, channel, settings, research, llm)
     rollup_count = compute_rollups(db, channel)
     current = plan(db, channel)
     accepted = _auto_accept(db, channel, settings, settings.max_topics_per_run - len(current["selected"]))
@@ -262,9 +317,13 @@ def _execute(db, channel: Channel, *, llm="auto") -> dict:
     decisions = []
     skipped = []
     cost = 0.0
+    budget_stop = False
     for item in current["selected"]:
         if item["count"] <= 0:
             continue
+        if _over_budget(db, channel, settings):
+            budget_stop = True
+            break
         topic = db.get(TopicIdea, uuid.UUID(item["topic_id"]))
         try:
             result = generate_for_topic(db, channel, topic, item["count"], llm=llm)
@@ -275,20 +334,26 @@ def _execute(db, channel: Channel, *, llm="auto") -> dict:
         created.extend(result["stories"])
         decisions.append({**item, "created": len(result["stories"]), "duplicates_skipped": result["skipped"]})
     approved = _auto_approve(db, channel, settings, created, current["selected"])
-    scripted = _auto_script(db, channel, settings, current["selected"])
-    produced = _auto_produce(db, channel, settings, scripted)
+    scripted = [] if budget_stop else _auto_script(db, channel, settings, current["selected"], llm=llm)
+    produced, held = ([], []) if budget_stop else _auto_produce(db, channel, settings, scripted, llm=llm)
+    if settings.auto_publish:
+        publishing = "Auto-publish is on: videos that pass QC and fact checks go to the next publish slot."
+    else:
+        publishing = "Auto-publish is off: finished videos wait in the Inbox for Approve & schedule."
     return {
+        "research": research_result,
         "rollups": rollup_count,
         "topics_accepted": accepted,
         "decisions": decisions,
         "skipped": skipped,
-        "notes": current["notes"],
+        "notes": current["notes"] + (["Monthly budget reached: stopped before paid steps."] if budget_stop else []),
         "stories_created": len(created),
         "stories_approved": approved,
         "scripts_drafted": [item["script_id"] for item in scripted],
         "renders_started": produced,
+        "scripts_held": held,
         "cost_usd": round(cost, 6),
-        "publishing": "Publishing stays manual: every upload needs your approval.",
+        "publishing": publishing,
     }
 
 
@@ -308,24 +373,30 @@ def _auto_approve(db, channel, settings, created: list[Story], selected: list[di
     return approved
 
 
-def _auto_script(db, channel, settings, selected: list[dict]) -> list[dict]:
+def _auto_script(db, channel, settings, selected: list[dict], *, llm="auto") -> list[dict]:
     from app.modules.script_generation.jobs import queue_draft, run_draft
 
-    topics = {item["topic_id"] for item in selected if item["auto_script"] or settings.auto_script}
-    if not topics:
+    if settings.max_scripts_per_run <= 0:
         return []
+    topics = {item["topic_id"] for item in selected if item["auto_script"] or settings.auto_script}
     scripted_ids = select(Script.story_id).where(Script.story_id.is_not(None))
-    candidates = db.scalars(select(Story).where(
-        Story.channel_id == channel.id, Story.status == "approved",
-        Story.topic_id.in_([uuid.UUID(t) for t in topics]), Story.id.not_in(scripted_ids),
-    ).order_by(Story.priority_score.desc())).all()
+    query = select(Story).where(
+        Story.channel_id == channel.id, Story.status == "approved", Story.id.not_in(scripted_ids),
+    )
+    if not settings.auto_script:
+        if not topics:
+            return []
+        query = query.where(Story.topic_id.in_([uuid.UUID(t) for t in topics]))
+    candidates = db.scalars(query.order_by(Story.priority_score.desc())).all()
     drafted = []
     for story in candidates:
+        if len(drafted) >= settings.max_scripts_per_run or _over_budget(db, channel, settings):
+            break
         try:
             run, created = queue_draft(db, story.topic_id, story_id=story.id)
             if not created:
                 continue
-            script = run_draft(db, run.id)
+            script = run_draft(db, run.id, llm=llm)
         except AppError as exc:
             if exc.status_code == 429:
                 break
@@ -335,30 +406,47 @@ def _auto_script(db, channel, settings, selected: list[dict]) -> list[dict]:
     return drafted
 
 
-def _auto_produce(db, channel, settings, drafted: list[dict]) -> list[str]:
-    """Approve and render drafted scripts only when the channel does not require human script review."""
+def _auto_produce(db, channel, settings, drafted: list[dict], *, llm="auto") -> tuple[list[str], list[dict]]:
+    """Approve drafted scripts (after an automatic fact check) and render them.
 
-    if not settings.auto_produce or channel.approval_required or not drafted:
-        return []
+    Rendering is not the gate any more: the release step decides whether a finished video publishes
+    itself or waits in the Inbox. Scripts that cannot be approved automatically wait in the Inbox too.
+    """
+
+    if not settings.auto_produce or not drafted:
+        return [], []
+    from app.modules.autopilot.fact_check import review_facts
     from app.modules.script_generation.service import approve_script
     from app.modules.video_rendering.service import begin_render, enqueue_render, execute_render
 
-    started = []
+    started, held = [], []
     for item in drafted:
-        script = db.get(Script, uuid.UUID(item["script_id"]))
-        if script is None or (script.payload or {}).get("fact_claims"):
+        if len(started) >= settings.max_renders_per_run or _over_budget(db, channel, settings):
+            held.append({"script_id": item["script_id"], "reason": "Render limit for this run reached"})
             continue
+        script = db.get(Script, uuid.UUID(item["script_id"]))
+        if script is None or script.status != "draft":
+            continue
+        review = review_facts(db, script, settings.fact_check, llm=llm)
         try:
-            approve_script(db, script.id, facts_acknowledged=False)
+            approve_script(db, script.id, facts_acknowledged=True)
+        except AppError as exc:
+            held.append({"script_id": str(script.id), "reason": exc.message})
+            continue
+        script = db.get(Script, script.id, populate_existing=True)
+        script.payload = {**(script.payload or {}), "fact_review": review}
+        db.commit()
+        try:
             episode = begin_render(db, script.id)
         except AppError as exc:
+            held.append({"script_id": str(script.id), "reason": exc.message})
             if exc.status_code == 429:
                 break
             continue
         runner = execute_render if get_settings().run_jobs_inline else enqueue_render
         runner(str(episode.id), iso(episode.render_started_at))
         started.append(str(episode.id))
-    return started
+    return started, held
 
 
 def latest_runs(db, channel_id: uuid.UUID, limit: int = 20) -> list[AutomationRun]:
