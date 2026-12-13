@@ -264,8 +264,12 @@ function StatusStrip({ inbox, ops, monthCost }: { inbox: Inbox | null; ops: OpsS
     },
     {
       label: "Workers",
-      value: ops ? (ops.workers.inline ? "Inline" : workersOk ? "Running" : "Down") : "–",
-      hint: ops ? (deadQueues.length ? `Not responding: ${deadQueues.join(", ")}` : ops.workers.error || "All queues alive") : undefined,
+      value: ops ? (ops.workers.inline ? "In the app" : workersOk ? "Running" : "Down") : "–",
+      hint: ops
+        ? ops.workers.inline
+          ? "Jobs and the daily schedule run inside the app"
+          : deadQueues.length ? `Not responding: ${deadQueues.join(", ")}` : ops.workers.error || "All queues alive"
+        : undefined,
       tone: ops ? (workersOk ? "good" : "bad") : undefined,
     },
     {

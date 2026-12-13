@@ -7,6 +7,7 @@ import { ActualBadge, CategoryPicker, ConfigSummary, ContentConfigForm, pathLabe
 import { api, Category, ContentConfig } from "@/lib/api";
 import { useRealtimeEvent } from "@/lib/realtime";
 
+import { ChannelTabs } from "@/components/ChannelTabs";
 const CONTENT_TYPES = ["entertainment", "education", "factual", "fiction", "interactive", "mixed"];
 
 type Suggestion = { name: string; description: string; rationale: string; parent_id?: string; parent_path?: string[] };
@@ -153,6 +154,7 @@ export default function CategoriesPage() {
 
   return (
     <div>
+      <ChannelTabs />
       <PageHeader
         kicker="Library"
         title="Categories"

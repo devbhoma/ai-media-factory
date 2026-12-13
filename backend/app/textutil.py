@@ -53,7 +53,8 @@ def text_similarity(left: str, right: str) -> float:
     return jaccard(tokenize(left), tokenize(right))
 
 
-def _term_hits(text: str, terms) -> list[str]:
+def _term_hits(text: str, terms, *, hindi_word_forms: bool = False) -> list[str]:
+    """hindi_word_forms: a Hindi term also matches its longer forms (शराब → शराबी), for theme words."""
     lowered = text.lower()
     hits: list[str] = []
     for term in terms:
@@ -61,8 +62,9 @@ def _term_hits(text: str, terms) -> list[str]:
         if not term:
             continue
         if contains_devanagari(term):
-            # Devanagari has no \b word boundaries; refuse matches inside a longer word.
-            if re.search(rf"(?<![\u0900-\u097F]){re.escape(term)}(?![\u0900-\u097F])", lowered):
+            # Devanagari has no \b word boundaries; never match inside a longer word's middle.
+            ending = "" if hindi_word_forms else r"(?![\u0900-\u097F])"
+            if re.search(rf"(?<![\u0900-\u097F]){re.escape(term)}{ending}", lowered):
                 hits.append(term)
         elif " " in term or "-" in term:
             if term in lowered:
@@ -80,7 +82,7 @@ def find_blocklist(text: str, extra_terms=()) -> list[str]:
 def find_kids_unsafe(text: str) -> list[str]:
     from app.modules.safety.terms import KIDS_UNSAFE_TERMS
 
-    return _term_hits(text, KIDS_UNSAFE_TERMS)
+    return _term_hits(text, KIDS_UNSAFE_TERMS, hindi_word_forms=True)
 
 
 def cluster_key_from_title(title: str) -> str:

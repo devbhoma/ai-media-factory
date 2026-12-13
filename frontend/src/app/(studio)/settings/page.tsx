@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { Banner, PageHeader, PrimaryButton } from "@/components/Shell";
 import { api, startYoutubeOAuth } from "@/lib/api";
 
+import { ChannelTabs } from "@/components/ChannelTabs";
 type Settings = {
   name: string;
   language: "en" | "hi";
@@ -113,6 +114,7 @@ function SettingsForm() {
 
   return (
     <div>
+      <ChannelTabs />
       <PageHeader kicker="Channel" title="Settings" />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}

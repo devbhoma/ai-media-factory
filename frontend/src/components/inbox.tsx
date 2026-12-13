@@ -650,7 +650,7 @@ function AlertCard({ item, actions }: { item: ItemOf<"alert">; actions: InboxAct
   const [oauthError, setOauthError] = useState("");
   return (
     <CardShell item={item}>
-      <p className="mt-1 text-sm capitalize text-muted">{item.detail}</p>
+      <p className="mt-1 text-sm text-muted">{item.detail}</p>
       {oauthError ? <ErrorText text={oauthError} /> : null}
       <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
         {item.meta.kind === "youtube_auth" ? (

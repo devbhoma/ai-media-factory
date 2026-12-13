@@ -190,3 +190,12 @@ def test_series_api_and_workspace_isolation(client):
     blocked = client.patch("/api/settings", json={"blocked_terms": ["Old Mascot", "old mascot", " "]}, headers=headers)
     assert blocked.status_code == 200, blocked.text
     assert client.post("/api/cast", json={"name": "Old Mascot Jr"}, headers=headers).status_code == 422
+
+
+def test_kids_check_catches_word_forms_but_not_ordinary_words():
+    from app.textutil import find_kids_unsafe
+
+    assert find_kids_unsafe("एक शराबी, नारंगी फर") == ["शराब"]
+    assert find_kids_unsafe("बम बम भोले, मम्मी ने चाकू से सेब काटा") == []
+    assert find_kids_unsafe("we shoot a video and kiss grandma goodnight") == []
+    assert find_kids_unsafe("बम धमाका हुआ") == ["बम धमाका"]

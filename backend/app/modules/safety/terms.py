@@ -4,7 +4,9 @@ FRANCHISE_TERMS: other people's characters, franchises, games and brands, in Eng
 common transliterations. Using them invites copyright claims and misleads viewers, and on a
 made-for-kids channel it is also against YouTube's policy on misleading family content.
 
-KIDS_UNSAFE_TERMS: themes not suitable for a made-for-kids channel. Matched only for those channels.
+KIDS_UNSAFE_TERMS: themes not suitable for a made-for-kids channel. Matched only for those channels. A video
+check failure blocks publishing, so ambiguous words are listed as phrases ("बम" alone is also a chant, "चाकू" a
+kitchen knife, "shoot" a video shoot); Hindi terms also match their longer forms (शराब → शराबी).
 
 Single words that are also everyday words ("frozen lake", "woody forest", "sonic boom")
 are listed only in their unambiguous forms, so ordinary stories are not blocked.
@@ -39,9 +41,9 @@ FRANCHISE_TERMS: tuple[str, ...] = (
 
 KIDS_UNSAFE_TERMS: tuple[str, ...] = (
     "blood", "bloody", "gore", "kill", "killed", "killing", "murder", "suicide", "self-harm", "gun", "pistol",
-    "rifle", "shoot", "shooting", "stab", "knife attack", "bomb", "terrorist", "war crime", "torture", "horror",
-    "creepy", "demon", "possessed", "drugs", "alcohol", "beer", "wine", "cigarette", "smoking", "vape",
-    "gambling", "casino", "betting", "sexy", "kiss", "dating", "romance", "prank call", "dangerous challenge",
-    "खून", "हत्या", "मार डाला", "मार डालो", "आत्महत्या", "बंदूक", "पिस्तौल", "गोली मार", "चाकू", "बम",
+    "rifle", "shot him", "shot her", "stab", "knife attack", "bomb blast", "terrorist", "war crime", "torture", "horror",
+    "creepy", "demon", "possessed", "drugs", "alcohol", "beer", "wine", "cigarette", "vape",
+    "gambling", "casino", "betting", "sexy", "dating", "romance", "prank call", "dangerous challenge",
+    "खून", "हत्या", "मार डाला", "मार डालो", "आत्महत्या", "बंदूक", "पिस्तौल", "गोली मार", "चाकू मार", "बम धमाका", "बम विस्फोट",
     "आतंकवादी", "डरावना भूत", "चुड़ैल", "शराब", "सिगरेट", "नशा", "जुआ", "सट्टा", "रोमांस",
 )

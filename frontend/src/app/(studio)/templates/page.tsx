@@ -5,6 +5,7 @@ import { Banner, EmptyState, GhostButton, PageHeader, PrimaryButton, StatusBadge
 import { ConfigSummary, ContentConfigForm, useContentOptions } from "@/components/content";
 import { api, ContentConfig, ContentTemplate } from "@/lib/api";
 
+import { ChannelTabs } from "@/components/ChannelTabs";
 type Editing = { id: string | null; name: string; description: string; config: ContentConfig };
 
 export default function TemplatesPage() {
@@ -53,6 +54,7 @@ export default function TemplatesPage() {
 
   return (
     <div>
+      <ChannelTabs />
       <PageHeader
         kicker="Library"
         title="Content profiles"
