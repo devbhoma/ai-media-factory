@@ -9,6 +9,7 @@ import { api, Episode } from "@/lib/api";
 import { episodeStateLabel, episodeStateTone } from "@/lib/labels";
 import { useEpisodeUpdates } from "@/lib/realtime";
 
+import { EpisodeTabs } from "@/components/ChannelTabs";
 const FILTERS: Array<[string, string]> = [
   ["all", "All"],
   ...["script_approved", "rendering", "qc_passed", "qc_failed", "approved_for_upload", "scheduled", "public"].map(
@@ -93,6 +94,7 @@ function ProductionList() {
 
   return (
     <div>
+      <EpisodeTabs />
       <PageHeader
         kicker="Pipeline · Videos"
         title="Videos"

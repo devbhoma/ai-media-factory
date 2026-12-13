@@ -7,6 +7,7 @@ import { api, ScriptDraftRun, ScriptRecord, Topic, VideoType } from "@/lib/api";
 import { episodeStateLabel, episodeStateTone, scriptStatusLabel } from "@/lib/labels";
 import { useConnectionStatus, useScriptDraftUpdates } from "@/lib/realtime";
 
+import { EpisodeTabs } from "@/components/ChannelTabs";
 const PHASE_LABELS: Record<string, string> = {
   queued: "Queued",
   preparing: "Preparing the brief",
@@ -127,6 +128,7 @@ export default function ScriptsPage() {
 
   return (
     <div>
+      <EpisodeTabs />
       <PageHeader
         kicker="Pipeline · Scripts"
         title="Scripts"

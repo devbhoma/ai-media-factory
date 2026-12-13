@@ -8,6 +8,7 @@ import { Banner, EmptyState, PageHeader, StatusBadge, VIDEO_TYPE_LABELS } from "
 import { api, Episode, PublishJob } from "@/lib/api";
 import { useEpisodeUpdates, usePublishUpdates } from "@/lib/realtime";
 
+import { EpisodeTabs } from "@/components/ChannelTabs";
 function jobTone(status: string): "good" | "warn" | "bad" | "accent" | "neutral" {
   if (status === "uploaded") return "good";
   if (status === "uploading") return "accent";
@@ -97,6 +98,7 @@ function PublishingWorkspace() {
 
   return (
     <div>
+      <EpisodeTabs />
       <PageHeader
         kicker="Pipeline · Publishing"
         title="Publishing"
