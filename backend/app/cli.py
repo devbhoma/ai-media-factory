@@ -151,8 +151,23 @@ def main() -> None:
     music.add_argument("--per-mood", type=int, default=3)
     audio = sub.add_parser("audio-check", help="music and sound files per folder, and files without a licence entry")
     audio.add_argument("--write-template", action="store_true", help="add empty licence entries to fill in")
+    sub.add_parser("audit-published", help="published videos whose title, description or tags name a franchise")
     args = parser.parse_args()
     init_engine()
+    if args.command == "audit-published":
+        from app.modules.publishing.service import audit_published
+
+        with get_session() as db:
+            total = 0
+            for channel in db.scalars(select(Channel)).all():
+                bind_channel(db, channel)
+                for item in audit_published(db, channel):
+                    total += 1
+                    print(f"{channel.name}: https://youtube.com/watch?v={item['youtube_video_id']}  {item['title']}")
+                    for problem in item["problems"]:
+                        print(f"    {problem}")
+            print(f"{total} published video(s) need a new title, description or tags (change them in YouTube Studio).")
+        return
     if args.command in ("cleanup-report", "cleanup-apply"):
         return _cleanup(args)
     if args.command in ("eval-render", "eval-compare"):

@@ -353,6 +353,43 @@ def _mark_failed(db, channel: Channel, episode: Episode, job: PublishingJob, met
     )
 
 
+def metadata_problems(channel: Channel, metadata: dict) -> list[str]:
+    """Franchise names (and, on a made-for-kids channel, unsafe words) in exactly what goes to YouTube.
+
+    The render check runs earlier on the script; the title, description and tags can be edited after it, and the
+    translated title and description are only made at upload, so this is the last look before publishing."""
+
+    from app.textutil import find_blocklist, find_kids_unsafe
+
+    parts = [metadata.get("title") or "", metadata.get("description") or "", " ".join(metadata.get("tags") or [])]
+    for language, item in (metadata.get("localizations") or {}).items():
+        parts += [item.get("title") or "", item.get("description") or ""]
+    text = "\n".join(parts)
+    problems = [f"someone else's character or brand: {term}" for term in find_blocklist(text, channel.blocked_terms or [])]
+    if channel.made_for_kids:
+        problems += [f"not suitable for kids: {term}" for term in find_kids_unsafe(text)]
+    return problems
+
+
+def audit_published(db, channel: Channel) -> list[dict]:
+    """Published videos whose title, description, tags or translations name something on today's lists."""
+
+    found = []
+    episodes = db.scalars(select(Episode).where(Episode.channel_id == channel.id, Episode.youtube_video_id.is_not(None))).all()
+    for episode in episodes:
+        script = db.get(Script, episode.script_id) if episode.script_id else None
+        payload = (script.payload if script else None) or {}
+        localized = {lang: item for lang, item in (payload.get("localizations") or {}).items() if isinstance(item, dict)}
+        metadata = {"title": payload.get("title") or (script.title if script else ""),
+                    "description": payload.get("description") or "", "tags": payload.get("tags") or [],
+                    "localizations": localized}
+        problems = metadata_problems(channel, metadata)
+        if problems:
+            found.append({"episode_id": str(episode.id), "youtube_video_id": episode.youtube_video_id,
+                          "title": metadata["title"], "problems": problems})
+    return found
+
+
 def _validate_and_prepare_job(
     db,
     episode_id: uuid.UUID,
@@ -408,6 +445,10 @@ def _validate_and_prepare_job(
         if localized:
             metadata["localizations"] = localized
         db.commit()
+    problems = metadata_problems(channel, metadata)
+    if problems:
+        raise AppError("Not uploaded. The title, description or tags name " + "; ".join(problems)
+                       + ". Change them in the publish settings, then publish again.", 422)
 
     if job is None:
         job = PublishingJob(

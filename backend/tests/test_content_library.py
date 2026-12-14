@@ -368,8 +368,24 @@ def test_reviewer_kids_concern_can_be_overruled_but_banned_words_cannot(db):
     assert approved.status == "approved" and approved.score_breakdown["review_overruled_at"]
 
     other = stories.generate_for_topic(db, channel, topic, 1, llm=None)["stories"][0]
-    other.quality_flags = ["kids:reviewer", "copyright:mario"]
+    other.title = "Mario Races the Desert Cup"
+    other.quality_flags = ["kids:reviewer"]
     db.commit()
     with pytest.raises(AppError) as blocked:
         stories.change_status(db, other.id, "approve", accept_review=True)
     assert "copyright:mario" in blocked.value.message and "kids:reviewer" not in blocked.value.message
+
+
+def test_approval_rechecks_flags_against_todays_word_list(db):
+    channel, index = _library(db)
+    topic = _topic(db, index)
+    story = stories.generate_for_topic(db, channel, topic, 1, llm=None)["stories"][0]
+    story.title = "जब कॉस्मिक विलेन बन गया एक नन्हा पिकाचु जैसा जीव!"
+    story.quality_flags = ["review:drawable"]  # written before the Hindi spelling was on the list
+    db.commit()
+    with pytest.raises(AppError) as blocked:
+        stories.change_status(db, story.id, "approve")
+    assert "copyright:पिकाचु" in blocked.value.message
+    db.refresh(story)
+    assert "copyright:पिकाचु" in story.quality_flags and "review:drawable" in story.quality_flags
+    assert story.status == "draft"

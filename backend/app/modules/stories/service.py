@@ -770,9 +770,13 @@ def change_status(db, story_id: uuid.UUID, action: str, *, accept_review: bool =
     if action == "approve":
         if story.status not in {"draft", "rejected", "approved"}:
             raise AppError("Restore the story before approving it", 409)
+        # Flags were stored when the story was written; the word lists may have grown since (e.g. Hindi spellings).
+        from_review = [flag for flag in story.quality_flags or [] if flag.startswith("review:") or flag in OVERRIDABLE_FLAGS]
+        story.quality_flags = quality_flags(story, channel) + from_review
         flagged = blocking_flags(story)
         blockers = [flag for flag in flagged if flag not in OVERRIDABLE_FLAGS]
         if blockers:
+            db.commit()  # keep the refreshed flags so the story page shows them
             raise AppError("Fix these before approval: " + ", ".join(blockers), 422)
         if flagged and not accept_review:
             note = ((story.score_breakdown or {}).get("review") or {}).get("note") or "it may not suit children"
