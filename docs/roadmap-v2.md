@@ -153,3 +153,19 @@ Deliberately not in this plan (decided in the review): ten visual styles, real 3
   so `make audio-check` reports nothing unlicensed. Still open: Gemini image billing or an OpenAI key (sprite sets,
   painted places); published videos' files are on the old Linux machine, so compilations of those need the files
   copied over.
+- **Follow-up (15 Dec, later).** First real render on this Mac ("चीकू और गोलू की जादुई पेंसिल", 36 s, 43-55 s to
+  render): picture check 6/6 (avg 98), mood music picked, all audio licensed, QC passed. Fixes from that render and
+  from the first YouTube Analytics collection (11 videos, retention curves for 7):
+  - Viewers leave at about 4-7 s, as the 5-7 s first scene ends (54% still watching at 8 s). New
+    `analytics/dropoff.py` finds the drop point from the retention curves; it leads the Insights page, goes to
+    the story writer as a performance note and to the script writer as `opening_rule` (first scene at most ~4 s).
+  - The first scene now opens on a close-up of the first speaker with a push-in instead of a wide stage.
+  - New drawable prop `pencil` (pen, crayon, brush, wand; "magic" ones sparkle): the story's magic pencil was
+    missing and a carrot was shown instead.
+  - Classic-pipeline renders use the mood music library when no `bed.mp3` is set.
+  - Picture check retries once on a garbled reply; the scene cache now also hashes `shots.py` and `encoder.py`.
+  - Hindi backup voice: Piper's Hindi voices are non-commercial (CC BY-NC-SA / IndicTTS licence), so they are not
+    used. When the online Edge narrator fails, the offline Kokoro voice (Apache-2.0) takes over and the episode
+    gets a warning, which holds auto-publish for a listen.
+  Suite: 291 passed.
+

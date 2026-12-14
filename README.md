@@ -117,6 +117,8 @@ See [docs/roadmap-v2.md](docs/roadmap-v2.md).
 - **Maintenance.** `make backup` (also nightly), `make cleanup-report` (dry run; nothing is deleted without the
   printed confirmation code), `make eval-render` / `python -m app.cli eval-compare` (test-set contact sheets and
   ratings), `make audio-check` (music/sound licences; unlicensed audio holds auto-publish).
+- **Where viewers leave.** After each analytics collection, Insights shows the second where most viewers swipe
+  away (from YouTube's retention curves). The script writer keeps the first scene shorter than that.
 - **Music.** `make music` writes original background tracks (3 per mood) into `storage/music/<mood>/` and records
   them as made by the app, so they need no outside licence. Add your own tracks next to them and record their
   licence with `python -m app.cli audio-check --write-template`.

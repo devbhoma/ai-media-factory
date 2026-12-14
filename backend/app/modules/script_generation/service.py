@@ -52,7 +52,7 @@ SCRIPT_SYSTEM_BASE = (
     "actors: [{character_id, x, y, target_x, target_y, scale, facing, pose (idle|walk|run|sit|climb|jump|hop|wave|point|throw|think|talk|celebrate|fall|carry|work|hug|examine|write|hand_over|kneel|reach|lie_down|fly), "
     "expression (neutral|happy|laughing|shocked|angry|skeptical|sad|proud|excited|confused|determined), talking, dialogue, interact_with}], "
     "props: [{kind, label, entity_id, action, color, rider, attach_to, from_x, from_y, to_x, to_y, trigger_at_pct}] where kind is one of "
-    "small items (stethoscope|prescription|carrot|medicine|bandage|bird_injured|nest|clipboard|apple|food|bag|key|umbrella|book|phone|cup|ball|box|laptop|lightbulb|heart|exclamation|star|coin|flower|gift|arrow), "
+    "small items (stethoscope|prescription|carrot|medicine|bandage|bird_injured|nest|clipboard|apple|food|bag|key|umbrella|book|phone|cup|ball|box|laptop|pencil|lightbulb|heart|exclamation|star|coin|flower|gift|arrow), "
     "vehicles (car|truck|bus|motorcycle|bicycle|train|airplane|helicopter|boat|rocket|tractor), "
     "landmarks (finish_flag|ramp|house|bridge|tent|ladder), objects (trophy|rock|sword|shield|crown|treasure_chest|map|camera|guitar|kite|balloon|torch|wheel), "
     "effects (fire|smoke|explosion|splash|debris|lightning), or custom_object with a short label for anything else; "
@@ -783,7 +783,7 @@ def _from_model(
             "topic": topic.title, "story": story, "angle": topic.angle, "audience": audience,
             "language": "Hindi (Devanagari)" if language == "hi" else "English", "voice_style": voice_style,
             "production_preferences": preferences or {}, "patterns": patterns, "banned_terms": banned,
-            "made_for_kids": made_for_kids,
+            "made_for_kids": made_for_kids, "opening_rule": _opening_rule(db, channel_id),
         }, language=language, video_type=video_type, report=report)
         system_prompt += "\n\n" + DIRECTOR_RULE
         user = json.dumps({**json.loads(user), "written_script": written}, ensure_ascii=False)
@@ -870,3 +870,15 @@ def _episode_for_script(db, script_id) -> Episode | None:
 
 def script_file(script_id: uuid.UUID) -> Path:
     return get_settings().storage_path / "scripts" / f"{script_id}.json"
+
+
+def _opening_rule(db, channel_id) -> str:
+    """From this channel's retention curves: how short the first scene must be. Never blocks writing."""
+
+    try:
+        from app.modules.analytics.dropoff import channel_drop_off, opening_rule
+
+        return opening_rule(channel_drop_off(db, channel_id))
+    except Exception:
+        logger.warning("Opening rule unavailable", exc_info=True)
+        return ""

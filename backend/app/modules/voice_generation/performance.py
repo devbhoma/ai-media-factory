@@ -178,6 +178,8 @@ def render_beat_voice(
                 )
                 used = f"{used} (fallback)"
                 key = None  # never cache a fallback under the planned voice's key
+            if str(used).startswith(voice_service.FALLBACK_PREFIX):
+                key = None  # the online voice was down inside synthesize: same rule
             cost += line_cost
             if probe_duration(ffprobe, clip) <= 0:
                 raise VoiceError(f"Line {n + 1} of beat {plan.index + 1} did not produce playable audio")

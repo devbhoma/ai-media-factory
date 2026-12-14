@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import os
 import re
 import shutil
@@ -13,6 +14,8 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.tenant import ai_settings
+
+logger = logging.getLogger(__name__)
 
 SPEEDS = {"slow": "130", "brisk": "160", "fast": "175"}
 NEURAL_RATES = {"slow": "-10%", "brisk": "+8%", "fast": "+15%"}
@@ -68,12 +71,10 @@ def synthesize(
         return name, 0.0
     if choice == "edge":
         name = voice_name or (settings.hindi_voice if language.lower().startswith("hi") else settings.azure_speech_en_voice)
-        _edge_neural(text, out_path, settings, name, rate, prosody)
-        return name, 0.0
+        return _edge_or_offline(text, out_path, settings, name, rate, prosody, language), 0.0
     if choice == "hindi" or (choice == "auto" and language.lower().startswith("hi")):
         name = voice_name or settings.hindi_voice
-        _edge_neural(text, out_path, settings, name, rate, prosody)
-        return name, 0.0
+        return _edge_or_offline(text, out_path, settings, name, rate, prosody, language), 0.0
     if choice in {"auto", "piper"} and settings.piper_model and shutil.which(settings.piper_bin):
         _piper(text, out_path, settings.piper_bin, settings.piper_model)
         return "piper", 0.0
@@ -150,6 +151,35 @@ def _edge_neural(text: str, out_path: Path, settings, voice_name: str, rate: str
             raise VoiceError("Could not decode the neural voice recording")
     finally:
         spoken.unlink(missing_ok=True)
+
+
+FALLBACK_PREFIX = "kokoro-fallback:"
+
+
+def kokoro_available(settings) -> bool:
+    model_path, voices_path = kokoro_paths(settings)
+    if not (model_path.is_file() and voices_path.is_file()):
+        return False
+    try:
+        import kokoro_onnx  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _edge_or_offline(text: str, out_path: Path, settings, name: str, rate: str, prosody: Prosody | None, language: str) -> str:
+    """The online Edge narrator; when it is down, the offline Kokoro voice (licensed for commercial use).
+
+    The returned name starts with FALLBACK_PREFIX so the render can flag the episode for a listen."""
+
+    try:
+        _edge_neural(text, out_path, settings, name, rate, prosody)
+        return name
+    except Exception as exc:
+        if not kokoro_available(settings):
+            raise
+        logger.warning("Edge voice failed (%s); using the offline Kokoro voice", exc)
+        return FALLBACK_PREFIX + _kokoro(text, out_path, settings, language, None, prosody)
 
 
 def _hindi_neural(text: str, out_path: Path, settings, rate: str) -> None:

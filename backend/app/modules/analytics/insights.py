@@ -4,6 +4,7 @@ from sqlalchemy import select
 
 from app.core.time import iso, utcnow
 from app.models import Channel, Story
+from app.modules.analytics.dropoff import channel_drop_off, insight as drop_off_insight
 from app.modules.analytics.rollups import _num, min_sample, baseline, rollup_out, rollups
 from app.modules.content_config.options import PRODUCTION_STYLES, STORYTELLING_STYLES
 
@@ -92,6 +93,9 @@ def build_insights(db, channel: Channel) -> dict:
                         f"{_num(low.metrics.get('avg_view_percentage')):.0f}%).",
                         "Use it when retention matters more than reach.", base_avg))
     insights.sort(key=lambda item: ({"high": 0, "medium": 1, "low": 2}[item["confidence"]], -item["evidence"]["ratio"]))
+    drop = channel_drop_off(db, channel.id)
+    if drop:
+        insights.insert(0, drop_off_insight(drop))  # the most direct lever on retention: lead with it
     return {
         "generated_at": iso(utcnow()),
         "baseline": {key: base.get(key) for key in ("videos", "avg_views", "avg_view_percentage", "avg_ctr", "cost_per_1k_views")},
@@ -157,7 +161,8 @@ def performance_notes(db, channel: Channel, limit: int = 4) -> list[str]:
     for item in build_insights(db, channel)["insights"]:
         if item["basis"] != "actual" or item["kind"] in ("pause_topic", "deprioritize_category"):
             continue
-        notes.append(f"{item['summary']} ({item['evidence']['videos']} videos)")
+        text = f"{item['summary']} {item['action']}" if item["kind"] == "drop_off" else item["summary"]
+        notes.append(f"{text} ({item['evidence']['videos']} videos)")
         if len(notes) >= limit:
             break
     return notes

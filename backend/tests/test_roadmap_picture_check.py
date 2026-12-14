@@ -116,3 +116,24 @@ def test_gemini_requests_carry_images_and_embeddings():
     assert request["taskType"] == "SEMANTIC_SIMILARITY" and request["outputDimensionality"] == 256
     with pytest.raises(LLMError):
         gemini_embed("k", "m", ["one", "two", "three"], client=client)
+
+
+def test_check_frame_retries_once_on_a_garbled_reply():
+    scene, cast, bg = _scene()
+    expected = pc.expectation(scene, cast, bg)
+
+    class Flaky(FakeVision):
+        def complete(self, system, user, *, images=None, temperature=0.7):
+            result = super().complete(system, user, images=images, temperature=temperature)
+            if len(self.calls) == 1:
+                return LLMResult(text='{"score": 90\n "x"', input_tokens=600, output_tokens=60, model=self.model, provider="gemini")
+            return result
+
+    llm = Flaky(json.dumps({"visible_characters": ["Mintu", "Ullu"], "score": 90}))
+    result = pc.check_frame(llm, b"j", expected, min_score=60)
+    assert len(llm.calls) == 2 and not result.skipped and result.passed and result.score == 90
+    garbage = FakeVision("still not json")
+    assert pc.check_frame(garbage, b"j", expected, min_score=60).skipped and len(garbage.calls) == 2
+    down = FakeVision(error=LLMError("quota", provider="gemini", status=429, retryable=False))
+    pc.check_frame(down, b"j", expected, min_score=60)
+    assert len(down.calls) == 1

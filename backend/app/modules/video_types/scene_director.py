@@ -298,6 +298,10 @@ def _place_prop_for_scene(
     # Hand-held / story prop anchored near owner's outstretched hand
     hx = _clamp(ox + facing_sign * 0.07, 0.14, 0.86)
     hy = _clamp(oy - 0.01, 0.50, 0.76)
+    lower = scene_text.lower()
+    if kind == "pencil" and ("magic" in lower or "जादु" in scene_text):
+        return PropBeat(kind="pencil", label="magic pencil", from_x=hx, from_y=hy, to_x=hx, to_y=_clamp(hy - 0.02, 0.46, 0.75),
+                        trigger_at_pct=0.10).model_dump()
     return PropBeat(kind=kind, from_x=hx, from_y=hy, to_x=hx, to_y=_clamp(hy - 0.02, 0.46, 0.75), trigger_at_pct=0.10).model_dump()  # type: ignore[arg-type]
 
 

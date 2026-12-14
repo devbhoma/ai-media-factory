@@ -1258,6 +1258,27 @@ def draw_prop(draw: ImageDraw.ImageDraw, prop: PropBeat, sw: int, sh: int, pct: 
         draw.ellipse((x - 20 * s, y - 30 * s, x + 4 * s, y - 6 * s), outline=(220, 38, 38), width=3)
         for ly in (8, 20, 32):
             draw.line([(x - 24 * s, y + ly * s), (x + 26 * s, y + ly * s)], fill=(100, 116, 139), width=3)
+    elif prop.kind == "pencil":
+        # A tilted yellow pencil (also stands for a pen, crayon, brush or wand); "magic" ones sparkle at the tip.
+        ang = math.radians(-72)  # nearly upright, like the carrot: stays beside the face, never across it
+        ca, sa = math.cos(ang), math.sin(ang)
+
+        def pt(u: float, v: float) -> tuple[float, float]:
+            return (x + (u * ca - v * sa) * s, y + (u * sa + v * ca) * s)
+
+        draw.polygon([pt(-46, -8), pt(30, -8), pt(30, 8), pt(-46, 8)], fill=(250, 204, 21), outline=ink)
+        draw.line([pt(-46, 0), pt(30, 0)], fill=(234, 179, 8), width=max(2, int(3 * s)))
+        draw.polygon([pt(-58, -8), pt(-46, -8), pt(-46, 8), pt(-58, 8)], fill=(244, 114, 182), outline=ink)  # eraser
+        draw.polygon([pt(30, -8), pt(54, 0), pt(30, 8)], fill=(245, 222, 179), outline=ink)  # sharpened wood
+        draw.polygon([pt(46, -3), pt(54, 0), pt(46, 3)], fill=ink)  # lead
+        if "magic" in prop.label.lower() or "जादु" in prop.label:
+            glow = 0.5 + 0.5 * math.sin(t * 7)
+            tx, ty = pt(60, 0)
+            for i in range(4):
+                a = math.radians(i * 45 + t * 40)
+                r = (10 + 8 * glow) * s
+                draw.line([(tx - r * math.cos(a), ty - r * math.sin(a)), (tx + r * math.cos(a), ty + r * math.sin(a))],
+                          fill=(255, 236, 140), width=max(2, int(3 * s)))
     elif prop.kind == "bottle":
         glint = 0.5 + 0.5 * math.sin(t * 5)
         draw.rounded_rectangle((x - 22 * s, y - 20 * s, x + 22 * s, y + 42 * s), radius=int(12 * s), fill=(110, 200, 190), outline=ink, width=4)
@@ -1386,7 +1407,7 @@ def scene_shots(scene: Scene, scene_index: int, frames: int, config: RenderConfi
     return plan_shots(
         scene, _default_actors(scene, scene_index, cast), frames, config.fps, config.width, config.height,
         establishing=(Cam(cam.start_x, cam.start_y, cam.start_zoom), Cam(cam.end_x, cam.end_y, cam.end_zoom)),
-        target_s=config.shot_seconds, mode=config.shot_pacing,
+        target_s=config.shot_seconds, mode=config.shot_pacing, opening=scene_index == 0,
     )
 
 

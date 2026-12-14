@@ -471,6 +471,8 @@ PROP_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
     ("prescription", ("prescription", "recipe", "नुस्खा", "पर्ची")),
     ("paper", ("paper", "letter", "note", "scroll", "sketch", "drawing", "poster", "page", "message", "invitation",
                "card", "certificate", "कागज", "चिट्ठी", "पत्र", "स्केच", "चित्र", "ड्राइंग", "पोस्टर", "संदेश", "कार्ड")),
+    ("pencil", ("pencil", "magic pencil", "pen", "crayon", "paintbrush", "paint brush", "marker", "chalk", "wand",
+                "magic wand", "पेंसिल", "जादुई पेंसिल", "पेन", "कलम", "ब्रश", "जादुई छड़ी")),
     ("carrot", ("carrot", "carrots", "गाजर")),
     ("medicine", ("medicine", "pill", "syrup", "first aid", "दवा", "दवाई", "गोली")),
     ("bottle", ("bottle", "potion", "jar", "flask", "water bottle", "बोतल", "शीशी", "मर्तबान")),
