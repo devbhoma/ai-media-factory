@@ -73,3 +73,18 @@ def test_generated_music_is_deterministic_and_registered(tmp_path, monkeypatch):
     assert len(written) == len(music_gen.MOODS)
     assert al.library_check(tmp_path)["unlicensed"] == []
     assert music_gen.build_library(tmp_path, "ffmpeg", per_mood=1, seconds=1.0) == []
+
+
+def test_each_episode_gets_its_own_track(tmp_path, monkeypatch):
+    from app.modules.video_rendering import music_gen
+
+    a = music_gen.episode_variation(music_gen.mood_named("upbeat"), "episode-a")
+    b = music_gen.episode_variation(music_gen.mood_named("upbeat"), "episode-b")
+    assert a == music_gen.episode_variation(music_gen.mood_named("upbeat"), "episode-a")
+    assert (a.root, a.bpm, a.progression) != (b.root, b.bpm, b.progression)
+    assert not a.minor and music_gen.episode_variation(music_gen.mood_named("sad"), "x").minor
+
+    monkeypatch.setattr(music_gen.subprocess, "run", lambda cmd, **k: open(cmd[-1], "wb").write(b"m4a"))
+    track = music_gen.episode_track(tmp_path, "ffmpeg", "calm", "1234-abcd", 30)
+    assert track.name == "calm-1234-abcd.m4a" and track.is_file()
+    assert al.library_check(tmp_path)["unlicensed"] == []

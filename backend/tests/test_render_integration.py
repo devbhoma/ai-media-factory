@@ -105,3 +105,47 @@ def test_approved_script_renders_a_short_with_audio_and_edited_captions(db, tmp_
     assert db.scalars(select(APIUsage).where(APIUsage.episode_id == episode.id)).first() is not None
     approved = approve_for_upload(db, episode.id)
     assert approved.state == "approved_for_upload"
+
+
+def test_cinematic_format_makes_a_new_picture_every_few_seconds(db, monkeypatch):
+    import shutil
+
+    if not shutil.which(get_settings().resolved_ffmpeg) and not Path(get_settings().resolved_ffmpeg).exists():
+        return
+    channel = current_channel(db)
+    snapshot = open_snapshot(db, channel.id)
+    run_snapshot(db, snapshot.id, collectors=[FixtureCollector()], llm=None)
+    topic = db.scalars(select(TopicIdea).where(TopicIdea.title.ilike("%robot%"))).one()
+    topic.status = "accepted"
+    db.commit()
+    script = generate_script(db, topic.id, llm=None, video_type="image_to_video")
+    approve_script(db, script.id, facts_acknowledged=True)
+
+    from app.modules.image_generation.service import PlaceholderImages
+
+    calls = []
+
+    class Recording(PlaceholderImages):
+        name = "stand-in"
+        real = True
+        supports_references = True
+
+        def generate(self, prompt, out_path, size=(1080, 1920), references=None, seed=None):
+            calls.append({"prompt": prompt, "refs": [str(r) for r in references or []], "seed": seed})
+            return super().generate(prompt, out_path, size)
+
+    monkeypatch.setattr(render_service, "image_provider_for", lambda channel, on_wait=None: Recording())
+    episode = begin_render(db, script.id)
+    execute_render(str(episode.id), iso(episode.render_started_at))
+    db.expire_all()
+    episode = db.get(Episode, episode.id)
+    assert episode.state == "qc_passed", episode.qc_report or episode.error
+    report = episode.qc_report
+    scenes = len(script.payload["scenes"])
+    seconds = probe_duration(get_settings().resolved_ffprobe, Path(episode.audio_path))
+    assert report["cinematic"]["shots"] >= max(scenes, int(seconds / 3.2))  # about one picture per 2.5 s
+    assert report["visual_bible"]["style"] and report["music"]["choice"].startswith("episode:")
+    shot_calls = [c for c in calls if "Character design reference" not in c["prompt"]]
+    assert len(shot_calls) == report["cinematic"]["pictures"]
+    assert len({c["seed"] for c in shot_calls}) == len(shot_calls)  # every shot is its own picture
+    assert any(c["refs"] for c in shot_calls[1:])  # later shots keep the place (and characters) by reference
