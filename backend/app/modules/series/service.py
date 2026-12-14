@@ -374,9 +374,8 @@ def generate_topics(db, channel: Channel, series_id: uuid.UUID, count: int = 6, 
     created: list[TopicIdea] = []
     rejected: list[dict] = []
     seen = list(existing)
+    candidates: list[dict] = []
     for item in items if isinstance(items, list) else []:
-        if len(created) >= count:
-            break
         if not isinstance(item, dict):
             continue
         title = " ".join(str(item.get("title") or "").split())[:200]
@@ -390,6 +389,20 @@ def generate_topics(db, channel: Channel, series_id: uuid.UUID, count: int = 6, 
         if any(text_similarity(title, other) >= 0.6 or title.strip().lower() == other.strip().lower() for other in seen):
             rejected.append({"title": title, "reason": "too close to an existing topic"})
             continue
+        seen.append(title)
+        candidates.append({"title": title, "angle": angle, "item": item})
+    # Same idea in other words (or the other language) as an existing topic: skipped.
+    from app.core.tenant import ai_settings
+    from app.modules.stories import meaning
+
+    meaning.screen_topics(db, channel.id, candidates, meaning.embedder(ai_settings()))
+    for candidate in candidates:
+        if len(created) >= count:
+            break
+        if candidate.get("duplicate_of"):
+            rejected.append({"title": candidate["title"], "reason": f"same idea as \"{candidate['duplicate_of']}\""})
+            continue
+        title, angle, item = candidate["title"], candidate["angle"], candidate["item"]
         keywords = [str(k)[:60] for k in item.get("keywords") or []][:6]
         topic = TopicIdea(
             channel_id=channel.id, series_id=series.id, cluster_key=f"series-{cluster_key_from_title(title)}"[:300],
@@ -397,9 +410,9 @@ def generate_topics(db, channel: Channel, series_id: uuid.UUID, count: int = 6, 
             series=series.pillar[:40], status="new", source_urls=[], latest_score=0,
             latest_breakdown={"source": "series", "series": series.name, "searches_used": bool(searches)},
         )
+        topic.embedding = candidate.get("vector")
         db.add(topic)
         created.append(topic)
-        seen.append(title)
     db.commit()
     for topic in created:
         db.refresh(topic)

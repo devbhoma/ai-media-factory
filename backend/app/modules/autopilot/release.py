@@ -77,6 +77,8 @@ def hold_reasons(db, channel: Channel, episode: Episode) -> list[str]:
     if episode.state != "qc_passed":
         reasons.append(f"Video is {episode.state.replace('_', ' ')}")
     report = episode.qc_report or {}
+    if (report.get("audio_licences") or {}).get("unlicensed"):
+        reasons.append("Music or sound effects without a recorded licence")
     if report.get("warnings"):
         reasons.append("Quality check raised warnings")
     script = db.get(Script, episode.script_id)

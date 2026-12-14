@@ -16,6 +16,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from app.modules.video_rendering.encoder import h264_args
+from app.modules.video_rendering.engines.cutout import draw_sprite_actor, draw_sprite_rider
 from app.modules.image_generation.service import cover, load_font
 from app.modules.video_rendering.engines.entities_2d import (
     draw_entities_behind,
@@ -1406,12 +1408,14 @@ def render_puppet_scene(
     cartoon_mode: bool = False,
     background_image: Path | None = None,
     capture: list[int] | None = None,
+    sprites=None,
 ) -> list[Image.Image] | None:
     """Render one articulated 2D or Cartoon animated scene directly into an H.264 clip.
 
     background_image: a painted place (storybook format) used instead of the drawn stage; the drawn
     sky, clouds and other procedural scenery are then left out.
-    capture: frame numbers to return as pictures instead of encoding a clip (storyboard thumbnails)."""
+    capture: frame numbers to return as pictures instead of encoding a clip (storyboard thumbnails).
+    sprites: a SpriteBook; cast members with a painted sprite set are drawn from it (cutout animation)."""
     w, h, fps = config.width, config.height, config.fps
     sw, sh = stage_bg.size
     actors = _default_actors(scene, scene_index, cast)
@@ -1451,7 +1455,7 @@ def render_puppet_scene(
         "-f", "rawvideo", "-vcodec", "rawvideo", "-pix_fmt", "rgb24",
         "-s", f"{w}x{h}", "-r", str(fps), "-i", "pipe:0",
         "-frames:v", str(frames),
-        "-c:v", "libx264", "-preset", config.ffmpeg_preset, "-crf", config.ffmpeg_crf,
+        *h264_args(ffmpeg, config.ffmpeg_preset, config.ffmpeg_crf),
         "-pix_fmt", "yuv420p", "-an", str(out_path),
     ]
     captured: list[Image.Image] = []
@@ -1484,6 +1488,12 @@ def render_puppet_scene(
                 ay = actor.y + ((actor.target_y - actor.y) * eased if actor.target_y is not None else 0.0)
                 if actor.pose == "sit":
                     _draw_seat_and_desk(draw, ax * sw, ay * sh, actor.scale, actor.facing, draw_desk=(has_desk_setting and len(actors) == 1))
+                if sprites is not None and sprites.has(actor.character_id):
+                    draw_sprite_actor(
+                        stage, sprites, actor.character_id, ax * sw, ay * sh, actor.scale,
+                        actor.pose, actor.expression, actor.facing, t, actor.talking, lip.openness,
+                    )
+                    continue
                 draw_character(
                     draw, ax * sw, ay * sh, actor.scale, spec,
                     actor.pose, actor.expression, actor.facing, t, actor.talking,
@@ -1497,6 +1507,11 @@ def render_puppet_scene(
             # 3b. Story entities: vehicles (with their riders), objects and effects that follow them
             def draw_rider(cid: str, rx: float, ry: float, runit: float, facing: str, _lip=lip, _t=t) -> None:
                 beat = actor_by_id.get(cid)
+                if sprites is not None and sprites.has(cid):
+                    draw_sprite_rider(stage, sprites, cid, rx, ry, runit, facing,
+                                      beat.expression if beat else "determined", bool(beat and beat.talking),
+                                      _lip.openness, _t)
+                    return
                 spec = cast.get(cid) or CharacterSpec(id=cid, name=cid)
                 draw_character(
                     draw, rx, ry, runit / (min(sw, sh) * 0.115), spec,

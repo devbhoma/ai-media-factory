@@ -38,6 +38,8 @@ from app.modules.video_rendering.engines import (
 from app.modules.video_rendering.ffmpeg_cmds import audio_command, concat_command, narration_command, scene_command
 from app.modules.video_rendering.probe import probe_duration, probe_media
 from app.modules.video_rendering.progress import RETRY_AFTER, render_progress, render_retry_at
+from app.modules.video_rendering import hero_shots, picture_check as pc
+from app.modules.video_rendering.encoder import h264_args
 from app.modules.video_rendering.qc import evaluate_qc
 from app.realtime import EventType, build_event, publish_event
 from app.modules.video_rendering.scene_validator import (
@@ -83,6 +85,8 @@ def begin_render(db, script_id: uuid.UUID) -> Episode:
         raise AppError("Script not found", 404)
     if script.status != "approved":
         raise AppError("Approve the script before rendering", 409)
+    if script.video_type == "compilation":
+        raise AppError("A compilation is rebuilt from its series (Channel → Series → Long video), not rendered here", 409)
     parsed = ScriptPayload.model_validate(script.payload)
     if parsed.format != "short":
         raise AppError("Long-form rendering is not in this version", 400)
@@ -330,7 +334,32 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         if spec_for_type(resolved_type).needs_image_provider and not getattr(provider, "real", False):
             raise RuntimeError("This format needs pictures: choose Illustrated or OpenAI as the image provider in Settings.")
         references = _cast_references(db, channel.id, parsed)
+        from app.modules.image_generation.sprites import SpriteBook, sprite_sets_for
+
+        sprite_sets = sprite_sets_for(db, channel.id, parsed.characters)
+        sprites = SpriteBook(sprite_sets) if sprite_sets else None
+        # Scene cache key part: a new sprite set (or a redrawn variant) must re-render the scene.
+        sprite_key = {cid: {name: file_hash(path) for name, path in sorted(v.items())} for cid, v in sorted(sprite_sets.items())}
         painted_places: dict[str, Path] = {}
+        vision = pc.checker(settings)
+        hero_used, hero_spent, hero_scenes, hero_failures = 0, 0.0, [], []
+        picture_checks: list[dict] = []
+
+        def check_clip(scene_obj, bg_obj, clip_path, frames_n) -> dict | None:
+            """Picture check of one scene clip (a frame from its establishing shot)."""
+            if vision is None:
+                return None
+            jpeg = pc.frame_jpeg(ffmpeg, clip_path, frames_n * 0.2 / FPS)
+            if not jpeg:
+                return None
+            result = pc.check_frame(vision, jpeg, pc.expectation(scene_obj, cast, bg_obj),
+                                    min_score=settings.vision_qc_min_score)
+            if result.cost_usd:
+                record_usage(db, channel_id=channel.id, episode_id=episode.id, provider="gemini",
+                             operation="picture_check", units=1, estimated_cost_usd=result.cost_usd,
+                             detail={"scene": index})
+            return result.as_dict()
+
         first_picture = last_picture = None
         clips = []
         title_display = parsed.hook_banner or parsed.title
@@ -346,6 +375,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             post_report: dict = {}
             engine = "2d_puppet"
             scene_key = None
+            scene_picture_check: dict | None = None
 
             for attempt in range(1, MAX_SCENE_REGEN_ATTEMPTS + 1):
                 attempts_used = attempt
@@ -375,7 +405,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         "scene", engine_code_version(), engine, index, beat.frames, beat_start_s, title_display,
                         config.model_dump(), scene.model_dump(), bg_spec.model_dump() if bg_spec else None,
                         {cid: spec.model_dump() for cid, spec in sorted(cast.items())},
-                        file_hash(beat_voice),
+                        file_hash(beat_voice), sprite_key,
                     )
                 if scene_key and cache.fetch("scenes", scene_key, ".mp4", clip):
                     scene_cache_hits += 1
@@ -403,6 +433,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         title_text=title_display,
                         episode_start_s=beat_start_s,
                         cartoon_mode=(engine == "cartoon_2d"),
+                        sprites=sprites,
                     )
                     if first_picture is None:
                         thumb_src = image_dir / "stage-bg.png"
@@ -429,7 +460,37 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         ffmpeg=ffmpeg, out_path=clip, scene=scene, scene_index=index, frames=beat.frames, config=config,
                         cast=cast, stage_bg=stage_bg_cache[key], bg_spec=bg_spec, voice_path=beat_voice,
                         title_text=title_display, episode_start_s=beat_start_s, background_image=painted,
+                        sprites=sprites,
                     )
+                    # Picture check; a failing painted place is repainted with a new seed and the scene drawn again.
+                    check = check_clip(scene, bg_spec, clip, beat.frames)
+                    repaints = 0
+                    while (check and not check["passed"] and not check.get("skipped")
+                           and repaints < settings.vision_qc_max_repaints):
+                        repaints += 1
+                        _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
+                        Path(painted).unlink(missing_ok=True)
+                        painted = painted_background(
+                            provider, bg_spec or StageBackground(id="default", theme="park"), image_dir,
+                            width=config.width, height=config.height, seed_key=f"{channel.id}:repaint{repaints}",
+                        )
+                        painted_places[place_id] = painted
+                        stage_bg_cache[key] = build_stage_background(config.width, config.height, bg_spec, custom_image=painted)
+                        record_usage(
+                            db, channel_id=channel.id, episode_id=episode.id, provider=provider.name, operation="image",
+                            units=1, estimated_cost_usd=0.0,
+                            detail={"scene": index, "pipeline": "storybook", "place": place_id, "repaint": repaints},
+                        )
+                        render_puppet_scene(
+                            ffmpeg=ffmpeg, out_path=clip, scene=scene, scene_index=index, frames=beat.frames,
+                            config=config, cast=cast, stage_bg=stage_bg_cache[key], bg_spec=bg_spec,
+                            voice_path=beat_voice, title_text=title_display, episode_start_s=beat_start_s,
+                            background_image=painted, sprites=sprites,
+                        )
+                        check = check_clip(scene, bg_spec, clip, beat.frames)
+                    if check is not None:
+                        check["repaints"] = repaints
+                        scene_picture_check = check
                     if first_picture is None:
                         first_picture = painted
                     last_picture = painted
@@ -548,6 +609,34 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 stage_bg_cache.clear()
 
             scene = parsed.scenes[index]
+            # Hero shot: real motion for an early, wordless scene, within the per-video budget.
+            if (hero_shots.enabled(settings) and hero_used < settings.hero_shots and scene_passed
+                    and hero_shots.eligible(scene, index)):
+                hero_cost = hero_shots.price(settings, hero_shots.seconds_for(beat.frames, config.fps))
+                if hero_spent + hero_cost <= settings.hero_shot_budget_usd:
+                    _report(db, episode, "scenes", completed=index, total=total, activity="animating")
+                    try:
+                        hero = hero_shots.make_hero_clip(
+                            settings, ffmpeg, clip, scene, frames=beat.frames, fps=config.fps, width=config.width,
+                            height=config.height, work=work, index=index,
+                            encoder_args=h264_args(ffmpeg, config.ffmpeg_preset, config.ffmpeg_crf),
+                        )
+                        hero.replace(clip)
+                        hero_used += 1
+                        hero_spent += hero_cost
+                        cost += hero_cost
+                        record_usage(db, channel_id=channel.id, episode_id=episode.id, provider="gemini",
+                                     operation="hero_shot", units=hero_shots.seconds_for(beat.frames, config.fps),
+                                     estimated_cost_usd=hero_cost, detail={"scene": index, "model": settings.hero_shot_model})
+                        hero_scenes.append(index)
+                    except Exception as exc:  # the drawn scene stays
+                        logger.warning("Hero shot for scene %d failed, keeping the drawn scene: %s", index + 1, exc)
+                        hero_failures.append(f"scene {index + 1}: {str(exc)[:160]}")
+            if scene_picture_check is None and engine != "storybook":
+                bg_now = next((b for b in parsed.stage_backgrounds if b.id == scene.background_id), None)
+                scene_picture_check = check_clip(scene, bg_now, clip, beat.frames)
+            if scene_picture_check is not None:
+                picture_checks.append({"scene_index": index, "engine": engine, **scene_picture_check})
             if config.audio_mode != "narration_only":
                 for ev in scene.sfx:
                     delay_ms = int(((beat.start_frame + ev.at_pct * beat.frames) / FPS) * 1000)
@@ -576,6 +665,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     "script_score": script_mapping[index].get("score") if index < len(script_mapping) else None,
                     "script_issues": script_mapping[index].get("issues", []) if index < len(script_mapping) else [],
                     "clip_validation": post_report,
+                    "picture_check": scene_picture_check,
                     "issues": scene_issues,
                 }
             )
@@ -663,6 +753,30 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             report["failures"].append(
                 f"Scene {r['scene_index'] + 1} failed alignment QC after {r['attempts']} attempt(s): {'; '.join(r['issues'])}"
             )
+    from app.modules.video_rendering.audio_licences import audio_report
+
+    if hero_scenes or hero_failures:
+        report["hero_shots"] = {"scenes": [i + 1 for i in hero_scenes], "cost_usd": round(hero_spent, 4),
+                                "failed": hero_failures}
+
+    report["audio_licences"] = audio_report(root, [bed] + [track[0] for track in sfx_tracks])
+    if report["audio_licences"]["unlicensed"]:
+        report.setdefault("warnings", []).append(
+            "No licence recorded for: " + ", ".join(report["audio_licences"]["unlicensed"][:5])
+            + f" (add them to {root / 'audio-licenses.json'})"
+        )
+    if picture_checks:
+        report["picture_checks"] = picture_checks
+        report["picture_check_summary"] = pc.summarise(picture_checks)
+        for item in picture_checks:
+            if item.get("franchise_lookalike"):
+                report["failures"].append(f"Scene {item['scene_index'] + 1}: a character looks like someone else's character.")
+            elif not item.get("passed") and not item.get("skipped"):
+                report.setdefault("warnings", []).append(
+                    f"Scene {item['scene_index'] + 1} picture check {item.get('score')}/100: "
+                    + ("; ".join(item.get("problems") or []) or "doesn't match the script well")
+                    + (f" (missing: {', '.join(item['missing'])})" if item.get("missing") else "")
+                )
     report["passed"] = not report["failures"]
     if enhanced:
         report["voice"] = voice_report

@@ -602,7 +602,13 @@ export type Episode = {
   render_config?: RenderConfig | Record<string, unknown>;
   title: string | null;
   duration_seconds: number | null;
-  qc_report: { passed?: boolean; failures?: string[] } | null;
+  qc_report: {
+    passed?: boolean;
+    failures?: string[];
+    warnings?: string[];
+    picture_check_summary?: { checked: number; passed: number; average_score: number | null; repainted: number; skipped: number };
+    picture_checks?: PictureCheck[];
+  } | null;
   error: string | null;
   youtube_video_id: string | null;
   published_at: string | null;
@@ -964,3 +970,17 @@ export async function authedBlob(path: string, signal?: AbortSignal) {
   if (!response.ok) throw new Error("Picture is not ready");
   return response.blob();
 }
+
+export type PictureCheck = {
+  scene_index: number;
+  engine: string;
+  score: number;
+  passed: boolean;
+  visible: string[];
+  missing: string[];
+  stray_text: boolean;
+  franchise_lookalike: boolean;
+  problems: string[];
+  repaints?: number;
+  skipped?: string;
+};

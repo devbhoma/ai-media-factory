@@ -21,6 +21,20 @@ YOUTUBE_CATEGORIES: list[dict[str, str]] = [
 VALID_CATEGORY_IDS = {item["id"] for item in YOUTUBE_CATEGORIES}
 
 
+def localized_body(body: dict, language: str | None, localizations: dict | None) -> tuple[dict, str]:
+    """Add the video's language and its translated titles. YouTube needs defaultLanguage when localizations are sent."""
+    part = "snippet,status"
+    if language:
+        body["snippet"]["defaultLanguage"] = language
+        body["snippet"]["defaultAudioLanguage"] = language
+        clean = {lang: {"title": str(v.get("title", ""))[:100], "description": str(v.get("description", ""))[:5000]}
+                 for lang, v in (localizations or {}).items() if lang != language and isinstance(v, dict) and v.get("title")}
+        if clean:
+            body["localizations"] = clean
+            part = "snippet,status,localizations"
+    return body, part
+
+
 def upload_video(
     credentials,
     *,
@@ -34,6 +48,8 @@ def upload_video(
     publish_at,
     category_id: str = "24",
     progress_callback: Callable[[int, str], None] | None = None,
+    language: str | None = None,
+    localizations: dict | None = None,
 ) -> tuple[str, str | None]:
     def _report(pct: int, stage: str) -> None:
         if progress_callback is not None:
@@ -75,9 +91,10 @@ def upload_video(
         },
         "status": status,
     }
+    body, part = localized_body(body, language, localizations)
     _report(10, "Uploading video… 0%")
     media = MediaFileUpload(video_path, chunksize=1024 * 1024, resumable=True)
-    request = youtube.videos().insert(part="snippet,status", body=body, media_body=media)
+    request = youtube.videos().insert(part=part, body=body, media_body=media)
     response = None
     while response is None:
         chunk_status, response = request.next_chunk(num_retries=5)

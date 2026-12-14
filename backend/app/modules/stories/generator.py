@@ -6,7 +6,7 @@ import zlib
 
 from app.integrations.llm import extract_json
 
-STORY_PROMPT_VERSION = "story-v2"
+STORY_PROMPT_VERSION = "story-v3"
 
 STORY_SYSTEM = (
     "You are the story developer for an original animated YouTube channel. Given one reusable topic, write "
@@ -33,7 +33,10 @@ STORY_SYSTEM = (
     "off the hook. "
     "When made_for_kids is true: gentle, warm and positive; no violence, weapons, fear, romance, or unsafe behaviour "
     "a child could copy; simple words a 5-8 year old understands. "
-    "When drawable is given, follow drawable_rule."
+    "When drawable is given, follow drawable_rule. "
+    "VARIETY: avoid_shapes lists conflict+resolution pairs this series used recently; build each story on a "
+    "different kind of problem and a different way it is solved. previous_episodes are earlier episodes of the "
+    "series: keep the characters consistent with them, never retell one, and you may refer back to them."
 )
 
 KINDS = {"human", "cartoon", "animal", "robot", "fantasy", "talking_object", "custom"}
@@ -184,9 +187,13 @@ def build_prompt(
     drawable: dict | None = None,
     drawable_rule: str = "",
     made_for_kids: bool = False,
+    avoid_shapes: list[str] | None = None,
+    previous_episodes: list[dict] | None = None,
 ) -> str:
     return json.dumps(
         {
+            "avoid_shapes": avoid_shapes or [],
+            "previous_episodes": previous_episodes or [],
             "series": series,
             "cast": cast or [],
             "made_for_kids": made_for_kids,

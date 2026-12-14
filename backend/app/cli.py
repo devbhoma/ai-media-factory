@@ -59,6 +59,75 @@ def create_admin(db, *, email: str, password: str, name: str, phone: str, made_f
     return user
 
 
+def _cleanup(args) -> None:
+    import json
+
+    from app.core.tenant import bind_channel_id
+    from app.modules.ops.backup import backup_database
+    from app.modules.ops.cleanup import apply_report, build_report
+
+    with get_session() as db:
+        channels = db.scalars(select(Channel)).all()
+        reports = []
+        for channel in channels:
+            bind_channel_id(db, channel.id)
+            if args.command == "cleanup-apply":
+                if str(channel.id) != args.channel:
+                    continue
+                print("Backing up the database first...")
+                print(backup_database())
+                print(apply_report(db, channel.id, args.confirm, include_pending=args.include_pending))
+                return
+            report = build_report(db, channel.id, include_pending=args.include_pending).as_dict()
+            report["channel_name"] = channel.name
+            reports.append(report)
+        if args.command == "cleanup-apply":
+            raise SystemExit("No channel with that id")
+    from app.modules.ops.evaluation import eval_root
+
+    out = eval_root().parent / "cleanup-report.json"
+    out.write_text(json.dumps(reports, ensure_ascii=False, indent=2), encoding="utf-8")
+    for report in reports:
+        keep = report["keep"]
+        print(f"\nChannel {report['channel_name']} ({report['channel_id']})")
+        print(f"  keep: {len(keep['published_episodes'])} published episodes, {keep['scripts']} scripts, "
+              f"{keep['stories']} stories, {keep['topics']} topics")
+        for item in report["pending_review"]:
+            print(f"  waiting to publish ({'kept' if item['kept'] else 'REMOVED'}): episode {item['id']} [{item['state']}]")
+        print("  remove: " + ", ".join(f"{n} {name}" for name, n in report["remove"].items()))
+        print(f"  files: {report['files']} ({report['file_mb']} MB)")
+        print(f"  to apply: python -m app.cli cleanup-apply --channel {report['channel_id']} --confirm {report['confirmation_code']}"
+              + (" --include-pending" if args.include_pending else ""))
+    print(f"\nFull report (every id and file): {out}")
+
+
+def _eval(args) -> None:
+    import json
+    import uuid as _uuid
+
+    from app.core.tenant import bind_channel_id
+    from app.models import Script
+    from app.modules.ops.evaluation import compare_runs, load_testset, run_eval, save_testset
+
+    if args.command == "eval-compare":
+        for row in compare_runs():
+            print(row)
+        return
+    if args.set:
+        print(f"Test set saved: {save_testset(args.scripts)}")
+    ids = args.scripts or load_testset()
+    with get_session() as db:
+        by_channel: dict = {}
+        for raw in ids:
+            script = db.get(Script, _uuid.UUID(raw))
+            if script is not None:
+                by_channel.setdefault(script.channel_id, []).append(raw)
+        for channel_id, chunk in by_channel.items():
+            bind_channel_id(db, channel_id)
+            result = run_eval(db, chunk, label=args.label)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -67,9 +136,55 @@ def main() -> None:
     admin.add_argument("--name", required=True)
     admin.add_argument("--phone", required=True)
     admin.add_argument("--made-for-kids", action="store_true", default=None, help="declare the channel as made for kids")
+    report = sub.add_parser("cleanup-report", help="dry run: what a fresh start would remove and keep")
+    report.add_argument("--include-pending", action="store_true", help="also remove finished videos waiting to publish")
+    apply = sub.add_parser("cleanup-apply", help="remove what the dry run listed (backs up first)")
+    apply.add_argument("--channel", required=True)
+    apply.add_argument("--confirm", required=True, help="the confirmation code from cleanup-report")
+    apply.add_argument("--include-pending", action="store_true")
+    ev = sub.add_parser("eval-render", help="storyboard and video contact sheets for the test set")
+    ev.add_argument("--scripts", nargs="*", default=[], help="script ids (default: the saved test set)")
+    ev.add_argument("--set", action="store_true", help="save --scripts as the test set")
+    ev.add_argument("--label", default="")
+    sub.add_parser("eval-compare", help="average human rating per test-set run")
+    music = sub.add_parser("make-music", help="generate original background music per mood (no licence needed)")
+    music.add_argument("--per-mood", type=int, default=3)
+    audio = sub.add_parser("audio-check", help="music and sound files per folder, and files without a licence entry")
+    audio.add_argument("--write-template", action="store_true", help="add empty licence entries to fill in")
     args = parser.parse_args()
-    password = os.environ.get("MF_ADMIN_PASSWORD") or getpass.getpass("Password: ")
     init_engine()
+    if args.command in ("cleanup-report", "cleanup-apply"):
+        return _cleanup(args)
+    if args.command in ("eval-render", "eval-compare"):
+        return _eval(args)
+    if args.command == "make-music":
+        from app.core.config import get_settings
+        from app.modules.video_rendering.music_gen import build_library
+
+        settings = get_settings()
+        written = build_library(settings.storage_path, settings.resolved_ffmpeg, per_mood=args.per_mood)
+        print(f"Wrote {len(written)} track(s); all generated tracks are listed in audio-licenses.json")
+        for rel in written:
+            print(f"  {rel}")
+        return
+    if args.command == "audio-check":
+        from app.core.config import get_settings
+        from app.modules.video_rendering.audio_licences import add_template_entries, library_check
+
+        root = get_settings().storage_path
+        result = library_check(root)
+        for group, n in sorted(result["counts"].items()):
+            print(f"  {group}: {n} file(s)")
+        if not result["counts"]:
+            print("  No music or sound files yet (see docs/mac-setup.md, step 8).")
+        print(f"Without a licence entry: {len(result['unlicensed'])}")
+        for rel in result["unlicensed"][:40]:
+            print(f"  {rel}")
+        if args.write_template and result["unlicensed"]:
+            added = add_template_entries(root, result["unlicensed"])
+            print(f"Added {added} empty entries to {result['registry']}: fill in source and license.")
+        return
+    password = os.environ.get("MF_ADMIN_PASSWORD") or getpass.getpass("Password: ")
     with get_session() as db:
         user = create_admin(db, email=args.email, password=password, name=args.name, phone=args.phone,
                             made_for_kids=args.made_for_kids)

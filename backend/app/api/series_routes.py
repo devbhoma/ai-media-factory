@@ -1,7 +1,7 @@
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -63,6 +63,19 @@ class CountBody(BaseModel):
     count: int = Field(default=6, ge=1, le=12)
 
 
+def sprites_out(character: Character) -> dict:
+    from app.modules.image_generation.sprites import VARIANTS
+
+    data = character.sprite_set or {}
+    variants = data.get("variants") or {}
+    return {
+        "status": data.get("status", "none"), "done": len(variants), "total": len(VARIANTS),
+        "error": data.get("error", ""),
+        "variants": [{"name": v.name, "url": f"/api/cast/{character.id}/sprites/{v.name}"} for v in VARIANTS
+                     if v.name in variants],
+    }
+
+
 def cast_out(character: Character) -> dict:
     spec = service.cast_spec(character)
     return {
@@ -71,6 +84,7 @@ def cast_out(character: Character) -> dict:
         "appearance_prompt": character.appearance_prompt, "voice": character.voice_profile or {},
         "look": {key: getattr(spec, key) for key in service.LOOK_FIELDS},
         "reference_image": f"/api/cast/{character.id}/reference" if character.reference_sheet_path else None,
+        "sprites": sprites_out(character),
         "updated_at": iso(character.updated_at),
     }
 
@@ -176,3 +190,111 @@ def cast_reference(character_id: uuid.UUID, db=Depends(get_db), _user: str = Dep
     if not character.reference_sheet_path or not Path(character.reference_sheet_path).is_file():
         raise AppError("No reference picture yet", 404)
     return FileResponse(character.reference_sheet_path, media_type="image/png")
+
+
+def _make_sprites(character_id: str) -> None:
+    """Background job: paint the sprite set, saving progress after each variant (a restart resumes)."""
+
+    import logging
+
+    from app.core.db import get_session
+    from app.core.tenant import bind_channel_id
+    from app.core.time import iso as _iso, utcnow
+    from app.modules.costs.service import record_usage
+    from app.modules.image_generation.service import image_provider_for
+    from app.modules.image_generation.sprites import make_sprite_set
+
+    db = get_session()
+    try:
+        character = db.get(Character, uuid.UUID(character_id))
+        if character is None:
+            return
+        channel = bind_channel_id(db, character.channel_id)
+
+        def progress(done: int, total: int, variants: dict) -> None:
+            character.sprite_set = {"status": "making", "variants": variants, "done": len(variants), "total": total,
+                                    "error": "", "updated_at": _iso(utcnow())}
+            db.commit()
+
+        try:
+            result = make_sprite_set(image_provider_for(channel), character, on_progress=progress)
+            character.sprite_set = result
+            record_usage(db, channel_id=channel.id, episode_id=None, provider="image", operation="sprite_set",
+                         units=len(result["variants"]), estimated_cost_usd=result.get("cost_usd", 0.0),
+                         detail={"character": character.name})
+        except Exception as exc:  # shown on the cast card; finished variants are kept for the retry
+            logging.getLogger(__name__).warning("Sprite set failed for %s: %s", character_id, exc)
+            current = dict(character.sprite_set or {})
+            current.update({"status": "failed", "error": str(exc)[:400], "updated_at": _iso(utcnow())})
+            character.sprite_set = current
+        db.commit()
+    finally:
+        db.close()
+
+
+@router.post("/cast/{character_id}/sprites")
+def make_cast_sprites(character_id: uuid.UUID, background: BackgroundTasks, db=Depends(get_db),
+                      _user: str = Depends(get_current_user)):
+    """Paint the cast member's sprite set (about 14 pictures, a few minutes) in the background."""
+    from app.core.errors import AppError
+    from app.core.time import iso as _iso, utcnow
+    from app.modules.image_generation.service import image_provider_for
+
+    channel = current_channel(db)
+    character = service.get_cast_member(db, channel, character_id)
+    if (character.sprite_set or {}).get("status") == "making":
+        return cast_out(character)
+    if not character.reference_sheet_path:
+        raise AppError("Draw the reference picture first: every sprite is painted from it.", 422)
+    try:
+        provider = image_provider_for(channel)
+    except RuntimeError as exc:
+        raise AppError(str(exc), 422) from exc
+    if not getattr(provider, "supports_references", False):
+        raise AppError("Sprite sets need an image provider that follows reference pictures: OpenAI, or Gemini with "
+                       "image quota (billing on). The free illustrator can't keep the character the same.", 422)
+    current = dict(character.sprite_set or {})
+    current.update({"status": "making", "error": "", "updated_at": _iso(utcnow())})
+    character.sprite_set = current
+    db.commit()
+    background.add_task(_make_sprites, str(character.id))
+    db.refresh(character)
+    return cast_out(character)
+
+
+@router.get("/cast/{character_id}/sprites/{name}")
+def cast_sprite(character_id: uuid.UUID, name: str, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    from pathlib import Path
+
+    from app.core.errors import AppError
+
+    character = service.get_cast_member(db, current_channel(db), character_id)
+    path = ((character.sprite_set or {}).get("variants") or {}).get(name)
+    if not path or not Path(path).is_file():
+        raise AppError("No such sprite", 404)
+    return FileResponse(path, media_type="image/png")
+
+
+class CompilationBody(BaseModel):
+    episode_ids: list[str] | None = Field(default=None, max_length=20)
+
+
+@router.get("/series/{series_id}/compilation")
+def compilation_candidates(series_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """Finished Shorts of the series that a long video can be made from."""
+    from app.modules.compilations.service import MIN_EPISODES, candidates
+
+    channel = current_channel(db)
+    service.get_series(db, channel, series_id)
+    return {"episodes": candidates(db, channel, series_id), "min_episodes": MIN_EPISODES}
+
+
+@router.post("/series/{series_id}/compilation")
+def make_compilation(series_id: uuid.UUID, body: CompilationBody, background: BackgroundTasks, db=Depends(get_db),
+                     _user: str = Depends(get_current_user)):
+    """Start a 16:9 long video from the series' finished Shorts; it appears in Episodes for approval."""
+    from app.modules.compilations.service import render_compilation, start_compilation
+
+    episode = start_compilation(db, current_channel(db), series_id, body.episode_ids)
+    background.add_task(render_compilation, str(episode.id))
+    return {"episode_id": str(episode.id), "state": episode.state}

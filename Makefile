@@ -1,4 +1,4 @@
-.PHONY: up backend worker worker-media beat workers frontend test mac-setup local-ai models storage-check cleanup
+.PHONY: up backend worker worker-media beat workers frontend test mac-setup local-ai models storage-check cleanup backup cleanup-report eval-render audio-check music
 
 up:
 	docker compose up -d
@@ -56,3 +56,19 @@ storage-check:
 
 cleanup:
 	cd backend && ../.venv/bin/python -c "from app.workers.tasks import prune_render_storage; print(prune_render_storage())"
+
+backup:
+	cd backend && ../.venv/bin/python -c "from app.modules.ops.backup import backup_database; print(backup_database())"
+
+cleanup-report:
+	cd backend && ../.venv/bin/python -m app.cli cleanup-report
+
+eval-render:
+	cd backend && ../.venv/bin/python -m app.cli eval-render
+
+audio-check:
+	cd backend && ../.venv/bin/python -m app.cli audio-check
+
+# Original background music per mood (generated here, licence "generated"). Needs `make local-ai` (numpy).
+music:
+	cd backend && ../.venv/bin/python -m app.cli make-music

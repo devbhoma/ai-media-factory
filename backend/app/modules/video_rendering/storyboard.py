@@ -70,6 +70,10 @@ def build_storyboard(db, script_id: uuid.UUID) -> dict:
         if cache.enabled:
             provider = _CachedImages(provider, cache)
 
+    from app.modules.image_generation.sprites import SpriteBook, sprite_sets_for
+
+    sprite_sets = sprite_sets_for(db, channel.id, parsed.characters)
+    sprites = SpriteBook(sprite_sets) if sprite_sets else None
     scenes_out = []
     start_s = 0.0
     for index, scene in enumerate(parsed.scenes):
@@ -93,7 +97,7 @@ def build_storyboard(db, script_id: uuid.UUID) -> dict:
             pictures = render_puppet_scene(
                 ffmpeg="", out_path=folder / "unused.mp4", scene=scene, scene_index=index, frames=frames, config=thumb,
                 cast=cast, stage_bg=stage, bg_spec=bg, cartoon_mode=(engine == "cartoon_2d"),
-                background_image=background, capture=moments,
+                background_image=background, capture=moments, sprites=sprites,
             ) or []
             for number, (shot, picture) in enumerate(zip(shots, pictures)):
                 name = f"s{index}-{number}.jpg"

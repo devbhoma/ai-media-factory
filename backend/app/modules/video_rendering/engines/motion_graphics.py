@@ -8,6 +8,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from app.modules.video_rendering.encoder import h264_args
 from app.modules.image_generation.service import load_font, wrap_text
 from app.modules.video_rendering.overlays import apply_overlays
 from app.modules.video_types.presets import RenderConfig
@@ -34,7 +35,7 @@ def render_motion_graphic_scene(
         "-f", "rawvideo", "-vcodec", "rawvideo", "-pix_fmt", "rgb24",
         "-s", f"{w}x{h}", "-r", str(fps), "-i", "pipe:0",
         "-frames:v", str(frames),
-        "-c:v", "libx264", "-preset", config.ffmpeg_preset, "-crf", config.ffmpeg_crf,
+        *h264_args(ffmpeg, config.ffmpeg_preset, config.ffmpeg_crf),
         "-pix_fmt", "yuv420p", "-an", str(out_path),
     ]
     proc = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE)

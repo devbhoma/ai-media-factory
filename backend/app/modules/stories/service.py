@@ -398,8 +398,13 @@ def generate_for_topic(
     default_duration = int(((resolved.get("duration_min_s") or 30) + (resolved.get("duration_max_s") or 50)) / 2)
 
     series, cast = _series_and_cast(db, topic)
+    from app.modules.stories import meaning
+
+    shapes = meaning.recent_shapes(db, channel.id, series.id if series else None)
+    previous = _previous_episodes(db, channel.id, series.id) if series else []
     video_type = str(resolved.get("video_type") or "auto")
-    rule = vocabulary_rule(video_type if video_type != "auto" else (channel.default_video_type or "2d_animated"))
+    effective_type = video_type if video_type != "auto" else (channel.default_video_type or "2d_animated")
+    rule = vocabulary_rule(effective_type)
     model = maybe_llm("story") if llm == "auto" else llm
     accepted: list[dict] = []
     skipped = 0
@@ -432,9 +437,11 @@ def generate_for_topic(
                                        "audience": series.audience},
                     cast=[{"name": c.name, "kind": c.kind, "description": c.description or c.appearance_prompt,
                            "personality": c.personality, "role": c.role} for c in cast],
-                    drawable=drawable_vocabulary() if rule else None,
+                    drawable=drawable_vocabulary(effective_type) if rule else None,
                     drawable_rule=rule,
                     made_for_kids=bool(channel.made_for_kids),
+                    avoid_shapes=meaning.overused(shapes),
+                    previous_episodes=previous,
                 )
                 try:
                     result = model.complete(generator.STORY_SYSTEM, prompt)
@@ -477,6 +484,13 @@ def generate_for_topic(
         if close and llm == "auto":
             close()
 
+    # Same meaning as a known story (paraphrase, other language): dropped before paying for a review.
+    if accepted and model is not None:
+        from app.core.tenant import ai_settings
+
+        accepted, meaning_dropped = meaning.screen_briefs(db, channel.id, topic.id, accepted,
+                                                         meaning.embedder(ai_settings()))
+        skipped += meaning_dropped
     reviews: list = [None] * len(accepted)
     if accepted and model is not None:
         reviewer = maybe_llm() if llm == "auto" else llm
@@ -490,7 +504,7 @@ def generate_for_topic(
 
         try:
             reviews = review_briefs(reviewer, accepted, made_for_kids=bool(channel.made_for_kids),
-                                    cast=[c.name for c in cast], drawable=drawable_vocabulary() if rule else None,
+                                    cast=[c.name for c in cast], drawable=drawable_vocabulary(effective_type) if rule else None,
                                     on_usage=on_usage) or reviews
         finally:
             close = getattr(reviewer, "close", None)
@@ -502,6 +516,8 @@ def generate_for_topic(
     stories = []
     for brief, review in zip(accepted, reviews):
         verdict = brief.pop("_verdict")
+        vector = brief.pop("_embedding", None)
+        meaning_note = brief.pop("_meaning", None)
         off_cast = brief.pop("_off_cast", None)
         self_estimate = brief.pop("engagement_estimate")
         rationale = brief.pop("engagement_rationale")
@@ -535,6 +551,14 @@ def generate_for_topic(
         )
         story.priority_score, story.score_breakdown = score_story(predicted, originality, history, rationale)
         story.score_breakdown = {**story.score_breakdown, "review": review, "writer_estimate": self_estimate}
+        story.embedding = vector
+        if meaning_note:
+            story.score_breakdown = {**story.score_breakdown, "meaning": meaning_note}
+        story.shape = review.get("shape") if review else None
+        if meaning.repeats_recent(story.shape, shapes):
+            # Same kind of problem solved the same way as a recent episode: still usable, ranked lower.
+            story.priority_score = round(max(0.0, story.priority_score - meaning.REPEAT_PENALTY), 2)
+            story.score_breakdown = {**story.score_breakdown, "repeat_shape": story.shape}
         if overrides:
             story.score_breakdown = {**story.score_breakdown, "language_suggestion": {"language": language, "reason": language_reason}}
         story.quality_flags = quality_flags(story, channel) + review_flags(review, made_for_kids=bool(channel.made_for_kids))
@@ -553,6 +577,18 @@ def generate_for_topic(
         db.refresh(story)
         _emit_story(db, story, "created")
     return {"stories": stories, "skipped": skipped, "cost_usd": cost, "stopped": stopped}
+
+
+def _previous_episodes(db, channel_id: uuid.UUID, series_id, limit: int = 6) -> list[dict]:
+    """Short summaries of the series' latest approved stories: continuity for the writer, never retold."""
+
+    rows = db.execute(
+        select(Story.title, Story.summary)
+        .join(TopicIdea, TopicIdea.id == Story.topic_id)
+        .where(Story.channel_id == channel_id, TopicIdea.series_id == series_id, Story.status == "approved")
+        .order_by(Story.created_at.desc()).limit(limit)
+    ).all()
+    return [{"title": title, "summary": (summary or "")[:180]} for title, summary in rows]
 
 
 def _series_and_cast(db, topic: TopicIdea):

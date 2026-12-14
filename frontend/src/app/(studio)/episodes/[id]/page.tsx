@@ -175,13 +175,35 @@ export default function EpisodePage() {
             {episode.qc_report?.failures?.length ? (
               <ul className="list-disc pl-5 text-xs text-bad">{episode.qc_report.failures.map((f) => <li key={f}>{f}</li>)}</ul>
             ) : null}
+            {episode.qc_report?.warnings?.length ? (
+              <ul className="list-disc pl-5 text-xs text-muted">{episode.qc_report.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+            ) : null}
+            {episode.qc_report?.picture_check_summary?.checked ? (
+              <details className="text-xs">
+                <summary className="cursor-pointer text-muted">
+                  Picture check: {episode.qc_report.picture_check_summary.passed}/{episode.qc_report.picture_check_summary.checked} scenes
+                  match the script (average {episode.qc_report.picture_check_summary.average_score}/100
+                  {episode.qc_report.picture_check_summary.repainted ? `, ${episode.qc_report.picture_check_summary.repainted} repainted` : ""})
+                </summary>
+                <ul className="mt-1 space-y-1">
+                  {(episode.qc_report.picture_checks || []).map((check) => (
+                    <li key={check.scene_index} className={check.passed ? "text-muted" : "text-bad"}>
+                      Scene {check.scene_index + 1}: {check.skipped ? "not checked" : `${check.score}/100`}
+                      {check.missing?.length ? ` · missing ${check.missing.join(", ")}` : ""}
+                      {check.stray_text ? " · text in the picture" : ""}
+                      {check.problems?.length ? ` · ${check.problems.join("; ")}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : null}
             {episode.error ? <Banner tone="bad">{episode.error}</Banner> : null}
             {episode.has_video ? <EpisodeVideo episodeId={episode.id} version={episode.render_started_at || ""} /> : null}
             <Link className="inline-block rounded-full bg-ink px-4 py-2 text-sm text-paper" href={`/production/${episode.id}`}>
               {episode.state === "qc_passed" ? "Watch & publish" : "Open the video"}
             </Link>
             {episode.youtube_video_id ? (
-              <a className="ml-2 text-sm underline" href={`https://youtube.com/shorts/${episode.youtube_video_id}`} target="_blank" rel="noreferrer">On YouTube</a>
+              <a className="ml-2 text-sm underline" href={`https://www.youtube.com/watch?v=${episode.youtube_video_id}`} target="_blank" rel="noreferrer">On YouTube</a>
             ) : null}
           </section>
         ) : (

@@ -98,7 +98,7 @@ def write_lines(db, channel_id, topic, writer, context: dict, *, language: str, 
     """The written script (title, lines, plain-word actions), in the right language, or AppError."""
 
     rule = vocabulary_rule(video_type)
-    user = json.dumps({**context, "drawable": drawable_vocabulary() if rule else None, "drawable_rule": rule},
+    user = json.dumps({**context, "drawable": drawable_vocabulary(video_type) if rule else None, "drawable_rule": rule},
                       ensure_ascii=False)
     written = None
     last_error = ""

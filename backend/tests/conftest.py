@@ -16,6 +16,7 @@ os.environ["YOUTUBE_API_KEY"] = ""
 os.environ["RESEARCH_FIXTURES"] = "false"
 os.environ["REDIS_URL"] = "redis://127.0.0.1:6399/15"
 os.environ["CORS_ORIGINS"] = "http://localhost:3000"
+os.environ["VIDEO_ENCODER"] = "libx264"
 
 import pytest
 from sqlalchemy import delete
