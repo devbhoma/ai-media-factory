@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Banner, EmptyState, GhostButton, PrimaryButton, StatusBadge } from "@/components/Shell";
 import { CategoryPicker, DraftStatusLine, flagLabel, PredictionBadge, STAGE_LABELS, StoryStatusBadges, useCategories } from "@/components/content";
-import { api, approveStory, ScriptDraftRun, Story, StoryStage } from "@/lib/api";
+import { api, approveStory, ScriptDraftRun, Story, StoryStage, withReviewOverride } from "@/lib/api";
 import { useScriptDraftUpdates, useStoryUpdates } from "@/lib/realtime";
 
 type BulkAction = "approve" | "reject" | "archive" | "restore" | "script";
@@ -19,6 +19,10 @@ const BULK_LABELS: Record<BulkAction, string> = {
 };
 
 export async function storyAction(story: Story, action: "approve" | "reject" | "archive" | "restore") {
+  if (action === "approve") {
+    return withReviewOverride((accept) =>
+      api<Story>(`/api/stories/${story.id}/approve${accept ? "?accept_review=true" : ""}`, { method: "POST" }));
+  }
   return api<Story>(`/api/stories/${story.id}/${action}`, { method: "POST" });
 }
 

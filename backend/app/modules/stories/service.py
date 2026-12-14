@@ -686,6 +686,11 @@ def quality_flags(story: Story, channel: Channel | None = None) -> list[str]:
     return flags
 
 
+# The reviewer model's opinion; unlike a banned word or a missing part, the owner may overrule it after reading it.
+OVERRIDABLE_FLAGS = {"kids:reviewer"}
+REVIEW_CONCERN = "Reviewer concern:"
+
+
 def blocking_flags(story: Story) -> list[str]:
     return [flag for flag in story.quality_flags or [] if flag.startswith(("copyright:", "incomplete:", "kids:"))]
 
@@ -759,15 +764,22 @@ def _has_active_script(db, story_id: uuid.UUID) -> bool:
     ).limit(1)) is not None
 
 
-def change_status(db, story_id: uuid.UUID, action: str) -> Story:
+def change_status(db, story_id: uuid.UUID, action: str, *, accept_review: bool = False) -> Story:
     channel = current_channel(db)
     story = get_story(db, channel.id, story_id)
     if action == "approve":
         if story.status not in {"draft", "rejected", "approved"}:
             raise AppError("Restore the story before approving it", 409)
-        blockers = blocking_flags(story)
+        flagged = blocking_flags(story)
+        blockers = [flag for flag in flagged if flag not in OVERRIDABLE_FLAGS]
         if blockers:
             raise AppError("Fix these before approval: " + ", ".join(blockers), 422)
+        if flagged and not accept_review:
+            note = ((story.score_breakdown or {}).get("review") or {}).get("note") or "it may not suit children"
+            raise AppError(f"{REVIEW_CONCERN} the story reviewer thinks this may not be safe for kids ({note}). "
+                           "Read the story; if it is fine, approve it anyway.", 422)
+        if flagged:
+            story.score_breakdown = {**(story.score_breakdown or {}), "review_overruled_at": iso(utcnow())}
         story.status = "approved"
         story.approved_at = story.approved_at or utcnow()
     elif action == "reject":

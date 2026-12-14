@@ -423,10 +423,11 @@ def post_story_action(
     action: Literal["approve", "reject", "archive", "restore"],
     background: BackgroundTasks,
     draft: bool = Query(default=False, description="With approve: queue the script draft in the same step"),
+    accept_review: bool = Query(default=False, description="With approve: overrule the story reviewer's kids concern"),
     db=Depends(get_db),
     _user: str = Depends(get_current_user),
 ):
-    story = stories.change_status(db, story_id, action)
+    story = stories.change_status(db, story_id, action, accept_review=accept_review)
     payload = _story_payload(db, story)
     if action == "approve" and draft:
         run = start_draft(db, story.topic_id, background, story_id=story.id)
