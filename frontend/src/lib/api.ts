@@ -956,8 +956,25 @@ export const approveScript = (scriptId: string, options: { facts_acknowledged: b
 
 export const renderScript = (scriptId: string) => api<Episode>(`/api/scripts/${scriptId}/render`, { method: "POST" });
 
+const REVIEW_CONCERN = "Reviewer concern:";
+
+/** Approval can be held by the story reviewer's opinion (not by a banned word): show it and let the owner overrule it. */
+export async function withReviewOverride<T>(call: (acceptReview: boolean) => Promise<T>): Promise<T> {
+  try {
+    return await call(false);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (!message.startsWith(REVIEW_CONCERN) || typeof window === "undefined") throw error;
+    if (!window.confirm(`${message.slice(REVIEW_CONCERN.length).trim()}\n\nApprove anyway?`)) throw new Error("Not approved.");
+    return call(true);
+  }
+}
+
 export const approveStory = (storyId: string, draft = false) =>
-  api<Story & { draft_run?: ScriptDraftRun }>(`/api/stories/${storyId}/approve${draft ? "?draft=true" : ""}`, { method: "POST" });
+  withReviewOverride((accept) => {
+    const query = [draft ? "draft=true" : "", accept ? "accept_review=true" : ""].filter(Boolean).join("&");
+    return api<Story & { draft_run?: ScriptDraftRun }>(`/api/stories/${storyId}/approve${query ? `?${query}` : ""}`, { method: "POST" });
+  });
 
 export const startYoutubeOAuth = async () => {
   const row = await api<{ authorization_url: string }>("/api/youtube/oauth/start");

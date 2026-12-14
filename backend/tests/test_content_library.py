@@ -352,3 +352,24 @@ def test_failed_script_draft_is_visible_on_story(db):
     assert production["draft"]["status"] == "failed" and "503" in production["draft"]["error"]
     assert [row["id"] for row in stories.list_stories(db, stage="script_failed")] == [str(story.id)]
     stories.update_story(db, story.id, {"hook": "Still editable after a failed draft."})
+
+
+def test_reviewer_kids_concern_can_be_overruled_but_banned_words_cannot(db):
+    channel, index = _library(db)
+    topic = _topic(db, index)
+    story = stories.generate_for_topic(db, channel, topic, 1, llm=None)["stories"][0]
+    story.quality_flags = [*(story.quality_flags or []), "kids:reviewer"]
+    story.score_breakdown = {**(story.score_breakdown or {}), "review": {"note": "Not kid safe due to monster army."}}
+    db.commit()
+    with pytest.raises(AppError) as held:
+        stories.change_status(db, story.id, "approve")
+    assert held.value.message.startswith(stories.REVIEW_CONCERN) and "monster army" in held.value.message
+    approved = stories.change_status(db, story.id, "approve", accept_review=True)
+    assert approved.status == "approved" and approved.score_breakdown["review_overruled_at"]
+
+    other = stories.generate_for_topic(db, channel, topic, 1, llm=None)["stories"][0]
+    other.quality_flags = ["kids:reviewer", "copyright:mario"]
+    db.commit()
+    with pytest.raises(AppError) as blocked:
+        stories.change_status(db, other.id, "approve", accept_review=True)
+    assert "copyright:mario" in blocked.value.message and "kids:reviewer" not in blocked.value.message
