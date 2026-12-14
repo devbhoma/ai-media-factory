@@ -166,3 +166,34 @@ def cast_voices(
         used[name] = used.get(name, 0) + 1
         cast[spec.id] = CastVoice(spec.id, name, pitch, style)
     return cast
+
+
+# Narrators a video can get, by language: (provider, voice). Hindi: native voices only. Measured 15 Dec 2026
+# with Whisper on one Hindi sentence: Edge Swara/Madhur and the four Kokoro voices 1.00; Edge's multilingual
+# voices 0.90-0.97 with a foreign accent ("पेड़" -> "पेर"), so they are not narrators.
+NARRATOR_POOL = {
+    "hi": [("hindi", "hi-IN-SwaraNeural"), ("hindi", "hi-IN-MadhurNeural"), ("kokoro", "hf_alpha"),
+           ("kokoro", "hm_omega"), ("kokoro", "hf_beta"), ("kokoro", "hm_psi")],
+    "en": [("edge", "en-US-AvaMultilingualNeural"), ("edge", "en-US-BrianMultilingualNeural"),
+           ("edge", "en-IN-NeerjaNeural"), ("edge", "en-IN-PrabhatNeural"), ("edge", "en-US-EmmaMultilingualNeural"),
+           ("kokoro", "af_heart"), ("kokoro", "am_michael")],
+}
+ROTATING_PROVIDERS = {"auto", "hindi", "edge", "kokoro"}
+
+
+def episode_narrator(provider: str, language: str, seed: str, recent: list[str], *, kokoro_ok: bool,
+                     avoid: int = 2) -> tuple[str, str | None]:
+    """(provider, voice) narrating this video: rotates through the pool, skipping the last `avoid` videos' narrators.
+
+    A paid or single-voice choice (azure, piper, espeak) is kept as it is."""
+
+    import zlib
+
+    if provider not in ROTATING_PROVIDERS:
+        return provider, None
+    lang = "hi" if language.lower().startswith("hi") else "en"
+    pool = [(p, v) for p, v in NARRATOR_POOL[lang] if p != "kokoro" or kokoro_ok]
+    if provider == "kokoro" and kokoro_ok:
+        pool = [(p, v) for p, v in pool if p == "kokoro"] or pool
+    fresh = [item for item in pool if item[1] not in set(recent[:avoid])] or pool
+    return fresh[zlib.crc32(seed.encode()) % len(fresh)]

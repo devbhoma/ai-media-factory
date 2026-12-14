@@ -149,6 +149,8 @@ class Settings(BaseSettings):
     music_per_episode: bool = True
     # Cinematic format: a new picture every ~2.5 s, a per-video look and per-video character designs.
     cinematic_shots: bool = True
+    # Rotate the narrator per video through the tested native voices (Edge + Kokoro), avoiding the last two.
+    narrator_rotation: bool = True
     font_path: str = ""
     ws_ticket_ttl_seconds: int = 60
     ws_heartbeat_timeout_seconds: int = 65
