@@ -48,7 +48,8 @@ def engine_code_version() -> str:
     """Hash of the renderer source, so code changes invalidate cached scene clips automatically."""
     base = Path(__file__).resolve().parent
     files = sorted(
-        [*base.glob("engines/*.py"), base / "lipsync.py", base / "overlays.py", base / "ffmpeg_cmds.py", base / "captions.py"]
+        [*base.glob("engines/*.py"), base / "lipsync.py", base / "overlays.py", base / "ffmpeg_cmds.py", base / "captions.py",
+         base / "shots.py", base / "encoder.py"]
     )
     digest = hashlib.sha256()
     for path in files:

@@ -186,3 +186,40 @@ def test_puppet_scene_renders_with_shots(tmp_path: Path):
         stage_bg=build_stage_background(360, 640, None),
     )
     assert probe_duration(settings.resolved_ffprobe, out) == pytest.approx(8.0, abs=0.15)
+
+
+def test_first_scene_opens_close_on_the_first_speaker():
+    lines = [{"speaker": "bolt", "text": "Mira! The pencil draws real things!"},
+             {"speaker": "mira", "text": "Show me, Bolt, show me right now."},
+             {"speaker": "bolt", "text": "Watch this, a whole ladder appears."}]
+    shots = plan_shots(_scene(lines), ACTORS, 270, 30, 1080, 1920, establishing=WIDE, opening=True)
+    _covers(shots, 270)
+    first = shots[0]
+    assert first.kind == "close" and first.subject == "bolt"
+    assert first.finish.zoom > first.begin.zoom > WIDE[0].zoom  # a push-in, tighter than the stage
+    assert all(s.kind != "establishing" for s in shots[:2])
+    assert plan_shots(_scene(lines), ACTORS, 270, 30, 1080, 1920, establishing=WIDE)[0].kind == "establishing"
+
+
+@pytest.mark.parametrize("frames", [60, 100, 270])
+def test_opening_close_up_also_for_short_or_uncut_scenes(frames):
+    shots = plan_shots(_scene(duration=frames / 30), ACTORS[:1], frames, 30, 1080, 1920, establishing=WIDE, opening=True)
+    _covers(shots, frames)
+    assert shots[0].kind == "close"
+    still = plan_shots(_scene(duration=frames / 30), ACTORS[:1], frames, 30, 1080, 1920, establishing=WIDE,
+                       mode="static", opening=True)
+    assert [s.kind for s in still] == ["establishing"]
+
+
+def test_magic_pencil_is_a_drawable_story_prop():
+    from app.modules.video_types.scene_director import _place_prop_for_scene
+    from app.modules.video_types.semantics import extract_story_props
+
+    assert normalize_prop_kind("जादुई पेंसिल", _VALID_PROPS) == "pencil"
+    assert normalize_prop_kind("open the door", _VALID_PROPS) is None
+    text = "Cheeku confesses to Golu, holding out the magic pencil with a guilty expression."
+    assert extract_story_props(text) == ["pencil"]
+    actor = {"character_id": "cheeku", "x": 0.4, "y": 0.7, "facing": "right"}
+    placed = _place_prop_for_scene("pencil", [actor], {}, text)
+    assert placed["kind"] == "pencil" and placed["label"] == "magic pencil"
+    assert placed["from_x"] > 0.4  # in front of the holder, not behind

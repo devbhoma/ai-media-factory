@@ -182,6 +182,7 @@ PropKind = Literal[
     "spark",
     "warning",
     "paper",
+    "pencil",
     "bottle",
     "basket",
     # Story entities (vehicles, landmarks, objects, effects): see app/modules/video_types/entities.py

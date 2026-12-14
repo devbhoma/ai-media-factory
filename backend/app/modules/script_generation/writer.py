@@ -36,7 +36,8 @@ WRITER_SYSTEM = (
     "and tone, so a question must end with ?. "
     "Follow the story brief exactly: its title idea, hook, cast, setting, beats, conflict, climax and ending. "
     "Never use existing franchises, brands, games or celebrities. When made_for_kids is true, keep it gentle and positive. "
-    "When drawable is given, follow drawable_rule for place and action."
+    "When drawable is given, follow drawable_rule for place and action. When opening_rule is given, it comes from "
+    "this channel's real viewer data: follow it for the first scenes."
 )
 
 REPAIR_SYSTEM = (

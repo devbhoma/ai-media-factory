@@ -54,7 +54,7 @@ from app.modules.video_types.scene_director import build_story_blueprint
 from app.modules.video_types.story_planner import plan_story_assets, validate_character_consistency
 from app.modules.voice_generation.alignment import align
 from app.modules.voice_generation.performance import plan_episode_voice, render_beat_voice, resolve_provider
-from app.modules.voice_generation.service import synthesize
+from app.modules.voice_generation.service import FALLBACK_PREFIX, synthesize
 from app.schemas.script import ScriptPayload, StageBackground
 
 logger = logging.getLogger(__name__)
@@ -231,6 +231,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     enhanced = (getattr(channel, "pipeline_version", None) or "v1") == "v2"
     cache = ArtifactCache(root, enabled=enhanced and settings.render_cache_enabled)
     voice_report: dict | None = None
+    voices_used: list[str] = []
     beat_words: list[list[dict]] | None = None
     try:
         _report(db, episode, "narration", completed=0, total=total)
@@ -249,6 +250,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             for index, line in enumerate(spoken_lines):
                 voice_path = work / f"voice-{index}.wav"
                 voice_name, cost = synthesize(line, voice_path, direction, provider=voice_choice, language=language)
+                voices_used.append(voice_name)
                 voice_cost += cost
                 record_usage(
                     db, channel_id=channel.id, episode_id=episode.id, provider=voice_name,
@@ -698,6 +700,9 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 bed, music_choice = None, "off"
             else:
                 bed, music_choice = pick_music(root, episode_mood(parsed), str(episode.script_id), bed)
+        elif bed is None and (parsed.music_mood or "").strip().lower() != "none":
+            # Classic pipeline without a fixed bed: use the mood library (e.g. the tracks from `make music`).
+            bed, music_choice = pick_music(root, episode_mood(parsed), str(episode.script_id), None)
         _run(audio_command(ffmpeg, str(picture), str(audio), str(video), str(bed) if bed else None, timeline_frames, sfx_tracks=sfx_tracks))
         render_thumbnail(thumbnail, parsed.title, parsed.series, background=first_picture)
         _report(db, episode, "quality")
@@ -777,10 +782,17 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     + ("; ".join(item.get("problems") or []) or "doesn't match the script well")
                     + (f" (missing: {', '.join(item['missing'])})" if item.get("missing") else "")
                 )
+    used = voices_used + list((voice_report or {}).get("voices") or [])
+    fallback = [name for name in used if str(name).startswith(FALLBACK_PREFIX) or str(name).endswith("(fallback)")]
+    if fallback:
+        report.setdefault("warnings", []).append(
+            f"The online narrator was down for {len(fallback)} line(s); the offline voice was used instead. "
+            "Listen before publishing: the narrator may change mid-video."
+        )
+    report["music"] = {"mood": episode_mood(parsed), "choice": music_choice, "track": bed.name if bed else None}
     report["passed"] = not report["failures"]
     if enhanced:
         report["voice"] = voice_report
-        report["music"] = {"mood": episode_mood(parsed), "choice": music_choice, "track": bed.name if bed else None}
         report["cache"] = {"scene_clips_reused": scene_cache_hits, "voice_lines_reused": (voice_report or {}).get("cache_hits", 0)}
     report["overlays"] = {
         "show_subtitles": config.show_subtitles,

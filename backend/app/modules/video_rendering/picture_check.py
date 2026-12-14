@@ -113,12 +113,21 @@ def build_prompt(expected: dict) -> str:
 
 
 def check_frame(llm, jpeg: bytes, expected: dict, *, min_score: int) -> PictureCheck:
-    try:
-        result = llm.complete(SYSTEM, build_prompt(expected), images=[jpeg], temperature=0.1)
-        data = extract_json(result.text)
-    except (LLMError, ValueError) as exc:
-        logger.warning("Picture check unavailable: %s", exc)
-        return PictureCheck(passed=True, skipped=f"vision model unavailable: {str(exc)[:120]}")
+    spent = 0.0
+    for attempt in range(2):  # a garbled reply (bad JSON) gets one more try; quota or network errors do not
+        try:
+            result = llm.complete(SYSTEM, build_prompt(expected), images=[jpeg], temperature=0.1)
+        except LLMError as exc:
+            logger.warning("Picture check unavailable: %s", exc)
+            return PictureCheck(passed=True, skipped=f"vision model unavailable: {str(exc)[:120]}", cost_usd=spent)
+        try:
+            data = extract_json(result.text)
+            break
+        except ValueError as exc:
+            spent += llm_cost(result.input_tokens, result.output_tokens, "gemini", llm.model)
+            if attempt:
+                logger.warning("Picture check reply unreadable: %s", exc)
+                return PictureCheck(passed=True, skipped=f"vision model reply unreadable: {str(exc)[:120]}", cost_usd=spent)
     if not isinstance(data, dict):
         return PictureCheck(passed=True, skipped="vision model reply was not an object")
     names = [c["name"] for c in expected["characters"]]
@@ -135,7 +144,7 @@ def check_frame(llm, jpeg: bytes, expected: dict, *, min_score: int) -> PictureC
         stray_text=bool(data.get("stray_text", False)),
         franchise_lookalike=bool(data.get("franchise_lookalike", False)),
         problems=[str(p)[:120] for p in (data.get("problems") or [])][:3],
-        cost_usd=llm_cost(result.input_tokens, result.output_tokens, "gemini", llm.model),
+        cost_usd=spent + llm_cost(result.input_tokens, result.output_tokens, "gemini", llm.model),
     )
     check.passed = score >= min_score and not check.stray_text and not check.franchise_lookalike
     return check

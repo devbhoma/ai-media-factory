@@ -147,20 +147,43 @@ def plan_shots(
     establishing: tuple[Cam, Cam],
     target_s: float = 2.6,
     mode: str = "dynamic",
+    opening: bool = False,
 ) -> list[Shot]:
-    """Shots covering frames [0, frames) exactly, in order, without gaps."""
+    """Shots covering frames [0, frames) exactly, in order, without gaps.
+
+    opening: this is the episode's first scene. Viewers decide to swipe away in the first seconds,
+    so it opens close on whoever speaks first (with a quick push-in) instead of a wide stage."""
 
     single = [Shot(0, frames, "establishing", establishing[0], establishing[1])]
-    if mode != "dynamic" or not actors or frames < round(1.5 * target_s * fps) or has_moving_vehicle(scene):
-        return single
-    segments = _segments(scene, frames, fps, target_s)
-    if len(segments) < 2:
-        return single
+    hook = opening and mode == "dynamic" and bool(actors) and not has_moving_vehicle(scene)
     by_id = {actor.character_id: actor for actor in actors}
     talkers = [actor for actor in actors if actor.talking] or actors
+
+    def opening_shot(start: int, end: int, speaker: str | None) -> Shot:
+        subject = by_id.get(speaker or "") or talkers[0]
+        mid = ((start + end) / 2) / max(1, frames - 1)
+        cam = _frame_on(subject, mid, "close", out_w, out_h)
+        return Shot(start, end, "close", Cam(cam.x, cam.y, max(MIN_ZOOM, cam.zoom * 0.9)), cam, subject.character_id)
+
+    if mode != "dynamic" or not actors or frames < round(1.5 * target_s * fps) or has_moving_vehicle(scene):
+        if not hook:
+            return single
+        cut = round(target_s * fps)
+        if frames - cut < fps:
+            return [opening_shot(0, frames, None)]
+        return [opening_shot(0, cut, None), Shot(cut, frames, "establishing", establishing[0], establishing[1])]
+    segments = _segments(scene, frames, fps, target_s)
+    if len(segments) < 2:
+        if not hook:
+            return single
+        segments = [(0, round(target_s * fps), segments[0][2] if segments else None),
+                    (round(target_s * fps), frames, None)]
     cycle = ("medium", "close", "reaction", "two_shot") if len(actors) >= 2 else ("medium", "close", "wide")
     shots: list[Shot] = []
     for index, (start, end, speaker) in enumerate(segments):
+        if index == 0 and hook:
+            shots.append(opening_shot(start, end, speaker))
+            continue
         if index == 0:
             span = max(1, frames - 1)
             begin, finish = establishing
