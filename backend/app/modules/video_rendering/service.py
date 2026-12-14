@@ -720,7 +720,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             Script.id != script.id,
         )
     ))
-    texts = [parsed.title, parsed.narration, parsed.description]
+    texts = [parsed.title, parsed.narration, parsed.description, parsed.hook or "", parsed.hook_banner or "", " ".join(parsed.tags or [])]
     for scene in parsed.scenes:
         texts.extend([scene.visual_prompt, scene.on_screen_text])
     _image_quota_alert(db, channel, image_provider)
