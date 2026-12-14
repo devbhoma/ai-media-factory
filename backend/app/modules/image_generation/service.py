@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import logging
 import time
 import urllib.parse
 from pathlib import Path
@@ -9,6 +10,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 from app.core.config import get_settings
 from app.core.tenant import ai_settings
+
+logger = logging.getLogger(__name__)
 
 FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -266,8 +269,10 @@ class IllustratedImages:
 
     @property
     def supports_references(self) -> bool:
-        """Only Gemini takes reference pictures; the free illustrator works from text alone."""
-        return bool(self.api_key) and not self.gemini_blocked
+        """Gemini and the local model take reference pictures; the online illustrator works from text alone."""
+        from app.modules.image_generation.local import local_available
+
+        return (bool(self.api_key) and not self.gemini_blocked) or local_available()
 
     def generate(self, prompt: str, out_path: Path, size: tuple[int, int] = (1080, 1920), references=None, seed=None) -> float:
         styled = (
@@ -287,6 +292,15 @@ class IllustratedImages:
                     IllustratedImages._blocked_until[self._key_id] = time.monotonic() + self.QUOTA_REST_S
                 else:
                     raise
+        from app.modules.image_generation.local import LocalImages, local_available
+
+        if local_available():
+            try:
+                cost = LocalImages().generate(prompt, out_path, size, references=references, seed=seed)
+                self.last_source = "local"
+                return cost
+            except RuntimeError as exc:
+                logger.warning("Local picture failed, using the online illustrator: %s", exc)
         raw = self._pollinations(styled, size, seed)
         _fit_and_save(raw, out_path, size, strip_mark=True)
         self.last_source = "pollinations"
@@ -365,6 +379,10 @@ class IllustratedImages:
 def image_provider_for(channel, *, on_wait=None):
     settings = ai_settings()
     choice = getattr(channel, "image_provider", "placeholder") or "placeholder"
+    if choice == "local":
+        from app.modules.image_generation.local import LocalImages
+
+        return LocalImages(settings)
     if choice == "openai":
         if not settings.openai_api_key:
             raise RuntimeError("OPENAI_API_KEY is required for the openai image provider")

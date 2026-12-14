@@ -180,3 +180,59 @@ def build_library(root: Path, ffmpeg: str, *, per_mood: int = 3, seconds: float 
     registry["music/*/gen-*.m4a"] = {"source": SOURCE, "license": "generated", "url": ""}
     registry_path(root).write_text(json.dumps(registry, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
     return written
+
+
+# Per-episode tracks: the mood sets the character; key, tempo, chords, rhythm and colour differ per episode.
+MAJOR_PROGRESSIONS = ((0, 4, 5, 3), (0, 5, 3, 4), (0, 3, 4, 4), (5, 3, 0, 4), (0, 2, 3, 4), (0, 3, 0, 4), (3, 4, 2, 5))
+MINOR_PROGRESSIONS = ((0, 5, 2, 6), (0, 3, 4, 0), (0, 5, 3, 4), (0, 6, 5, 4), (0, 2, 5, 4), (3, 4, 0, 0))
+EPISODE_FOLDER = "music/episodes"
+
+
+def mood_named(name: str | None) -> Mood:
+    return next((mood for mood in MOODS if mood.name == (name or "").strip().lower()), MOODS[0])
+
+
+def episode_variation(mood: Mood, seed: str) -> Mood:
+    """A variation of the mood that belongs to one episode (same seed = same track)."""
+
+    import numpy as np
+
+    rng = np.random.default_rng(zlib.crc32(f"episode:{seed}".encode()))
+    pool = MINOR_PROGRESSIONS if mood.minor else MAJOR_PROGRESSIONS
+    drums = mood.drums if mood.drums else ("" if rng.random() < 0.7 else "light")
+    return Mood(
+        name=mood.name,
+        root=int(mood.root + rng.integers(-5, 6)),
+        minor=mood.minor,
+        bpm=int(np.clip(mood.bpm + rng.integers(-12, 13), 60, 140)),
+        progression=pool[int(rng.integers(0, len(pool)))],
+        pluck_density=int(np.clip(mood.pluck_density + rng.integers(-1, 2), 0, 3)),
+        drums=drums,
+        brightness=float(np.clip(mood.brightness + rng.normal(0, 0.12), 0.2, 0.9)),
+        pad_level=float(np.clip(mood.pad_level + rng.normal(0, 0.04), 0.1, 0.34)),
+    )
+
+
+def episode_track(root: Path, ffmpeg: str, mood_name: str | None, seed: str, seconds: float) -> Path:
+    """Write (once) and register this episode's own track: storage/music/episodes/<mood>-<seed>.m4a."""
+
+    from app.modules.video_rendering.audio_licences import load_registry, registry_path
+
+    mood = episode_variation(mood_named(mood_name), seed)
+    folder = root / EPISODE_FOLDER
+    folder.mkdir(parents=True, exist_ok=True)
+    safe = "".join(ch for ch in seed if ch.isalnum() or ch == "-")[:40]
+    out = folder / f"{mood.name}-{safe}.m4a"
+    if not out.is_file():
+        tmp = folder / f".{out.stem}.wav"
+        write_wav(render(mood, zlib.crc32(seed.encode()) % 3, max(8.0, seconds)), tmp)
+        subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", str(tmp), "-af", "loudnorm=I=-20:TP=-2:LRA=11",
+                        "-ar", "44100", "-c:a", "aac", "-b:a", "160k", str(out)], check=True, timeout=300)
+        tmp.unlink(missing_ok=True)
+    registry = load_registry(root)
+    key = f"{EPISODE_FOLDER}/*.m4a"
+    if key not in registry:
+        registry[key] = {"source": SOURCE, "license": "generated", "url": ""}
+        registry_path(root).write_text(json.dumps(registry, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8")
+    return out
+

@@ -104,6 +104,15 @@ class Settings(BaseSettings):
     gemini_story_output_cost_per_million: float | None = None
     gemini_output_cost_per_million: float = 0.40
     image_cost_usd: float = 0.02
+    # Local pictures (FLUX.2 Klein 4B via mflux; `make local-images`). Used by image_provider "local", and as the
+    # free fallback of "illustrated" before the online service.
+    local_images_enabled: bool = True
+    local_image_python: str = ""  # default: tools/vendor/mflux-venv/bin/python
+    local_image_model: str = "flux2-klein-4b"
+    local_image_quantize: int = 8
+    local_image_steps: int = 4
+    local_image_timeout_s: int = 300
+    local_image_load_timeout_s: int = 600
     ffmpeg_bin: str = ""
     ffprobe_bin: str = ""
     # H.264 encoder: auto = h264_videotoolbox on a Mac when FFmpeg has it, otherwise libx264.
@@ -136,6 +145,10 @@ class Settings(BaseSettings):
     piper_bin: str = "piper"
     piper_model: str = ""
     music_bed_path: str = ""
+    # A new generated track per episode (key, tempo and chords from the episode); off = the shared mood library.
+    music_per_episode: bool = True
+    # Cinematic format: a new picture every ~2.5 s, a per-video look and per-video character designs.
+    cinematic_shots: bool = True
     font_path: str = ""
     ws_ticket_ttl_seconds: int = 60
     ws_heartbeat_timeout_seconds: int = 65

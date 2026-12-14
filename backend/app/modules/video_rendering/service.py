@@ -1,6 +1,7 @@
 import logging
 import subprocess
 import uuid
+import zlib
 from datetime import datetime
 from math import ceil
 from pathlib import Path
@@ -343,6 +344,50 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         # Scene cache key part: a new sprite set (or a redrawn variant) must re-render the scene.
         sprite_key = {cid: {name: file_hash(path) for name, path in sorted(v.items())} for cid, v in sorted(sprite_sets.items())}
         painted_places: dict[str, Path] = {}
+        cine_state: dict = {"pictures": 0, "designed": 0, "shots": 0}
+
+        def cinematic_scene(scene_obj, scene_index: int, frames: int, bg_obj, clip_path: Path, start_s: float):
+            """Cinematic format: per-video look and characters, a new picture every ~2.5 s. Returns (cost, first picture)."""
+            from app.modules.video_rendering import cinematic as cine
+
+            if "bible" not in cine_state:
+                cine_state["bible"] = cine.choose_bible(str(episode.script_id), _recent_bibles(db, channel.id, episode.id))
+                cine_state["sheets"] = {}
+            bible, sheets = cine_state["bible"], cine_state["sheets"]
+            spent = 0.0
+            size = (config.width, config.height)
+            shots = cine.plan_scene_shots(scene_obj, frames / FPS, scene_index=scene_index, cast_ids=list(cast),
+                                          opening=scene_index == 0)
+            for cid in [c for shot in shots for c in shot.subjects]:
+                if cid in sheets or cid not in cast:
+                    continue
+                if cid in references:  # a locked series cast member keeps its own reference picture
+                    sheets[cid] = references[cid]
+                    continue
+                _report(db, episode, "scenes", completed=index, total=total, activity="designing")
+                sheet = image_dir / f"cast-{cid}.png"
+                spent += provider.generate(cine.sheet_prompt(cast[cid], bible), sheet, size,
+                                           seed=bible.seed + zlib.crc32(cid.encode()) % 100_000)
+                sheets[cid] = sheet
+                cine_state["designed"] += 1
+            place = ((bg_obj.description or bg_obj.prompt) if bg_obj else "") or scene_obj.setting_description
+            names = {cid: spec.name for cid, spec in cast.items()}
+            pictures, anchor = [], None
+            _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
+            for n, shot in enumerate(shots):
+                path = image_dir / f"scene-{scene_index}-shot-{n}.png"
+                refs = ([anchor] if anchor else []) + [sheets[c] for c in shot.subjects if c in sheets]
+                spent += provider.generate(cine.shot_prompt(scene_obj, shot, bible, names, place), path, size,
+                                           references=refs[:4], seed=bible.seed + scene_index * 101 + n)
+                if anchor is None and shot.kind in {"establishing", "wide", "medium", "action"}:
+                    anchor = path  # later shots of the scene keep this place
+                pictures.append((path, shot))
+            cine_state["pictures"] += len(pictures)
+            cine_state["shots"] += len(shots)
+            _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
+            cine.render_shots(ffmpeg, clip_path, pictures, frames, config, subtitle=scene_obj.narration,
+                              title_text=title_display, episode_start_s=start_s, on_screen_text=scene_obj.on_screen_text)
+            return spent, pictures[0][0]
         vision = pc.checker(settings)
         hero_used, hero_spent, hero_scenes, hero_failures = 0, 0.0, [], []
         picture_checks: list[dict] = []
@@ -511,6 +556,16 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         title_text=title_display,
                         episode_start_s=beat_start_s,
                     )
+                elif engine == "image_to_video" and settings.cinematic_shots and provider.name != "placeholder":
+                    image_cost, shot_picture = cinematic_scene(scene, index, beat.frames, bg_spec, clip, beat_start_s)
+                    cost += image_cost
+                    record_usage(
+                        db, channel_id=channel.id, episode_id=episode.id, provider=provider.name, operation="image",
+                        units=1, estimated_cost_usd=image_cost, detail={"scene": index, "pipeline": "cinematic"},
+                    )
+                    if first_picture is None:
+                        first_picture = shot_picture
+                    last_picture = shot_picture
                 elif engine == "image_to_video":
                     image_path = image_dir / f"scene-{index}.png"
                     if provider.name == "placeholder":
@@ -699,10 +754,10 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             if (parsed.music_mood or "").strip().lower() == "none" or config.audio_mode == "narration_only":
                 bed, music_choice = None, "off"
             else:
-                bed, music_choice = pick_music(root, episode_mood(parsed), str(episode.script_id), bed)
+                bed, music_choice = _episode_music(root, ffmpeg, settings, parsed, episode, bed, timeline_frames / FPS)
         elif bed is None and (parsed.music_mood or "").strip().lower() != "none":
-            # Classic pipeline without a fixed bed: use the mood library (e.g. the tracks from `make music`).
-            bed, music_choice = pick_music(root, episode_mood(parsed), str(episode.script_id), None)
+            # Classic pipeline without a fixed bed: this episode's own track, else the mood library.
+            bed, music_choice = _episode_music(root, ffmpeg, settings, parsed, episode, None, timeline_frames / FPS)
         _run(audio_command(ffmpeg, str(picture), str(audio), str(video), str(bed) if bed else None, timeline_frames, sfx_tracks=sfx_tracks))
         render_thumbnail(thumbnail, parsed.title, parsed.series, background=first_picture)
         _report(db, episode, "quality")
@@ -789,6 +844,10 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             f"The online narrator was down for {len(fallback)} line(s); the offline voice was used instead. "
             "Listen before publishing: the narrator may change mid-video."
         )
+    if cine_state.get("bible") is not None:
+        report["visual_bible"] = cine_state["bible"].as_dict()
+        report["cinematic"] = {"shots": cine_state["shots"], "pictures": cine_state["pictures"],
+                               "characters_designed": cine_state["designed"], "picture_source": getattr(image_provider, "last_source", "")}
     report["music"] = {"mood": episode_mood(parsed), "choice": music_choice, "track": bed.name if bed else None}
     report["passed"] = not report["failures"]
     if enhanced:
@@ -946,6 +1005,29 @@ def _enhanced_narration(db, episode, channel, parsed, work: Path, cache: Artifac
         "beats": beats,
     }
     return clips, durations, cost, report, beat_words
+
+
+def _recent_bibles(db, channel_id, episode_id, limit: int = 8) -> list[dict]:
+    """The looks of this channel's latest cinematic videos, newest first (so a new video can differ)."""
+
+    rows = db.scalars(select(Episode).where(Episode.channel_id == channel_id, Episode.id != episode_id)
+                      .order_by(Episode.updated_at.desc()).limit(40)).all()
+    looks = [(row.qc_report or {}).get("visual_bible") for row in rows]
+    return [look for look in looks if isinstance(look, dict)][:limit]
+
+
+def _episode_music(root: Path, ffmpeg: str, settings, parsed, episode, fallback: Path | None, seconds: float):
+    """(track, how it was chosen): a fixed bed wins; then a track generated for this episode; then the library."""
+
+    mood = episode_mood(parsed)
+    if fallback is None and settings.music_per_episode:
+        try:
+            from app.modules.video_rendering.music_gen import episode_track
+
+            return episode_track(root, ffmpeg, mood, str(episode.script_id), seconds + 2.0), f"episode:{mood or 'upbeat'}"
+        except Exception:
+            logger.warning("Episode music could not be made; using the library", exc_info=True)
+    return pick_music(root, mood, str(episode.script_id), fallback)
 
 
 def _music_bed(settings) -> Path | None:
