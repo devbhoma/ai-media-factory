@@ -198,7 +198,13 @@ class GeminiLLM:
         if self._owns_client:
             self.client.close()
 
-    def complete(self, system: str, user: str) -> LLMResult:
+    def complete(self, system: str, user: str, *, images: list[bytes] | None = None, temperature: float = 0.7) -> LLMResult:
+        """Text reply. `images` (JPEG bytes) are shown to the model before the text: used by the picture check."""
+        import base64
+
+        parts: list[dict] = [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(raw).decode()}}
+                             for raw in (images or [])]
+        parts.append({"text": user})
         payload = _post(
             self.client,
             f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
@@ -207,8 +213,8 @@ class GeminiLLM:
             headers={"x-goog-api-key": self.api_key},
             body={
                 "systemInstruction": {"parts": [{"text": system}]},
-                "contents": [{"role": "user", "parts": [{"text": user}]}],
-                "generationConfig": {"temperature": 0.7},
+                "contents": [{"role": "user", "parts": parts}],
+                "generationConfig": {"temperature": temperature},
             },
         )
         candidate = (payload.get("candidates") or [{}])[0]
@@ -226,6 +232,38 @@ class GeminiLLM:
             model=self.model,
             provider=self.provider,
         )
+
+
+EMBED_DIMENSIONS = 256
+
+
+def gemini_embed(api_key: str, model: str, texts: list[str], *, client: httpx.Client | None = None) -> list[list[float]]:
+    """Meaning vectors for texts (any language), one per text, normalised to length 1."""
+
+    if not texts:
+        return []
+    own = client is None
+    client = client or httpx.Client(timeout=60)
+    try:
+        payload = _post(
+            client,
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:batchEmbedContents",
+            provider="gemini", model=model, headers={"x-goog-api-key": api_key},
+            body={"requests": [{"model": f"models/{model}", "content": {"parts": [{"text": text[:2000]}]},
+                                "taskType": "SEMANTIC_SIMILARITY", "outputDimensionality": EMBED_DIMENSIONS}
+                               for text in texts]},
+        )
+    finally:
+        if own:
+            client.close()
+    vectors = []
+    for item in payload.get("embeddings") or []:
+        values = [float(v) for v in item.get("values") or []]
+        norm = sum(v * v for v in values) ** 0.5 or 1.0
+        vectors.append([round(v / norm, 6) for v in values])
+    if len(vectors) != len(texts):
+        raise LLMError("Gemini returned the wrong number of embeddings", provider="gemini", retryable=True)
+    return vectors
 
 
 class FallbackLLM:

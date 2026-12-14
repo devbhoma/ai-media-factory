@@ -172,3 +172,10 @@ def prune_published_assets_task() -> dict:
         return prune_published_assets(db)
     finally:
         db.close()
+
+
+@celery_app.task(name="app.workers.tasks.backup_database_task")
+def backup_database_task() -> dict:
+    from app.modules.ops.backup import backup_database
+
+    return backup_database()

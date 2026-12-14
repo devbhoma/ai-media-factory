@@ -27,7 +27,15 @@ export type CastMember = {
   voice: { gender?: string; age?: string };
   look: Look;
   reference_image: string | null;
+  sprites?: SpriteSet;
   updated_at?: string;
+};
+export type SpriteSet = {
+  status: "none" | "making" | "ready" | "failed";
+  done: number;
+  total: number;
+  error: string;
+  variants: { name: string; url: string }[];
 };
 export type Series = {
   id: string;
@@ -73,6 +81,13 @@ export function SeriesManager() {
   useEffect(() => {
     load().catch((err) => setError(err.message));
   }, [load]);
+  // While a sprite set is being painted, refresh every few seconds to show progress.
+  const making = (data?.cast || []).some((member) => member.sprites?.status === "making");
+  useEffect(() => {
+    if (!making) return;
+    const timer = setInterval(() => load().catch(() => undefined), 5000);
+    return () => clearInterval(timer);
+  }, [making, load]);
 
   async function run<T>(key: string, action: () => Promise<T>, done?: (result: T) => string) {
     setError("");
@@ -172,6 +187,16 @@ export function SeriesManager() {
                   }, (result) => `Added ${result.created.length} topics to “${series.name}”.` + (result.rejected.length ? ` Skipped ${result.rejected.length}.` : ""))}>
                     {busy === `topics-${series.id}` ? "Writing…" : "New topics"}
                   </PrimaryButton>
+                  <GhostButton disabled={!!busy} onClick={() => run(`long-${series.id}`, async () => {
+                    const ready = await api<{ episodes: { episode_id: string }[]; min_episodes: number }>(`/api/series/${series.id}/compilation`);
+                    if (ready.episodes.length < ready.min_episodes) {
+                      throw new Error(`A long video needs ${ready.min_episodes} finished Shorts of this series; ${ready.episodes.length} are ready.`);
+                    }
+                    if (!window.confirm(`Make one 16:9 long video from ${ready.episodes.length} finished Shorts of “${series.name}”?`)) return null;
+                    return api<{ episode_id: string }>(`/api/series/${series.id}/compilation`, { method: "POST", body: JSON.stringify({}) });
+                  }, (result) => (result ? "Building the long video. It appears in Episodes for approval when ready." : ""))}>
+                    {busy === `long-${series.id}` ? "Starting…" : "Long video"}
+                  </GhostButton>
                   <GhostButton onClick={() => setEditing(series)}>Edit</GhostButton>
                   <GhostButton disabled={!!busy} onClick={() => run("status", () => api(`/api/series/${series.id}`, {
                     method: "PATCH", body: JSON.stringify({ status: series.status === "active" ? "paused" : "active" }),
@@ -251,7 +276,16 @@ export function SeriesManager() {
                   () => `Drew a reference picture of ${member.name}.`)}>
                   {busy === `ref-${member.id}` ? "Drawing…" : member.reference_image ? "Redraw picture" : "Draw reference picture"}
                 </GhostButton>
+                {member.reference_image ? (
+                  <GhostButton disabled={!!busy || member.sprites?.status === "making"} onClick={() => run(`sprites-${member.id}`,
+                    () => api(`/api/cast/${member.id}/sprites`, { method: "POST" }),
+                    () => `Painting ${member.name}'s poses. This takes a few minutes; you can leave this page.`)}>
+                    {member.sprites?.status === "making" ? `Painting poses ${member.sprites.done}/${member.sprites.total}…`
+                      : member.sprites?.status === "ready" ? "Repaint missing poses" : "Make sprite set"}
+                  </GhostButton>
+                ) : null}
               </div>
+              <SpriteStrip member={member} />
             </article>
           ))}
         </div>
@@ -414,5 +448,29 @@ function CastForm({ member, kinds, busy, onSave, onCancel, onDelete }: {
         {onDelete ? <GhostButton type="button" onClick={onDelete}>Remove from cast</GhostButton> : null}
       </div>
     </form>
+  );
+}
+
+
+/** The cast member's painted poses: what the animation draws instead of the simple puppet. */
+function SpriteStrip({ member }: { member: CastMember }) {
+  const sprites = member.sprites;
+  if (!sprites || sprites.status === "none") return null;
+  return (
+    <div className="mt-2">
+      {sprites.status === "failed" ? (
+        <p className="text-xs text-bad">Poses stopped at {sprites.done}/{sprites.total}: {sprites.error} Press the button to continue.</p>
+      ) : sprites.status === "ready" ? (
+        <p className="text-xs text-muted">Videos draw {member.name} from these {sprites.done} painted poses.</p>
+      ) : null}
+      {sprites.variants.length ? (
+        <div className="mt-1 flex gap-1 overflow-x-auto pb-1">
+          {sprites.variants.map((variant) => (
+            <AuthedImage key={variant.name} path={variant.url} alt={`${member.name}: ${variant.name.replace("_", " ")}`}
+              version={member.updated_at} className="h-16 w-auto shrink-0 rounded-md border border-line bg-white object-contain" />
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }

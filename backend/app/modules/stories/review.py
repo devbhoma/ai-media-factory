@@ -26,17 +26,22 @@ CHECK_LABELS = {
     "original": "original idea",
 }
 
+from app.modules.stories.meaning import CONFLICTS, RESOLUTIONS, normalize_shape
+
 REVIEW_SYSTEM = (
     "You review story briefs for a YouTube Shorts channel before any is produced. Be strict and honest. "
     "Return a JSON array only, one object per brief in the same order: {index, hook_fast, places_ok, one_lesson, "
     "kid_safe, drawable, on_cast, original, score, note}. The checks are booleans: hook_fast = the spoken hook makes a "
     "viewer stay within 2 seconds; places_ok = the story needs at most two places; one_lesson = one clear lesson or "
     "payoff; kid_safe = nothing violent, scary, romantic or unsafe to copy (always true-or-false, even for adult "
-    "channels); drawable = when a drawable list is given, every place, character body, object and vehicle the story "
-    "needs is in it (true when no list is given); on_cast = when a cast is given, the recurring characters are that "
+    "channels); drawable = when a drawable list is given, every character body, object and vehicle the story needs is in "
+    "it, and every place too when the list has places (no places list = any place can be painted; true when no list "
+    "is given); on_cast = when a cast is given, the recurring characters are that "
     "cast (true when no cast is given); original = not a copy of a known story, film, game or franchise. "
     "score = 0-100, how well this would hold a viewer to the end compared with typical Shorts. note = one short "
-    "sentence: the main weakness, or what makes it strong."
+    "sentence: the main weakness, or what makes it strong. Also add shape = {conflict, resolution, twist}: conflict is "
+    "one of " + ", ".join(CONFLICTS) + "; resolution is one of " + ", ".join(RESOLUTIONS) + "; twist = a few words "
+    "for the surprise, or empty."
 )
 
 
@@ -97,6 +102,7 @@ def normalize_review(item: dict) -> dict:
         "reviewer_score": score,
         "score": combined,
         "note": str(item.get("note") or "")[:300],
+        "shape": normalize_shape(item.get("shape")),
     }
 
 

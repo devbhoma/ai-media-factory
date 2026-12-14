@@ -281,6 +281,7 @@ class TopicIdea(Base):
     config: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
     automation: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
     last_story_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)
 
 
 class TopicCategory(Base):
@@ -366,6 +367,9 @@ class Story(Base):
     priority_score: Mapped[float] = mapped_column(Float, default=0)
     score_breakdown: Mapped[dict] = mapped_column(JSON, default=dict)
     quality_flags: Mapped[list] = mapped_column(JSON, default=list)
+    # Meaning vector of title + premise (duplicate check) and its story shape (conflict, resolution, ...).
+    embedding: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    shape: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     source: Mapped[str] = mapped_column(String(16), default="ai")
     prompt_version: Mapped[str] = mapped_column(String(32), default="")
     gen_model: Mapped[str] = mapped_column(String(80), default="")
@@ -590,6 +594,8 @@ class Character(Base):
     voice_profile: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     appearance_prompt: Mapped[str] = mapped_column(Text, default="")
     reference_sheet_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Painted cutout variants made from the reference picture (see image_generation/sprites.py).
+    sprite_set: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Cast members are defined by the owner (the character bible) and never overwritten by a script.
     is_cast: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     kind: Mapped[str] = mapped_column(String(24), default="custom", server_default="custom")

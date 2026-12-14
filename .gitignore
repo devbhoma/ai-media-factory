@@ -15,3 +15,4 @@ storage/**
 *.wav
 .DS_Store
 *.tsbuildinfo
+.db_backup/

@@ -106,6 +106,31 @@ class Settings(BaseSettings):
     image_cost_usd: float = 0.02
     ffmpeg_bin: str = ""
     ffprobe_bin: str = ""
+    # H.264 encoder: auto = h264_videotoolbox on a Mac when FFmpeg has it, otherwise libx264.
+    video_encoder: str = "auto"
+    # Nightly database backup into <storage>/backups.
+    backup_keep: int = 14
+    backup_docker_container: str = ""
+    pg_dump_bin: str = ""
+    # Picture check: a vision model looks at one frame per scene (needs GEMINI_API_KEY).
+    vision_qc_enabled: bool = True
+    vision_qc_model: str = ""  # empty = GEMINI_MODEL
+    vision_qc_min_score: int = 60
+    vision_qc_max_repaints: int = 1
+    # Meaning-based duplicate detection (needs GEMINI_API_KEY; falls back to word similarity).
+    embedding_model: str = "gemini-embedding-001"
+    # Cast sprite sets: image cost estimate per variant is IMAGE_COST_USD.
+    sprite_background_key: bool = True
+    # Hero shots: up to N early scenes get real motion from Gemini Omni image-to-video (0 = off). Paid per second;
+    # check the current rate on the Gemini pricing page and set HERO_SHOT_COST_PER_SECOND to it.
+    hero_shots: int = 0
+    hero_shot_model: str = "gemini-omni-1.2-flash"
+    hero_shot_resolution: str = "720p"
+    hero_shot_cost_per_second: float = 0.07
+    hero_shot_budget_usd: float = 1.50
+    hero_shot_timeout_s: int = 300
+    # Send the title and description in the other language (Hindi <-> English) with each upload.
+    publish_localizations: bool = True
     espeak_bin: str = ""
     espeak_data_path: str = ""
     piper_bin: str = "piper"

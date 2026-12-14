@@ -102,6 +102,25 @@ Text generation uses `OPENAI_API_KEY` when it is set. If that key is empty and `
 - **Episodes** shows the whole pipeline on one board; each card opens one episode with Idea, Story, Script and Video
   tabs. The older list pages stay available from each column's *Full list*.
 
+## Roadmap v2 tools
+
+See [docs/roadmap-v2.md](docs/roadmap-v2.md).
+
+- **Sprite sets.** Channel → Series & cast → *Make sprite set* paints 14 poses of a cast member from the reference
+  picture (needs Gemini image billing or an OpenAI key). Videos then draw that character from the painted poses.
+- **Picture check.** With a Gemini key, one frame per scene is checked against the script; results are on the
+  episode's Video tab. Storybook places that fail are repainted once.
+- **Variety.** Stories and series topics that mean the same as earlier ones (also across Hindi and English) are
+  skipped; recent story shapes are avoided.
+- **Long video.** *Long video* on a series card makes a 16:9 compilation of its finished Shorts, with chapters.
+- **Hero shots** (paid, off): `HERO_SHOTS=1` animates an early wordless scene with Gemini Omni.
+- **Maintenance.** `make backup` (also nightly), `make cleanup-report` (dry run; nothing is deleted without the
+  printed confirmation code), `make eval-render` / `python -m app.cli eval-compare` (test-set contact sheets and
+  ratings), `make audio-check` (music/sound licences; unlicensed audio holds auto-publish).
+- **Music.** `make music` writes original background tracks (3 per mood) into `storage/music/<mood>/` and records
+  them as made by the app, so they need no outside licence. Add your own tracks next to them and record their
+  licence with `python -m app.cli audio-check --write-template`.
+
 ## Narration and preview
 
 In **Topics**, select **Generate topics** to run research on demand, or **Add topic** to enter your own idea. Accept a topic, then select **Draft script** in **Scripts** to queue it. Draft progress and retry actions are saved in the dashboard so you can return later.

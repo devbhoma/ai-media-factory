@@ -400,6 +400,14 @@ def _validate_and_prepare_job(
         "tags": list(payload.get("tags") or []),
         "category_id": payload.get("category_id") if payload.get("category_id") in VALID_CATEGORY_IDS else "24",
     }
+    if get_settings().publish_localizations:
+        from app.modules.publishing.localize import localizations_for
+
+        language, localized = localizations_for(db, channel, script, payload, metadata)
+        metadata["language"] = language
+        if localized:
+            metadata["localizations"] = localized
+        db.commit()
 
     if job is None:
         job = PublishingJob(
@@ -494,14 +502,18 @@ def _execute_upload(
             "publish_at": publish_at if privacy == "scheduled" else None,
             "category_id": metadata["category_id"],
         }
+        for key in ("language", "localizations"):
+            if metadata.get(key):
+                kwargs[key] = metadata[key]
         try:
             result = uploader(**kwargs, progress_callback=_on_progress)
         except TypeError:
-            # Support test doubles that don't accept progress_callback or category_id
+            # Support test doubles that don't accept progress_callback, category_id or the language fields
             try:
                 result = uploader(**kwargs)
             except TypeError:
-                kwargs.pop("category_id", None)
+                for key in ("category_id", "language", "localizations"):
+                    kwargs.pop(key, None)
                 result = uploader(**kwargs)
     except AppError as exc:
         _mark_failed(db, channel, episode, job, metadata, str(exc))
