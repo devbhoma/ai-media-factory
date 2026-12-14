@@ -16,7 +16,7 @@ from app.core.db import get_session
 from app.core.errors import AppError
 from app.core.storage_guard import StorageUnavailable, require_storage
 from app.core.time import as_utc, iso, ist_day_start, utcnow
-from app.models import Asset, Episode, SceneRender, Script
+from app.models import Asset, Episode, SceneRender, Script, TopicIdea
 from app.modules.channels.service import current_channel
 from app.modules.costs.service import record_usage
 from app.modules.image_generation.service import (
@@ -248,9 +248,18 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 return
             _run(narration_command(ffmpeg, voice_clips, timeline, str(audio)))
         else:
+            narrator_provider, narrator_voice = voice_choice, None
+            if settings.narrator_rotation:
+                from app.modules.voice_generation.casting import episode_narrator
+                from app.modules.voice_generation.service import kokoro_available
+
+                narrator_provider, narrator_voice = episode_narrator(
+                    voice_choice, language, str(episode.script_id), _recent_narrators(db, channel.id, episode.id),
+                    kokoro_ok=kokoro_available(settings))
             for index, line in enumerate(spoken_lines):
                 voice_path = work / f"voice-{index}.wav"
-                voice_name, cost = synthesize(line, voice_path, direction, provider=voice_choice, language=language)
+                voice_name, cost = synthesize(line, voice_path, direction, provider=narrator_provider, language=language,
+                                              voice_name=narrator_voice)
                 voices_used.append(voice_name)
                 voice_cost += cost
                 record_usage(
@@ -849,6 +858,17 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         report["cinematic"] = {"shots": cine_state["shots"], "pictures": cine_state["pictures"],
                                "characters_designed": cine_state["designed"], "picture_source": getattr(image_provider, "last_source", "")}
     report["music"] = {"mood": episode_mood(parsed), "choice": music_choice, "track": bed.name if bed else None}
+    from app.modules.video_rendering import diversity
+
+    narrator = next((name for name in used if name), "")
+    if enhanced and voice_report:
+        narrator = str((voice_report.get("cast") or {}).get("narrator") or narrator)
+    report["fingerprint"] = diversity.fingerprint(report, parsed, narrator=str(narrator).replace(FALLBACK_PREFIX, ""),
+                                                  series=_series_key(db, episode))
+    repeated = diversity.repeats(report["fingerprint"], _recent_fingerprints(db, channel.id, episode.id))
+    if repeated:
+        report["diversity_repeats"] = repeated
+        report.setdefault("warnings", []).append("Repeats a recent video: " + "; ".join(repeated))
     report["passed"] = not report["failures"]
     if enhanced:
         report["voice"] = voice_report
@@ -1005,6 +1025,29 @@ def _enhanced_narration(db, episode, channel, parsed, work: Path, cache: Artifac
         "beats": beats,
     }
     return clips, durations, cost, report, beat_words
+
+
+def _series_key(db, episode) -> str:
+    """The real series this episode belongs to (its topic's series), or "" for a one-off video."""
+
+    topic = db.get(TopicIdea, episode.topic_id) if episode.topic_id else None
+    return str(topic.series_id) if topic is not None and topic.series_id else ""
+
+
+def _recent_narrators(db, channel_id, episode_id, limit: int = 4) -> list[str]:
+    """Narrator voices of this channel's latest videos, newest first."""
+
+    rows = db.scalars(select(Episode).where(Episode.channel_id == channel_id, Episode.id != episode_id)
+                      .order_by(Episode.updated_at.desc()).limit(20)).all()
+    names = [((row.qc_report or {}).get("fingerprint") or {}).get("narrator") for row in rows]
+    return [name for name in names if name][:limit]
+
+
+def _recent_fingerprints(db, channel_id, episode_id, limit: int = 5) -> list[dict]:
+    rows = db.scalars(select(Episode).where(Episode.channel_id == channel_id, Episode.id != episode_id)
+                      .order_by(Episode.updated_at.desc()).limit(30)).all()
+    prints = [(row.qc_report or {}).get("fingerprint") for row in rows]
+    return [item for item in prints if isinstance(item, dict)][:limit]
 
 
 def _recent_bibles(db, channel_id, episode_id, limit: int = 8) -> list[dict]:

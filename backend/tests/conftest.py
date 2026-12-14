@@ -18,6 +18,7 @@ os.environ["REDIS_URL"] = "redis://127.0.0.1:6399/15"
 os.environ["CORS_ORIGINS"] = "http://localhost:3000"
 os.environ["VIDEO_ENCODER"] = "libx264"
 os.environ["LOCAL_IMAGES_ENABLED"] = "false"  # never start the local picture model in tests
+os.environ["NARRATOR_ROTATION"] = "false"  # tests use the offline test voice; rotation has its own unit test
 
 import pytest
 from sqlalchemy import delete
