@@ -15,11 +15,12 @@ from app.core.tenant import bind_channel_id
 from app.core.db import get_session, init_engine
 from app.core.errors import AppError
 from app.core.time import as_utc, iso, utcnow
-from app.integrations.youtube_publish import VALID_CATEGORY_IDS, YOUTUBE_CATEGORIES, upload_video
+from app.integrations.youtube_publish import VALID_CATEGORY_IDS, YOUTUBE_CATEGORIES, AlreadyOnYouTube, upload_video
 from app.models import Channel, Episode, PublishingJob, Script
 from app.modules.channels.service import current_channel
 from app.modules.costs.service import record_usage
 from app.modules.ops.quota import THUMBNAIL_UNITS
+from app.modules.publishing.audience import declared_made_for_kids
 from app.modules.publishing.oauth import load_credentials
 from app.realtime import EventType, build_event, publish_event
 
@@ -227,6 +228,7 @@ def get_publish_settings(db, episode_id: uuid.UUID) -> dict:
     job = db.scalars(select(PublishingJob).where(PublishingJob.episode_id == episode.id)).first()
     live = live_progress_for(episode.id)
     video_id = episode.youtube_video_id or (job.youtube_video_id if job else None)
+    kids, kids_reason = declared_made_for_kids(db, channel, episode)
     return {
         "episode_id": str(episode.id),
         "state": episode.state,
@@ -234,7 +236,8 @@ def get_publish_settings(db, episode_id: uuid.UUID) -> dict:
         "description": payload.get("description") or "",
         "tags": list(payload.get("tags") or []),
         "category_id": payload.get("category_id") if payload.get("category_id") in VALID_CATEGORY_IDS else "24",
-        "made_for_kids": bool(channel.made_for_kids),
+        "made_for_kids": kids,
+        "made_for_kids_reason": kids_reason,
         "has_thumbnail": bool(episode.thumbnail_path and Path(episode.thumbnail_path).is_file()),
         "has_video": bool(episode.video_path and Path(episode.video_path).is_file()),
         "duration_seconds": episode.duration_seconds,
@@ -430,6 +433,12 @@ def _validate_and_prepare_job(
     resolved_title = (payload.get("title") or (script.title if script else "") or "").strip()
     if not resolved_title:
         raise AppError("Video title is required before publishing")
+    from app.modules.publishing.audience import duplicate_on_channel
+
+    twin = duplicate_on_channel(db, channel, episode, resolved_title)
+    if twin is not None:
+        raise AppError(f"Not uploaded. A video with this title is already on YouTube ({youtube_url_for(twin.youtube_video_id)}). "
+                       "Change the title if this is a different video.", 409)
 
     metadata = {
         "title": resolved_title,
@@ -538,7 +547,7 @@ def _execute_upload(
             "title": metadata["title"],
             "description": metadata["description"],
             "tags": metadata["tags"],
-            "made_for_kids": channel.made_for_kids,
+            "made_for_kids": declared_made_for_kids(db, channel, episode)[0],
             "privacy": privacy,
             "publish_at": publish_at if privacy == "scheduled" else None,
             "category_id": metadata["category_id"],
@@ -559,6 +568,9 @@ def _execute_upload(
     except AppError as exc:
         _mark_failed(db, channel, episode, job, metadata, str(exc))
         raise
+    except AlreadyOnYouTube as exc:
+        _mark_failed(db, channel, episode, job, metadata, str(exc))
+        raise AppError(str(exc), 409) from exc
     except Exception as exc:
         _mark_failed(db, channel, episode, job, metadata, f"YouTube upload failed: {exc}")
         raise AppError(f"YouTube upload failed: {exc}", 502) from exc

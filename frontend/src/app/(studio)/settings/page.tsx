@@ -308,10 +308,22 @@ function SettingsForm() {
           ))}
         </div>
         <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-1" checked={settings.made_for_kids} onChange={(event) => setSettings({ ...settings, made_for_kids: event.target.checked })} />
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={settings.made_for_kids}
+            onChange={(event) => {
+              const on = event.target.checked;
+              if (on && !window.confirm(
+                "Declare every new upload as made for kids?\n\nYouTube will turn off comments, notifications, the mini-player and personalised ads on them. " +
+                "Only do this if the channel is aimed at children: that is a legal declaration (COPPA)."
+              )) return;
+              setSettings({ ...settings, made_for_kids: on });
+            }}
+          />
           <span>
             This channel is made for kids
-            <span className="block text-muted">Sent to YouTube with every new upload. YouTube turns off comments and some features for these videos. Videos already published are not changed.</span>
+            <span className="block text-muted">Sent to YouTube with every new upload. YouTube turns off comments, notifications and some features for these videos. Videos already published are not changed. On a general channel, a video whose story was written for children is still declared made for kids.</span>
           </span>
         </label>
         <label className="block text-sm">
