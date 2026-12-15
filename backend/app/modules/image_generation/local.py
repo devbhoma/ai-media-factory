@@ -7,6 +7,7 @@ process (local_flux_worker.py) for the life of the app process, so only the firs
 from __future__ import annotations
 
 import json
+import math
 import logging
 import subprocess
 import threading
@@ -35,12 +36,27 @@ def local_available(settings=None) -> bool:
     return bool(settings.local_images_enabled and local_python(settings))
 
 
-def model_size(size: tuple[int, int]) -> tuple[int, int]:
-    """The model's native size for an output size (multiples of 16, about one megapixel)."""
+def saved_model(settings=None) -> Path | None:
+    """A copy of the model saved already quantized: it loads in a fraction of the time and memory, because
+    the full-precision weights (about 16 GB with the text encoder) never have to be read and squeezed."""
+    settings = settings or get_settings()
+    if settings.local_image_model_path:
+        path = Path(settings.local_image_model_path)
+    else:
+        path = (Path(__file__).resolve().parents[4] / "tools" / "vendor" / "models"
+                / f"{settings.local_image_model}-q{settings.local_image_quantize}")
+    return path if path.is_dir() and any(path.iterdir()) else None
+
+
+def model_size(size: tuple[int, int], long_side: int = 1344) -> tuple[int, int]:
+    """The model's drawing size for an output size: same shape, multiples of 16, long side `long_side`."""
     w, h = size
+    long_side = max(512, long_side // 16 * 16)
     if w == h:
-        return 1024, 1024
-    return (768, 1344) if h > w else (1344, 768)
+        side = min(1024, long_side)
+        return side, side
+    short = max(16, math.ceil(long_side * min(w, h) / max(w, h) / 16) * 16)
+    return (short, long_side) if h > w else (long_side, short)
 
 
 class _Worker:
@@ -65,7 +81,8 @@ class _Worker:
 
     @classmethod
     def _ensure(cls, settings) -> subprocess.Popen:
-        key = (str(local_python(settings)), settings.local_image_model, settings.local_image_quantize)
+        saved = saved_model(settings)
+        key = (str(local_python(settings)), settings.local_image_model, settings.local_image_quantize, str(saved))
         if cls._proc is not None and cls._proc.poll() is None and cls._key == key:
             return cls._proc
         cls._stop()
@@ -74,7 +91,8 @@ class _Worker:
             raise RuntimeError("The local picture model is not installed (make local-images)")
         started = time.monotonic()
         cls._proc = subprocess.Popen(
-            [str(python), str(WORKER), settings.local_image_model, str(settings.local_image_quantize)],
+            [str(python), str(WORKER), settings.local_image_model, str(settings.local_image_quantize),
+             str(saved or "")],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1,
         )
         cls._key = key
@@ -130,7 +148,7 @@ class LocalImages:
     def generate(self, prompt: str, out_path: Path, size: tuple[int, int] = (1080, 1920), references=None, seed=None) -> float:
         from app.modules.image_generation.service import _fit_and_save
 
-        width, height = model_size(size)
+        width, height = model_size(size, self.settings.local_image_long_side)
         raw_path = out_path.with_suffix(".raw.png")
         refs = [str(Path(r)) for r in references or [] if Path(r).is_file()]
         text = " ".join(prompt.split())[:1400]

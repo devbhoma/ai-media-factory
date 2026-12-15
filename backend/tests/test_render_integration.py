@@ -149,3 +149,53 @@ def test_cinematic_format_makes_a_new_picture_every_few_seconds(db, monkeypatch)
     assert len(shot_calls) == report["cinematic"]["pictures"]
     assert len({c["seed"] for c in shot_calls}) == len(shot_calls)  # every shot is its own picture
     assert any(c["refs"] for c in shot_calls[1:])  # later shots keep the place (and characters) by reference
+
+
+def test_cinematic_shot_that_fails_its_check_is_redrawn_within_the_cap(db, monkeypatch):
+    import shutil
+
+    from app.modules.image_generation.service import PlaceholderImages
+    from app.modules.video_rendering import picture_check as pc
+
+    if not shutil.which(get_settings().resolved_ffmpeg) and not Path(get_settings().resolved_ffmpeg).exists():
+        return
+    channel = current_channel(db)
+    snapshot = open_snapshot(db, channel.id)
+    run_snapshot(db, snapshot.id, collectors=[FixtureCollector()], llm=None)
+    topic = db.scalars(select(TopicIdea).where(TopicIdea.title.ilike("%robot%"))).one()
+    topic.status = "accepted"
+    db.commit()
+    script = generate_script(db, topic.id, llm=None, video_type="image_to_video")
+    approve_script(db, script.id, facts_acknowledged=True)
+    seeds = []
+
+    class Recording(PlaceholderImages):
+        name = "stand-in"
+        real = True
+        supports_references = True
+
+        def generate(self, prompt, out_path, size=(1080, 1920), references=None, seed=None):
+            if "Character design reference" not in prompt:
+                seeds.append(seed)
+            return super().generate(prompt, out_path, size)
+
+    checks = []
+
+    def fake_check(llm, jpeg, expected, *, min_score):
+        checks.append(expected)
+        first = len(checks) == 1  # only the very first shot fails
+        return pc.PictureCheck(score=30 if first else 90, passed=not first, problems=["character cut in half"] if first else [])
+
+    monkeypatch.setattr(render_service, "image_provider_for", lambda channel, on_wait=None: Recording())
+    monkeypatch.setattr(pc, "checker", lambda settings: object())
+    monkeypatch.setattr(pc, "check_frame", fake_check)
+    episode = begin_render(db, script.id)
+    execute_render(str(episode.id), iso(episode.render_started_at))
+    db.expire_all()
+    episode = db.get(Episode, episode.id)
+    report = episode.qc_report
+    assert episode.state == "qc_passed", report or episode.error
+    assert report["cinematic"]["redrawn"] == 1
+    assert len(seeds) == report["cinematic"]["pictures"] + 1 and seeds[0] != seeds[1]
+    assert report["shot_checks"][0]["redrawn"] == 1 and report["shot_checks"][0]["passed"]
+    assert report["cinematic"]["shot_checks"]["checked"] == report["cinematic"]["pictures"]

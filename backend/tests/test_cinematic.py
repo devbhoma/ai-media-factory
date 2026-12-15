@@ -53,12 +53,28 @@ def test_character_sheet_and_shot_prompts():
                          appearance_prompt="10-year-old girl, curly hair in two puffs, round glasses, yellow raincoat",
                          personality="curious")
     sheet = cine.sheet_prompt(spec, bible)
-    assert "curly hair" in sheet and "plain light grey" in sheet and "head to feet" in sheet and "curious" in sheet
+    assert "curly hair" in sheet and "plain light grey" in sheet and "all of it visible" in sheet and "curious" in sheet
     bare = CharacterSpec(id="b", name="Bolt", rig_type="robot", costume="none", hair_style="none")
     assert cine.character_description(bare).startswith("robot")
     shot = cine.plan_scene_shots(_scene(), 2.0, scene_index=2, cast_ids=["meera", "arjun"])[0]
     prompt = cine.shot_prompt(_scene(), shot, bible, {"meera": "Meera", "arjun": "Arjun"}, "a rainy market lane")
     assert "rainy market lane" in prompt and "Meera" in prompt and cine.STYLES[bible.style] in prompt
+    described = cine.shot_prompt(_scene(), shot, bible, {"meera": "Meera", "arjun": "Arjun"}, "a lane",
+                                 {"meera": cine.look(spec), "arjun": "a tall boy in a blue cap"})
+    assert "yellow raincoat" in described and "curious" not in described  # the look travels, not the personality
+    assert "keep exactly the colours of their reference" in described
+
+
+def test_shots_of_one_scene_ask_for_different_set_ups_and_moments():
+    bible = cine.choose_bible("x", [])
+    scene = _scene()
+    scene.narration = "Meera looks up. The kite is stuck. Arjun laughs. They climb the wall together!"
+    shots = cine.plan_scene_shots(scene, 10.0, scene_index=1, cast_ids=["meera", "arjun"])
+    prompts = [cine.shot_prompt(scene, s, bible, {"meera": "Meera", "arjun": "Arjun"}, "a lane") for s in shots]
+    assert len({p.split(".")[0] for p in prompts}) == len(prompts)  # each opens with its own framing
+    assert prompts[0].startswith(cine.FRAMING[shots[0].kind].split(".")[0])
+    moments = [cine.shot_moment(scene, s) for s in shots if not s.speaker]
+    assert len(set(moments)) > 1
 
 
 def test_camera_moves_stay_inside_the_picture():
@@ -99,3 +115,37 @@ def test_hex_colours_become_words():
                          hair_style="short", hair_color="#1A1A1A")
     text = cine.character_description(spec)
     assert "#" not in text and "white lab coat" in text and "black short hair" in text
+
+
+def test_character_look_drops_the_writers_drawing_style():
+    from app.modules.video_rendering.cinematic import strip_style
+
+    assert strip_style("A hero with a racing helmet, 2D vector style") == "A hero with a racing helmet"
+    assert strip_style("A tall robot with a teal chest light, in Pixar-like 3D style.") == "A tall robot with a teal chest light"
+    assert strip_style("Girl with a stylish green hat") == "Girl with a stylish green hat"
+
+
+def test_hindi_narration_never_reaches_the_picture_model_as_a_quote():
+    from types import SimpleNamespace
+
+    bible = cine.choose_bible("x", [])
+    scene = _scene()
+    scene.narration = "मीरा ने ऊपर देखा। पतंग फँस गई!"
+    shots = cine.plan_scene_shots(scene, 5.0, scene_index=1, cast_ids=["meera"])
+    for shot in shots:
+        shot.speaker, shot.line = "", ""
+    bare = cine.shot_prompt(scene, shots[0], bible, {"meera": "मीरा"}, "a lane")
+    assert "मीरा ने" not in bare and "पतंग" not in bare
+
+    class Writer:
+        def complete(self, system, user, **kwargs):
+            return SimpleNamespace(text='{"moments": ["Meera looks up at a kite", "The kite is stuck in a tree"]}')
+
+    assert cine.english_moments(Writer(), scene, shots, {"meera": "मीरा"}) == min(2, len(shots))
+    assert "Meera looks up at a kite" in cine.shot_prompt(scene, shots[0], bible, {"meera": "Meera"}, "a lane")
+
+    class Broken:
+        def complete(self, *a, **k):
+            raise RuntimeError("quota")
+
+    assert cine.english_moments(Broken(), scene, shots, {}) == 0

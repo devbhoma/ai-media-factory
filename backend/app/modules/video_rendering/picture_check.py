@@ -81,7 +81,10 @@ def expectation(scene, cast: dict, bg_spec) -> dict:
         spec = cast.get(actor.character_id)
         if spec is None:
             continue
-        look = spec.appearance_prompt or f"{spec.rig_type.replace('_', ' ')}"
+        from app.modules.video_rendering.cinematic import strip_style
+
+        # The look only: the writer's drawing-style words are not what the video uses, and would be marked down.
+        look = strip_style(spec.appearance_prompt or "") or f"{spec.rig_type.replace('_', ' ')}"
         characters.append({"name": spec.name, "look": look[:160]})
     place = ""
     if bg_spec is not None:
