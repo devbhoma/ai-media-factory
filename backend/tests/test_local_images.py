@@ -32,7 +32,8 @@ def fake_worker(tmp_path, monkeypatch):
     local._Worker._stop()
     settings = SimpleNamespace(local_images_enabled=True, local_image_python=sys.executable, local_image_model="m",
                                local_image_quantize=8, local_image_steps=4, local_image_timeout_s=30,
-                               local_image_load_timeout_s=30)
+                               local_image_load_timeout_s=30, local_image_long_side=1344,
+                               local_image_model_path="")
     yield settings
     local._Worker._stop()
 
@@ -41,6 +42,8 @@ def test_model_sizes():
     assert local.model_size((1080, 1920)) == (768, 1344)
     assert local.model_size((1920, 1080)) == (1344, 768)
     assert local.model_size((512, 512)) == (1024, 1024)
+    assert local.model_size((1080, 1920), 1024) == (576, 1024)
+    assert local.model_size((1920, 1080), 1024) == (1024, 576)
 
 
 def test_generate_with_and_without_references(fake_worker, tmp_path):

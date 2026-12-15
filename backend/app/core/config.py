@@ -109,10 +109,12 @@ class Settings(BaseSettings):
     local_images_enabled: bool = True
     local_image_python: str = ""  # default: tools/vendor/mflux-venv/bin/python
     local_image_model: str = "flux2-klein-4b"
-    local_image_quantize: int = 8
+    local_image_quantize: int = 4  # 4-bit: same look in tests, about half the memory of 8-bit
+    local_image_model_path: str = ""  # default: tools/vendor/models/<model>-q<bits> when saved (make local-images)
+    local_image_long_side: int = 1024  # drawn at 576x1024 for Shorts and upscaled; 1344 swaps on a 16 GB Mac
     local_image_steps: int = 4
     local_image_timeout_s: int = 300
-    local_image_load_timeout_s: int = 600
+    local_image_load_timeout_s: int = 900
     ffmpeg_bin: str = ""
     ffprobe_bin: str = ""
     # H.264 encoder: auto = h264_videotoolbox on a Mac when FFmpeg has it, otherwise libx264.
@@ -126,6 +128,7 @@ class Settings(BaseSettings):
     vision_qc_model: str = ""  # empty = GEMINI_MODEL
     vision_qc_min_score: int = 60
     vision_qc_max_repaints: int = 1
+    cinematic_max_redraws: int = 6  # per video: shots redrawn after failing their picture check
     # Meaning-based duplicate detection (needs GEMINI_API_KEY; falls back to word similarity).
     embedding_model: str = "gemini-embedding-001"
     # Cast sprite sets: image cost estimate per variant is IMAGE_COST_USD.

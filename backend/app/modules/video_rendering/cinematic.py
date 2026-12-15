@@ -15,6 +15,7 @@ Now, per episode:
 from __future__ import annotations
 
 import math
+import re
 import subprocess
 import zlib
 from dataclasses import dataclass, field
@@ -85,6 +86,7 @@ class ShotPlan:
     subjects: list[str] = field(default_factory=list)  # character ids in the picture
     speaker: str = ""
     line: str = ""
+    moment: str = ""  # what this shot shows, in plain English (set by english_moments)
 
 
 def choose_bible(seed_text: str, recent: list[dict], *, locked: dict | None = None, avoid: int = 4) -> VisualBible:
@@ -125,11 +127,22 @@ def _colour_word(value: str | None) -> str:
     return min(_COLOURS, key=lambda name: sum((a - b) ** 2 for a, b in zip(_COLOURS[name], rgb)))
 
 
+# "…, 2D vector style", "in Pixar-like 3D style", "cartoon illustration": the video's own look decides the
+# drawing style, so a character's description keeps only what the character looks like.
+_STYLE_WORDS = re.compile(
+    r"[,;]?\s*(?:in\s+)?(?:an?\s+)?(?:[\w-]+\s+){0,3}(?:art\s+)?(?:style|illustration|vector art|render(?:ing)?)\b\.?",
+    re.IGNORECASE)
+
+
+def strip_style(text: str) -> str:
+    return re.sub(r"\s{2,}", " ", _STYLE_WORDS.sub("", text)).strip(" ,;.")
+
+
 def character_description(spec) -> str:
     """Words for a character's look, from the script (the writer's appearance text wins)."""
 
     if (spec.appearance_prompt or "").strip():
-        base = spec.appearance_prompt.strip()
+        base = strip_style(spec.appearance_prompt) or spec.appearance_prompt.strip()
     else:
         kind = SPECIES.get(spec.rig_type, spec.rig_type.replace("_", " "))
         bits = [kind]
@@ -147,8 +160,8 @@ def character_description(spec) -> str:
 
 def sheet_prompt(spec, bible: VisualBible) -> str:
     return (f"Character design reference of one original character: {character_description(spec)}. "
-            "Single full-body view, standing, three-quarter front angle, neutral friendly expression, whole body "
-            f"visible head to feet, plain light grey studio background, even lighting. Style: {STYLES[bible.style]}.")
+            "One view of the whole character exactly as described (a vehicle or creature stays one), three-quarter "
+            f"front angle, friendly expression, all of it visible, plain light grey studio background, even lighting. Style: {STYLES[bible.style]}.")
 
 
 def _speaker_timeline(scene) -> list[tuple[float, float, str, str]]:
@@ -200,17 +213,99 @@ def plan_scene_shots(scene, seconds: float, *, scene_index: int, cast_ids: list[
     return shots
 
 
-def shot_prompt(scene, shot: ShotPlan, bible: VisualBible, names: dict[str, str], place: str) -> str:
-    who = ", ".join(names.get(cid, cid) for cid in shot.subjects)
-    action = (scene.action_description or scene.visual_prompt or scene.narration).strip()
-    parts = [f"{SHOT_WORDS.get(shot.kind, 'medium shot')}, vertical 9:16 frame",
-             f"in {place}" if place else "",
-             f"showing {who}" if who else "no people in frame",
-             f"Action: {action}"]
-    if shot.speaker and shot.line:
-        parts.append(f"{names.get(shot.speaker, shot.speaker)} is speaking with an expression that fits: \"{shot.line[:140]}\"")
-    parts.append(f"Style: {bible.text}")
-    parts.append("Original characters, consistent with the references, cinematic composition")
+# The picture model follows the first words most: each shot kind opens with how big the subject is and
+# where it sits, so cuts inside one scene look like different camera set-ups, not the same picture again.
+FRAMING = {
+    "establishing": "Extreme wide establishing shot. The whole place fills the frame; {who} small in the lower third",
+    "wide": "Wide shot. {who} seen whole and small in the frame, lots of the surroundings visible",
+    "medium": "Medium shot. {who} from the waist up, filling the middle of the frame",
+    "close": "Extreme close-up. The face of {who} fills most of the frame, strong clear expression, background softly blurred",
+    "over_shoulder": "Over-the-shoulder shot from behind {who}: the back of the head and one shoulder blurred in the foreground, looking at what they see",
+    "low_angle": "Worm's-eye low-angle shot looking up at {who}, towering over the camera against the sky",
+    "action": "Dynamic action shot, tilted camera, motion blur. {who} in the middle of the movement",
+    "detail": "Macro detail shot of the key object or hands in this moment, no face in frame, shallow depth of field",
+}
+_SENTENCE_END = re.compile(r"(?<=[.!?।])\s+")
+
+
+def _latin(text: str) -> bool:
+    letters = [ch for ch in text if ch.isalpha()]
+    return bool(letters) and sum(ch.isascii() for ch in letters) / len(letters) > 0.8
+
+
+def english_moments(llm, scene, shots: list[ShotPlan], names: dict[str, str]) -> int:
+    """Fill each shot's `moment` with a short English description of what it shows, from the narration spoken
+    over it. A narration line in another script must never reach the picture model as a quote: it gets drawn
+    as made-up lettering. One cheap text call per scene; returns how many shots got a moment."""
+
+    if llm is None or not shots:
+        return 0
+    lines = [shot_moment(scene, shot) for shot in shots]
+    if all(_latin(line) for line in lines if line):
+        return 0  # already English: used as it is
+    cast = ", ".join(f"{cid} = {name}" for cid, name in names.items())
+    asked = "\n".join(f"{i + 1}. [{shot.kind}] {line}" for i, (shot, line) in enumerate(zip(shots, lines)))
+    prompt = (f"Characters: {cast}.\nScene: {(scene.action_description or scene.visual_prompt or '')[:300]}\n"
+              f"For each numbered shot, write one short English sentence (max 25 words) describing only what the "
+              f"camera sees at that moment, using the characters' names in Latin letters. No dialogue, no quotes.\n"
+              f"{asked}\nReply with JSON only: {{\"moments\": [\"...\", ...]}} with exactly {len(shots)} items.")
+    try:
+        from app.integrations.llm import extract_json
+
+        reply = llm.complete("You turn narration into short visual descriptions for an illustrator.", prompt,
+                             temperature=0.3)
+        moments = (extract_json(reply.text) or {}).get("moments") or []
+    except Exception:  # without moments, non-English lines are simply left out of the prompts
+        return 0
+    filled = 0
+    for shot, moment in zip(shots, moments):
+        if isinstance(moment, str) and moment.strip() and _latin(moment):
+            shot.moment = moment.strip()[:200]
+            filled += 1
+    return filled
+
+
+def shot_moment(scene, shot: ShotPlan) -> str:
+    """The narration spoken over this shot (by its position in the scene), so each shot shows its own instant."""
+
+    if shot.moment:
+        return shot.moment
+    if shot.line and shot.speaker:
+        return shot.line.strip()
+    sentences = [x.strip() for x in _SENTENCE_END.split((scene.narration or "").strip()) if x.strip()]
+    if not sentences:
+        return ""
+    mid = (shot.start + shot.end) / 2
+    return sentences[min(len(sentences) - 1, int(mid * len(sentences)))]
+
+
+def look(spec) -> str:
+    """A character's look alone (no personality), short enough to repeat in every shot."""
+
+    text = character_description(spec).split("; personality:")[0]
+    return text[:200]
+
+
+def shot_prompt(scene, shot: ShotPlan, bible: VisualBible, names: dict[str, str], place: str,
+                looks: dict[str, str] | None = None) -> str:
+    who = " and ".join(names.get(cid, cid) for cid in shot.subjects) or "the scene"
+    action = (scene.action_description or scene.visual_prompt or "").strip()
+    moment = shot_moment(scene, shot)
+    if moment and not _latin(moment):
+        moment = ""  # quoted Hindi (or any non-Latin script) is drawn as fake lettering: leave it out
+    # Every shot restates each character's look: a name alone carries nothing, and the video's palette and
+    # light would otherwise recolour them (a red car turning pink under a sunset palette).
+    described = "; ".join(f"{names.get(cid, cid)} is {looks[cid]}" for cid in shot.subjects if (looks or {}).get(cid))
+    parts = [FRAMING.get(shot.kind, FRAMING["medium"]).format(who=who),
+             described,
+             f"Place: {place}" if place else "",
+             f"Scene: {action}" if action else "",
+             f"This exact moment: {moment[:180]}" if moment else ""]
+    if not shot.subjects and shot.kind != "detail":
+        parts.append("No people in frame")
+    parts.append(f"Style: {STYLES[bible.style]}. The place and light use {bible.palette} and {bible.lighting}; "
+                 "the characters keep exactly the colours of their reference pictures")
+    parts.append("Original characters drawn exactly like the reference pictures, vertical 9:16 cinematic composition")
     return ". ".join(p for p in parts if p) + "."
 
 

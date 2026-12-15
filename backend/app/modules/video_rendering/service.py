@@ -1,5 +1,6 @@
 import logging
 import subprocess
+import time
 import uuid
 import zlib
 from datetime import datetime
@@ -7,6 +8,7 @@ from math import ceil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from PIL import Image
 from sqlalchemy import delete, select, update
 
 from app.api.serialize import episode_out
@@ -39,7 +41,7 @@ from app.modules.video_rendering.engines import (
 from app.modules.video_rendering.ffmpeg_cmds import audio_command, concat_command, narration_command, scene_command
 from app.modules.video_rendering.probe import probe_duration, probe_media
 from app.modules.video_rendering.progress import RETRY_AFTER, render_progress, render_retry_at
-from app.modules.video_rendering import hero_shots, picture_check as pc
+from app.modules.video_rendering import diversity, hero_shots, picture_check as pc
 from app.modules.video_rendering.encoder import h264_args
 from app.modules.video_rendering.qc import evaluate_qc
 from app.realtime import EventType, build_event, publish_event
@@ -353,7 +355,29 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         # Scene cache key part: a new sprite set (or a redrawn variant) must re-render the scene.
         sprite_key = {cid: {name: file_hash(path) for name, path in sorted(v.items())} for cid, v in sorted(sprite_sets.items())}
         painted_places: dict[str, Path] = {}
-        cine_state: dict = {"pictures": 0, "designed": 0, "shots": 0}
+        cine_state: dict = {"pictures": 0, "designed": 0, "shots": 0, "picture_seconds": 0.0, "designs": {},
+                                 "redraws": 0, "checks": []}
+
+        def check_shot(scene_obj, bg_obj, shot, path: Path, scene_index: int) -> dict | None:
+            """Picture check of one cinematic shot: its own characters, place and moment."""
+            if vision is None or not path.is_file():
+                return None
+            from app.modules.video_rendering import cinematic as cine
+
+            expected = pc.expectation(scene_obj, cast, bg_obj)
+            wanted = {cast[c].name for c in shot.subjects if c in cast}
+            expected["characters"] = [c for c in expected["characters"] if c["name"] in wanted]
+            expected["action"] = (cine.shot_moment(scene_obj, shot) or expected["action"])[:240]
+            if shot.kind != "detail":
+                expected["objects"] = []
+            with Image.open(path) as image:
+                jpeg = pc.image_jpeg(image.convert("RGB"))
+            result = pc.check_frame(vision, jpeg, expected, min_score=settings.vision_qc_min_score)
+            if result.cost_usd:
+                record_usage(db, channel_id=channel.id, episode_id=episode.id, provider="gemini",
+                             operation="picture_check", units=1, estimated_cost_usd=result.cost_usd,
+                             detail={"scene": scene_index, "shot": shot.kind})
+            return result.as_dict()
 
         def cinematic_scene(scene_obj, scene_index: int, frames: int, bg_obj, clip_path: Path, start_s: float):
             """Cinematic format: per-video look and characters, a new picture every ~2.5 s. Returns (cost, first picture)."""
@@ -367,6 +391,9 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             size = (config.width, config.height)
             shots = cine.plan_scene_shots(scene_obj, frames / FPS, scene_index=scene_index, cast_ids=list(cast),
                                           opening=scene_index == 0)
+            if "writer" not in cine_state:
+                cine_state["writer"] = pc.checker(settings)  # a cheap Gemini model (None when unavailable)
+            cine.english_moments(cine_state["writer"], scene_obj, shots, {cid: spec.name for cid, spec in cast.items()})
             for cid in [c for shot in shots for c in shot.subjects]:
                 if cid in sheets or cid not in cast:
                     continue
@@ -379,17 +406,30 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                                            seed=bible.seed + zlib.crc32(cid.encode()) % 100_000)
                 sheets[cid] = sheet
                 cine_state["designed"] += 1
+                cine_state["designs"][cid] = diversity.picture_signature(sheet)
             place = ((bg_obj.description or bg_obj.prompt) if bg_obj else "") or scene_obj.setting_description
             names = {cid: spec.name for cid, spec in cast.items()}
-            pictures, anchor = [], None
+            pictures = []
             _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
             for n, shot in enumerate(shots):
                 path = image_dir / f"scene-{scene_index}-shot-{n}.png"
-                refs = ([anchor] if anchor else []) + [sheets[c] for c in shot.subjects if c in sheets]
-                spent += provider.generate(cine.shot_prompt(scene_obj, shot, bible, names, place), path, size,
-                                           references=refs[:4], seed=bible.seed + scene_index * 101 + n)
-                if anchor is None and shot.kind in {"establishing", "wide", "medium", "action"}:
-                    anchor = path  # later shots of the scene keep this place
+                refs = [sheets[c] for c in shot.subjects if c in sheets]  # the characters only: a place
+                # reference makes every shot of the scene the same picture again
+                prompt = cine.shot_prompt(scene_obj, shot, bible, names, place,
+                                          {cid: cine.look(spec) for cid, spec in cast.items()})
+                for attempt in range(1 + max(0, settings.vision_qc_max_repaints)):
+                    drawn = time.monotonic()
+                    spent += provider.generate(prompt, path, size, references=refs[:4],
+                                               seed=bible.seed + scene_index * 101 + n + attempt * 7919)
+                    cine_state["picture_seconds"] += time.monotonic() - drawn
+                    check = check_shot(scene_obj, bg_obj, shot, path, scene_index)
+                    if check is None or check["passed"] or cine_state["redraws"] >= settings.cinematic_max_redraws \
+                            or attempt >= settings.vision_qc_max_repaints:
+                        break
+                    cine_state["redraws"] += 1  # a shot that fails its check is drawn again with a new seed
+                if check is not None:
+                    cine_state["checks"].append({"scene_index": scene_index, "shot": n, "kind": shot.kind,
+                                                 "redrawn": attempt, **check})
                 pictures.append((path, shot))
             cine_state["pictures"] += len(pictures)
             cine_state["shots"] += len(shots)
@@ -568,6 +608,10 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 elif engine == "image_to_video" and settings.cinematic_shots and provider.name != "placeholder":
                     image_cost, shot_picture = cinematic_scene(scene, index, beat.frames, bg_spec, clip, beat_start_s)
                     cost += image_cost
+                    scene_checks = [c for c in cine_state["checks"] if c["scene_index"] == index]
+                    if scene_checks:  # every shot was checked already: the weakest one speaks for the scene
+                        scene_picture_check = {k: v for k, v in min(scene_checks, key=lambda c: c.get("score", 0)).items()
+                                               if k != "scene_index"}
                     record_usage(
                         db, channel_id=channel.id, episode_id=episode.id, provider=provider.name, operation="image",
                         units=1, estimated_cost_usd=image_cost, detail={"scene": index, "pipeline": "cinematic"},
@@ -856,9 +900,13 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     if cine_state.get("bible") is not None:
         report["visual_bible"] = cine_state["bible"].as_dict()
         report["cinematic"] = {"shots": cine_state["shots"], "pictures": cine_state["pictures"],
-                               "characters_designed": cine_state["designed"], "picture_source": getattr(image_provider, "last_source", "")}
+                               "characters_designed": cine_state["designed"], "picture_source": getattr(image_provider, "last_source", ""),
+                               "picture_minutes": round(cine_state["picture_seconds"] / 60, 1),
+                               "designs": cine_state["designs"], "redrawn": cine_state["redraws"],
+                               "shot_checks": pc.summarise(cine_state["checks"]) if cine_state["checks"] else None}
+        if cine_state["checks"]:
+            report["shot_checks"] = cine_state["checks"]
     report["music"] = {"mood": episode_mood(parsed), "choice": music_choice, "track": bed.name if bed else None}
-    from app.modules.video_rendering import diversity
 
     narrator = next((name for name in used if name), "")
     if enhanced and voice_report:
