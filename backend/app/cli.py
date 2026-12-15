@@ -152,6 +152,8 @@ def main() -> None:
     audio = sub.add_parser("audio-check", help="music and sound files per folder, and files without a licence entry")
     audio.add_argument("--write-template", action="store_true", help="add empty licence entries to fill in")
     sub.add_parser("audit-published", help="published videos whose title, description or tags name a franchise")
+    sub.add_parser("audience-audit", help="videos whose 'made for kids' setting on YouTube differs from the platform's, "
+                                          "and uploads the platform has no record of")
     args = parser.parse_args()
     init_engine()
     if args.command == "audit-published":
@@ -167,6 +169,33 @@ def main() -> None:
                     for problem in item["problems"]:
                         print(f"    {problem}")
             print(f"{total} published video(s) need a new title, description or tags (change them in YouTube Studio).")
+        return
+    if args.command == "audience-audit":
+        from googleapiclient.discovery import build
+
+        from app.models import OAuthCredential
+        from app.modules.publishing.audience import audience_audit
+        from app.modules.publishing.oauth import load_credentials
+
+        with get_session() as db:
+            for channel in db.scalars(select(Channel)).all():
+                if db.scalars(select(OAuthCredential).where(OAuthCredential.channel_id == channel.id)).first() is None:
+                    continue
+                bind_channel(db, channel)
+                youtube = build("youtube", "v3", credentials=load_credentials(db, channel.id), cache_discovery=False)
+                report = audience_audit(db, channel, youtube)
+                print(f"{channel.name}: channel declared {'made for kids' if channel.made_for_kids else 'not made for kids'}")
+                for item in report["mismatched"]:
+                    shown = "made for kids" if item["on_youtube"] else "not made for kids"
+                    print(f"  AUDIENCE  https://youtube.com/shorts/{item['youtube_video_id']}  YouTube: {shown}. "
+                          f"{item['reason']}  {item['title']}")
+                for item in report["untracked"]:
+                    print(f"  UNTRACKED https://youtube.com/shorts/{item['youtube_video_id']}  {item['published_at']}  {item['title']}")
+                for item in report["missing"]:
+                    print(f"  GONE      {item['youtube_video_id']} is recorded here but not on YouTube (deleted or removed)")
+                if not any(report.values()):
+                    print("  Everything matches.")
+        print("Change a video's audience in YouTube Studio: Content → the video → Audience.")
         return
     if args.command in ("cleanup-report", "cleanup-apply"):
         return _cleanup(args)

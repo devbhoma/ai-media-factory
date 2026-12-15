@@ -674,6 +674,7 @@ export type PublishSettings = {
   tags: string[];
   category_id: string;
   made_for_kids: boolean;
+  made_for_kids_reason?: string;
   has_thumbnail: boolean;
   has_video: boolean;
   duration_seconds: number | null;

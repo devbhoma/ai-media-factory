@@ -121,10 +121,24 @@ def youtube_connected(db, channel: Channel) -> bool:
     return row is not None
 
 
+def _note_audience_change(db, channel: Channel) -> None:
+    """Keep a visible note when uploads start being declared made for kids: it turns off comments and notifications."""
+
+    from app.modules.ops.alerts import AUDIENCE, raise_alert, resolve_alerts
+
+    if channel.made_for_kids:
+        raise_alert(db, kind=AUDIENCE, channel_id=channel.id, severity="warning", commit=False,
+                    message="New uploads are now declared 'made for kids'. YouTube turns off comments, notifications "
+                            "and some features on them. Turn this off in Settings if the channel is not aimed at children.")
+    else:
+        resolve_alerts(db, kind=AUDIENCE, channel_id=channel.id, commit=False)
+
+
 def update_settings(db, payload: dict) -> Channel:
     channel = current_channel(db)
-    if payload.get("made_for_kids") is not None:
+    if payload.get("made_for_kids") is not None and bool(payload["made_for_kids"]) != bool(channel.made_for_kids):
         channel.made_for_kids = bool(payload["made_for_kids"])
+        _note_audience_change(db, channel)
     if payload.get("blocked_terms") is not None:
         channel.blocked_terms = list(dict.fromkeys(
             " ".join(str(term).split()).lower()[:60] for term in payload["blocked_terms"] if str(term).strip()

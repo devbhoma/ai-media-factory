@@ -802,6 +802,12 @@ export function PublishPanel({
                     <p className="mt-0.5 text-muted">
                       {settings.made_for_kids ? "Made for Kids" : "Not made for kids (General audience)"}
                     </p>
+                    {settings.made_for_kids_reason ? (
+                      <p className="mt-0.5 text-muted">
+                        {settings.made_for_kids_reason}
+                        {settings.made_for_kids ? " Comments and notifications will be off on YouTube." : ""}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
 

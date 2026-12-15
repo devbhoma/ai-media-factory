@@ -21,6 +21,48 @@ YOUTUBE_CATEGORIES: list[dict[str, str]] = [
 VALID_CATEGORY_IDS = {item["id"] for item in YOUTUBE_CATEGORIES}
 
 
+class AlreadyOnYouTube(Exception):
+    """The channel already has a recent upload with this title."""
+
+
+def _same_title(a: str, b: str) -> bool:
+    from app.modules.publishing.audience import normalize_title
+
+    return bool(normalize_title(a)) and normalize_title(a) == normalize_title(b)
+
+
+def find_recent_upload(youtube, title: str, *, limit: int = 50) -> str | None:
+    """The id of one of the channel's latest uploads with this title (any visibility), if there is one.
+
+    Catches uploads the database does not know about, such as one whose result was never saved."""
+
+    channels = youtube.channels().list(part="contentDetails", mine=True).execute()
+    items = channels.get("items") or []
+    if not items:
+        return None
+    playlist = items[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    page = youtube.playlistItems().list(part="snippet", playlistId=playlist, maxResults=min(limit, 50)).execute()
+    for item in page.get("items") or []:
+        snippet = item.get("snippet") or {}
+        if _same_title(snippet.get("title") or "", title):
+            return (snippet.get("resourceId") or {}).get("videoId")
+    return None
+
+
+def audience_warning(declared: bool, status: dict | None) -> str | None:
+    """A note when YouTube's audience setting differs from what was declared."""
+
+    if not status or "madeForKids" not in status:
+        return None
+    actual = bool(status["madeForKids"])
+    if actual == bool(declared):
+        return None
+    if actual:
+        return ("YouTube set this video to 'made for kids' although it was declared for a general audience, "
+                "so comments and notifications are off. Check the audience in YouTube Studio.")
+    return "YouTube shows this video as not made for kids although it was declared made for kids."
+
+
 def localized_body(body: dict, language: str | None, localizations: dict | None) -> tuple[dict, str]:
     """Add the video's language and its translated titles. YouTube needs defaultLanguage when localizations are sent."""
     part = "snippet,status"
@@ -92,6 +134,13 @@ def upload_video(
         "status": status,
     }
     body, part = localized_body(body, language, localizations)
+    try:
+        existing = find_recent_upload(youtube, title[:100])
+    except Exception:
+        existing = None  # the check must not block an upload; the database check still ran
+    if existing:
+        raise AlreadyOnYouTube(f"This channel already has a video with this title: https://youtube.com/watch?v={existing}. "
+                               "Not uploaded again. Change the title if this is a different video.")
     _report(10, "Uploading video… 0%")
     media = MediaFileUpload(video_path, chunksize=1024 * 1024, resumable=True)
     request = youtube.videos().insert(part=part, body=body, media_body=media)
@@ -121,5 +170,12 @@ def upload_video(
                 )
             else:
                 warning = f"Video uploaded, but the thumbnail was not set: {msg}"
+    try:
+        uploaded = youtube.videos().list(part="status", id=video_id).execute().get("items") or []
+        audience = audience_warning(made_for_kids, uploaded[0].get("status") if uploaded else None)
+    except Exception:
+        audience = None
+    if audience:
+        warning = f"{warning} {audience}" if warning else audience
     _report(100, "Published to YouTube")
     return video_id, warning
