@@ -242,3 +242,51 @@ def test_renderer_rejects_unapproved_script(db):
     approve_script(db, script.id, facts_acknowledged=True)
     episode = begin_render(db, script.id)
     assert episode.state == "rendering"
+
+
+def _ready_episode(db, tmp_path, title="A kind fox helps a lost duckling"):
+    channel = current_channel(db)
+    topic = TopicIdea(channel_id=channel.id, cluster_key=f"k {title}", title=title, angle="angle",
+                      series="strange_facts", status="scripted", source_urls=[])
+    db.add(topic)
+    db.flush()
+    payload = {**build_template_script(topic.title, "strange_facts", "angle", "General"), "title": title}
+    script = Script(channel_id=channel.id, topic_id=topic.id, status="approved", title=title,
+                    narration=payload["narration"], payload=payload, facts_acknowledged=True)
+    db.add(script)
+    db.flush()
+    video = Path(tmp_path / f"{script.id}.mp4")
+    video.write_bytes(b"video")
+    episode = Episode(channel_id=channel.id, script_id=script.id, topic_id=topic.id, state="approved_for_upload",
+                      format="short", video_path=str(video))
+    db.add(episode)
+    db.commit()
+    return episode, script
+
+
+def test_upload_is_refused_when_the_final_title_or_translation_names_a_franchise(db, tmp_path):
+    calls = []
+    episode, script = _ready_episode(db, tmp_path, title="जब कॉस्मिक विलेन बन गया एक नन्हा पिकाचु जैसा जीव!")
+    with pytest.raises(AppError) as refused:
+        publish_episode(db, episode.id, privacy="private", publish_at=None, uploader=lambda **k: calls.append(k))
+    assert refused.value.status_code == 422 and "पिकाचु" in refused.value.message and not calls
+    job = db.scalars(select(PublishingJob).where(PublishingJob.episode_id == episode.id)).first()
+    assert job is None or job.status != "uploading"
+
+    # A franchise name added in the publish settings (here a tag) is refused too...
+    episode2, _ = _ready_episode(db, tmp_path)
+    with pytest.raises(AppError) as edited:
+        publish_episode(db, episode2.id, privacy="private", publish_at=None, tags=["pokemon"], uploader=lambda **k: calls.append(k))
+    assert "pokemon" in edited.value.message and not calls
+
+    # ...and so is a franchise name that only appears in the translated title.
+    episode3, script3 = _ready_episode(db, tmp_path, title="A cosmic villain becomes a tiny pet")
+    script3.payload = {**script3.payload, "localizations": {"hi": {"title": "नन्हा पिकाचु", "description": "",
+                                                                    "source_title": "A cosmic villain becomes a tiny pet"}}}
+    db.commit()
+    from app.modules.publishing import service as publishing
+
+    assert publishing.metadata_problems(current_channel(db), {"title": "ok", "localizations": {"hi": {"title": "नन्हा पिकाचु"}}})
+    found = publishing.audit_published(db, current_channel(db))
+    assert found == []  # nothing is published in this test yet
+

@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { PublishPanel } from "@/components/PublishPanel";
-import { Banner, EmptyState, PageHeader, StatusBadge, VIDEO_TYPE_LABELS, WorkflowBar } from "@/components/Shell";
+import { Banner, EmptyState, PageHeader, StatusBadge, VIDEO_TYPE_LABELS } from "@/components/Shell";
 import { api, Episode, PublishJob } from "@/lib/api";
 import { useEpisodeUpdates, usePublishUpdates } from "@/lib/realtime";
 
+import { EpisodeTabs } from "@/components/ChannelTabs";
 function jobTone(status: string): "good" | "warn" | "bad" | "accent" | "neutral" {
   if (status === "uploaded") return "good";
   if (status === "uploading") return "accent";
@@ -97,8 +98,9 @@ function PublishingWorkspace() {
 
   return (
     <div>
+      <EpisodeTabs />
       <PageHeader
-        kicker="Step 4 · Distribution"
+        kicker="Pipeline · Publishing"
         title="Publishing"
         subtitle="Publish approved videos directly to YouTube or schedule them for a future date and time."
         action={
@@ -107,7 +109,6 @@ function PublishingWorkspace() {
           </Link>
         }
       />
-      <WorkflowBar activeStep={4} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {!loading && !connected ? (
         <Banner>

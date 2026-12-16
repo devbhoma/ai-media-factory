@@ -1,8 +1,10 @@
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.modules.video_types.presets import RenderConfig, SceneEngine, VideoType
+from app.modules.video_types.entities import normalize_prop_kind, normalize_theme
 from app.modules.video_types.semantics import parse_color_hex, resolve_color_hex
 from app.textutil import contains_devanagari
 
@@ -129,6 +131,12 @@ EnvironmentTheme = Literal[
     "ocean",
     "room",
     "cliff_climb",
+    "swamp",
+    "race_track",
+    "road",
+    "stadium",
+    "harbor",
+    "airport",
     "custom",
 ]
 TimeOfDay = Literal["morning", "day", "sunset", "night"]
@@ -173,6 +181,51 @@ PropKind = Literal[
     "label_pin",
     "spark",
     "warning",
+    "paper",
+    "pencil",
+    "bottle",
+    "basket",
+    # Story entities (vehicles, landmarks, objects, effects): see app/modules/video_types/entities.py
+    "car",
+    "truck",
+    "bus",
+    "motorcycle",
+    "bicycle",
+    "train",
+    "airplane",
+    "helicopter",
+    "boat",
+    "rocket",
+    "tractor",
+    "finish_flag",
+    "ramp",
+    "house",
+    "bridge",
+    "tent",
+    "ladder",
+    "trophy",
+    "rock",
+    "sword",
+    "shield",
+    "crown",
+    "treasure_chest",
+    "map",
+    "camera",
+    "guitar",
+    "kite",
+    "balloon",
+    "torch",
+    "wheel",
+    "fire",
+    "smoke",
+    "explosion",
+    "splash",
+    "debris",
+    "lightning",
+    "custom_object",
+]
+PropAction = Literal[
+    "none", "drive", "fly", "jump", "crash", "stuck", "float", "burn", "rise", "burst", "flash", "pulse", "wave", "fall", "spin"
 ]
 
 _VALID_RIGS = set(RigType.__args__)  # type: ignore[attr-defined]
@@ -180,9 +233,27 @@ _VALID_POSES = set(Pose.__args__)  # type: ignore[attr-defined]
 _VALID_EXPRESSIONS = set(Expression.__args__)  # type: ignore[attr-defined]
 _VALID_THEMES = set(EnvironmentTheme.__args__)  # type: ignore[attr-defined]
 _VALID_PROPS = set(PropKind.__args__)  # type: ignore[attr-defined]
+_VALID_PROP_ACTIONS = set(PropAction.__args__)  # type: ignore[attr-defined]
 _VALID_ACCESSORIES = set(AccessoryKind.__args__)  # type: ignore[attr-defined]
 _VALID_COSTUMES = set(CostumeKind.__args__)  # type: ignore[attr-defined]
 _VALID_HAIR = set(HairStyle.__args__)  # type: ignore[attr-defined]
+
+
+def _kind_from_label(kind: Any, label: Any) -> Any:
+    """The label is the more specific word: "villain sketch" is a paper, a "trade boat" written as a car is a boat."""
+
+    if not isinstance(label, str) or not label.strip():
+        return kind
+    from app.modules.video_types.entities import VEHICLE_KINDS
+
+    named = normalize_prop_kind(label, _VALID_PROPS - {"custom_object"})
+    if not named or named == kind:
+        return kind
+    if kind == "custom_object" or kind not in _VALID_PROPS:
+        return named
+    if kind in VEHICLE_KINDS and named in VEHICLE_KINDS:
+        return named
+    return kind
 
 
 class StoryArc(BaseModel):
@@ -192,6 +263,74 @@ class StoryArc(BaseModel):
     development: str = Field(default="", max_length=500)
     climax: str = Field(default="", max_length=400)
     conclusion: str = Field(default="", max_length=400)
+
+
+VoiceGender = Literal["female", "male", "neutral", ""]
+VoiceAge = Literal["child", "young", "adult", "elder", ""]
+LinePace = Literal["slow", "normal", "fast", ""]
+
+
+class CharacterVoice(BaseModel):
+    """How a character sounds. Empty fields are inferred by voice casting."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    gender: VoiceGender = ""
+    age: VoiceAge = ""
+    voice_id: str = Field(default="", max_length=64)
+    pitch: str = Field(default="", max_length=8)
+    style: str = Field(default="", max_length=60)
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_voice(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return {}
+        out = dict(data)
+        gender = str(out.get("gender") or "").strip().lower()
+        out["gender"] = {"f": "female", "woman": "female", "girl": "female", "m": "male", "man": "male", "boy": "male"}.get(gender, gender)
+        if out["gender"] not in {"female", "male", "neutral", ""}:
+            out["gender"] = ""
+        age = str(out.get("age") or "").strip().lower()
+        out["age"] = {"kid": "child", "teen": "young", "teenager": "young", "old": "elder", "senior": "elder"}.get(age, age)
+        if out["age"] not in {"child", "young", "adult", "elder", ""}:
+            out["age"] = ""
+        pitch = str(out.get("pitch") or "").strip()
+        out["pitch"] = pitch if re.fullmatch(r"[+-]\d{1,2}%", pitch) else ""
+        for key, limit in (("voice_id", 64), ("style", 60)):
+            out[key] = str(out.get(key) or "").strip()[:limit]
+        return out
+
+
+class SpokenLine(BaseModel):
+    """One spoken line inside a scene: who says it and how."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    speaker: str = Field(default="narrator", max_length=40)
+    text: str = Field(min_length=1, max_length=400)
+    emotion: str = Field(default="", max_length=30)
+    intensity: float = Field(default=0.5, ge=0.0, le=1.0)
+    pace: LinePace = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_line(cls, data: Any) -> Any:
+        if isinstance(data, str):
+            return {"text": data}
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        if not out.get("text"):
+            out["text"] = out.get("line") or out.get("dialogue") or out.get("narration") or ""
+        out["text"] = str(out["text"]).strip()[:400]
+        speaker = str(out.get("speaker") or out.get("character_id") or "narrator").strip()[:40]
+        out["speaker"] = speaker or "narrator"
+        out["emotion"] = str(out.get("emotion") or "").strip().lower()[:30]
+        out["intensity"] = _clamp_float(out.get("intensity", 0.5), 0.0, 1.0, 0.5)
+        pace = str(out.get("pace") or "").strip().lower()
+        out["pace"] = pace if pace in {"slow", "normal", "fast"} else ""
+        return out
 
 
 class CharacterSpec(BaseModel):
@@ -211,6 +350,9 @@ class CharacterSpec(BaseModel):
     accessory: AccessoryKind = "none"
     personality: str = Field(default="", max_length=160)
     appearance_prompt: str = Field(default="", max_length=400)
+    voice: CharacterVoice | None = None
+    # A cast member from the channel's character bible: its look is fixed and never re-inferred from text.
+    locked: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -261,7 +403,7 @@ class StageBackground(BaseModel):
     @classmethod
     def coerce_theme(cls, data: Any) -> Any:
         if isinstance(data, dict) and data.get("theme") not in _VALID_THEMES:
-            return {**data, "theme": "modern_room"}
+            return {**data, "theme": normalize_theme(data.get("theme"), _VALID_THEMES) or "modern_room"}
         return data
 
 
@@ -360,6 +502,13 @@ class PropBeat(BaseModel):
     to_x: float = Field(default=0.62, ge=0.0, le=1.0)
     to_y: float = Field(default=0.60, ge=0.0, le=1.0)
     trigger_at_pct: float = Field(default=0.15, ge=0.0, le=0.95)
+    # Story-entity fields (all optional; older scripts keep working unchanged)
+    entity_id: str | None = Field(default=None, max_length=40)
+    action: PropAction = "none"
+    color: str = Field(default="", max_length=9)
+    scale: float = Field(default=1.0, ge=0.3, le=3.0)
+    rider: str | None = Field(default=None, max_length=40)
+    attach_to: str | None = Field(default=None, max_length=40)
 
     @model_validator(mode="before")
     @classmethod
@@ -367,8 +516,28 @@ class PropBeat(BaseModel):
         if not isinstance(data, dict):
             return data
         out = dict(data)
+        out["kind"] = _kind_from_label(out.get("kind"), out.get("label"))
         if out.get("kind") not in _VALID_PROPS:
-            out["kind"] = "book"
+            raw_kind = out.get("kind")
+            mapped = normalize_prop_kind(raw_kind, _VALID_PROPS) or normalize_prop_kind(out.get("label"), _VALID_PROPS)
+            if mapped:
+                out["kind"] = mapped
+            else:
+                # Keep an unknown story object visible (labelled) instead of silently turning it into a book.
+                out["kind"] = "custom_object"
+                if not out.get("label") and isinstance(raw_kind, str):
+                    out["label"] = raw_kind.replace("_", " ")
+        if out.get("action") not in _VALID_PROP_ACTIONS:
+            out["action"] = "none"
+        color = parse_color_hex(out.get("color") or "")
+        out["color"] = color or ""
+        if "scale" in out:
+            out["scale"] = _clamp_float(out["scale"], 0.3, 3.0, 1.0)
+        for key in ("entity_id", "rider", "attach_to"):
+            if isinstance(out.get(key), str):
+                out[key] = out[key].strip()[:40] or None
+            elif key in out and out[key] is not None:
+                out[key] = None
         if isinstance(out.get("label"), str):
             out["label"] = out["label"][:48]
         for key, default in (("from_x", 0.35), ("from_y", 0.64), ("to_x", 0.62), ("to_y", 0.60)):
@@ -451,6 +620,11 @@ class Scene(BaseModel):
     camera: CameraKeyframes | None = None
     transition_in: TransitionKind = "cut"
     sfx: list[SfxEvent] = Field(default_factory=list)
+    # Optional speaker-attributed lines. When their text matches narration, the enhanced
+    # pipeline voices each line with its speaker's voice; otherwise narration is used.
+    lines: list[SpokenLine] = Field(default_factory=list, max_length=12)
+    # Things the scene mentions that no engine can draw (shown in the storyboard and QC, never as boxes).
+    undrawn: list[str] = Field(default_factory=list, max_length=12)
 
     @model_validator(mode="before")
     @classmethod
@@ -483,6 +657,16 @@ class Scene(BaseModel):
             out["music_mood"] = out["music_mood"][:40]
         if isinstance(out.get("dialogue_speaker"), str):
             out["dialogue_speaker"] = out["dialogue_speaker"][:40]
+        lines = out.get("lines")
+        if isinstance(lines, list):
+            out["lines"] = [line for line in lines if (isinstance(line, str) and line.strip()) or (isinstance(line, dict) and any(str(line.get(k) or "").strip() for k in ("text", "line", "dialogue", "narration")))][:12]
+        elif lines is not None:
+            out["lines"] = []
+        if not str(out.get("narration") or "").strip() and out.get("lines"):
+            out["narration"] = " ".join(
+                str(line if isinstance(line, str) else (line.get("text") or line.get("line") or line.get("dialogue") or line.get("narration") or "")).strip()
+                for line in out["lines"]
+            )[:400]
         return out
 
     @model_validator(mode="after")
@@ -493,6 +677,39 @@ class Scene(BaseModel):
         if self.visual_role == "image" and not self.actors and len(self.visual_prompt.strip()) < 8:
             self.visual_prompt = f"Original story scene showing: {self.narration[:140]}"
         return self
+
+
+class StoryEntity(BaseModel):
+    """A non-character thing the story is about (vehicle, landmark, object), kept identical across scenes."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = Field(min_length=1, max_length=40)
+    kind: PropKind = "custom_object"
+    label: str = Field(default="", max_length=48)
+    color: str = Field(default="", max_length=9)
+    scenes: list[int] = Field(default_factory=list, max_length=12)
+    primary: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_entity(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        out["kind"] = _kind_from_label(out.get("kind"), out.get("label"))
+        if out.get("kind") not in _VALID_PROPS:
+            out["kind"] = normalize_prop_kind(out.get("kind"), _VALID_PROPS) or "custom_object"
+        out["color"] = parse_color_hex(out.get("color") or "") or ""
+        if isinstance(out.get("id"), str):
+            out["id"] = out["id"].strip()[:40] or f"{out['kind']}_1"
+        elif not out.get("id"):
+            out["id"] = f"{out['kind']}_1"
+        if isinstance(out.get("label"), str):
+            out["label"] = out["label"][:48]
+        scenes = out.get("scenes")
+        out["scenes"] = [int(i) for i in scenes if isinstance(i, (int, float))][:12] if isinstance(scenes, list) else []
+        return out
 
 
 class VoiceDirection(BaseModel):
@@ -518,6 +735,7 @@ class ScriptPayload(BaseModel):
     hook_banner: str = Field(default="", max_length=80)
     characters: list[CharacterSpec] = Field(default_factory=list)
     stage_backgrounds: list[StageBackground] = Field(default_factory=list)
+    story_entities: list[StoryEntity] = Field(default_factory=list, max_length=16)
     duration_target_seconds: int = Field(ge=20, le=60)
     hook: str = ""
     narration: str = ""

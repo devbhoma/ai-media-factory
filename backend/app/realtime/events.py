@@ -42,6 +42,22 @@ class EventType:
     PUBLISH_COMPLETED = "publish.completed"
     PUBLISH_FAILED = "publish.failed"
 
+    # Stories
+    STORY_RUN_QUEUED = "story_run.queued"
+    STORY_RUN_PROGRESS = "story_run.progress"
+    STORY_RUN_COMPLETED = "story_run.completed"
+    STORY_RUN_FAILED = "story_run.failed"
+    STORY_CHANGED = "story.changed"
+
+    # Content library
+    CATEGORY_CHANGED = "category.changed"
+    TOPIC_CHANGED = "topic.changed"
+
+    # Automation
+    AUTOMATION_STARTED = "automation.started"
+    AUTOMATION_COMPLETED = "automation.completed"
+    AUTOMATION_FAILED = "automation.failed"
+
     # Analytics
     ANALYTICS_COLLECTED = "analytics.collected"
 

@@ -1,8 +1,10 @@
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.tenant import bind_channel
 from app.core.time import utcnow
-from app.models import Channel, ContentProfile, OAuthCredential, TrendSource
+from app.models import Channel, ContentProfile, OAuthCredential, TrendSource, Workspace
 from app.modules.channels.defaults import (
     CHANNEL_NAME,
     DEFAULT_DAILY_RENDER_CAP,
@@ -15,12 +17,21 @@ from app.schemas.script import NarrationLanguage
 
 
 def seed_if_needed(db) -> Channel:
+    """The oldest channel, creating a first workspace and channel on an empty database (tests and tools)."""
     channel = db.scalars(select(Channel).order_by(Channel.created_at.asc())).first()
     if channel:
         return channel
+    workspace = Workspace(name="Default workspace", uses_env_keys=True)
+    db.add(workspace)
+    db.flush()
+    return create_channel(db, workspace.id)
+
+
+def create_channel(db, workspace_id, name: str = CHANNEL_NAME) -> Channel:
     channel = Channel(
-        name=CHANNEL_NAME,
-        language="en",
+        workspace_id=workspace_id,
+        name=name,
+        language=get_settings().default_channel_language,
         made_for_kids=False,
         approval_required=True,
         auto_publish_public=False,
@@ -41,7 +52,7 @@ def seed_if_needed(db) -> Channel:
             default_format="short",
             visual_style="Bold illustrated scenes, high contrast, no copyrighted characters or logos",
             voice_style="Warm, clear, curious narrator",
-            language="en",
+            language=get_settings().default_channel_language,
         )
     )
     db.add(
@@ -68,7 +79,19 @@ def seed_if_needed(db) -> Channel:
 
 
 def current_channel(db) -> Channel:
-    return seed_if_needed(db)
+    """The channel this request or job was bound to. Never guesses: an unbound session is a bug."""
+    workspace_id = db.info.get("workspace_id")
+    if workspace_id is None:
+        raise AppError("No workspace selected", 403)
+    channel_id = db.info.get("channel_id")
+    channel = db.get(Channel, channel_id) if channel_id else None
+    if channel is None:
+        channel = db.scalars(
+            select(Channel).where(Channel.workspace_id == workspace_id).order_by(Channel.created_at.asc())
+        ).first()
+    if channel is None:
+        raise AppError("This workspace has no channel yet", 404)
+    return bind_channel(db, channel)
 
 
 def narration_language(channel: Channel) -> NarrationLanguage:
@@ -98,10 +121,28 @@ def youtube_connected(db, channel: Channel) -> bool:
     return row is not None
 
 
+def _note_audience_change(db, channel: Channel) -> None:
+    """Keep a visible note when uploads start being declared made for kids: it turns off comments and notifications."""
+
+    from app.modules.ops.alerts import AUDIENCE, raise_alert, resolve_alerts
+
+    if channel.made_for_kids:
+        raise_alert(db, kind=AUDIENCE, channel_id=channel.id, severity="warning", commit=False,
+                    message="New uploads are now declared 'made for kids'. YouTube turns off comments, notifications "
+                            "and some features on them. Turn this off in Settings if the channel is not aimed at children.")
+    else:
+        resolve_alerts(db, kind=AUDIENCE, channel_id=channel.id, commit=False)
+
+
 def update_settings(db, payload: dict) -> Channel:
     channel = current_channel(db)
-    if payload.get("made_for_kids") is True:
-        raise AppError("This channel stays general audience. Made for Kids remains off.")
+    if payload.get("made_for_kids") is not None and bool(payload["made_for_kids"]) != bool(channel.made_for_kids):
+        channel.made_for_kids = bool(payload["made_for_kids"])
+        _note_audience_change(db, channel)
+    if payload.get("blocked_terms") is not None:
+        channel.blocked_terms = list(dict.fromkeys(
+            " ".join(str(term).split()).lower()[:60] for term in payload["blocked_terms"] if str(term).strip()
+        ))[:200]
     if payload.get("auto_publish_public") is True:
         raise AppError("Public auto-publish stays off until a format is validated.")
     if "name" in payload and payload["name"]:
@@ -124,7 +165,7 @@ def update_settings(db, payload: dict) -> Channel:
             raise AppError("Image provider must be illustrated, placeholder, or openai")
         channel.image_provider = payload["image_provider"]
     voice_provider = payload.get("voice_provider") or channel.voice_provider
-    if voice_provider not in {"auto", "piper", "espeak", "hindi", "azure"}:
+    if voice_provider not in {"auto", "piper", "espeak", "hindi", "azure", "kokoro", "edge"}:
         raise AppError("Choose a supported voice provider")
     language = payload.get("language") or narration_language(channel)
     if voice_provider == "hindi":
@@ -136,6 +177,10 @@ def update_settings(db, payload: dict) -> Channel:
             language = "hi"
     channel.language = language
     channel.voice_provider = voice_provider
+    if payload.get("pipeline_version") is not None:
+        if payload["pipeline_version"] not in {"v1", "v2"}:
+            raise AppError("Pipeline must be v1 (classic) or v2 (enhanced)")
+        channel.pipeline_version = payload["pipeline_version"]
     if payload.get("default_video_type"):
         if payload["default_video_type"] not in ALL_VIDEO_TYPES:
             raise AppError(f"Video type must be one of: {', '.join(ALL_VIDEO_TYPES)}")

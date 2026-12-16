@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { Storyboard } from "@/components/storyboard";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge, WorkflowBar } from "@/components/Shell";
+import { useConfirm } from "@/components/ConfirmDialog";
+import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
+import { episodeStateLabel, scriptStatusLabel } from "@/lib/labels";
 import {
   ActorBeat,
   api,
@@ -11,6 +14,7 @@ import {
   Episode,
   RenderConfig,
   ScriptPayload,
+  approveScript,
   ScriptRecord,
   StageBackground,
   SubtitleStyle,
@@ -100,13 +104,44 @@ export default function ScriptEditorPage() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [startingRender, setStartingRender] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [savedJson, setSavedJson] = useState("");
+  const [confirm, confirmDialog] = useConfirm();
+  const dirty = Boolean(payload && script?.status === "draft" && savedJson && JSON.stringify(payload) !== savedJson);
 
   async function load() {
     const row = await api<ScriptRecord>(`/api/scripts/${params.id}`);
     setScript(row);
     setPayload(row.payload);
+    setSavedJson(JSON.stringify(row.payload));
     setAcknowledged(row.facts_acknowledged);
   }
+
+  // Warn before leaving with unsaved edits: browser reload/close and in-app links.
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const onClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const anchor = (event.target as HTMLElement | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor || anchor.target === "_blank") return;
+      const url = new URL(anchor.href, window.location.href);
+      if (url.origin !== window.location.origin || url.pathname === window.location.pathname) return;
+      if (!window.confirm("You have unsaved script edits. Leave without saving?")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    document.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("click", onClick, true);
+    };
+  }, [dirty]);
 
   useEffect(() => {
     load().catch((err) => setError(err.message));
@@ -269,6 +304,7 @@ export default function ScriptEditorPage() {
       });
       setScript(row);
       setPayload(row.payload);
+      setSavedJson(JSON.stringify(row.payload));
       setMessage("Story, cast, environments & render settings saved.");
       return true;
     } catch (err) {
@@ -277,21 +313,32 @@ export default function ScriptEditorPage() {
     }
   }
 
-  async function approve() {
+  async function approve(render = false) {
+    if (!script || approving) return;
     setError("");
+    setMessage("");
+    if (payload?.fact_claims.length && !acknowledged) {
+      setError("Tick “I checked these factual claims” before approving.");
+      return;
+    }
+    setApproving(true);
     try {
-      if (script?.status === "draft") {
+      if (script.status === "draft") {
         const saved = await save();
         if (!saved) return;
       }
-      const row = await api<ScriptRecord>(`/api/scripts/${params.id}/approve`, {
-        method: "POST",
-        body: JSON.stringify({ facts_acknowledged: acknowledged }),
-      });
+      const row = await approveScript(params.id, { facts_acknowledged: acknowledged, render });
       setScript(row);
-      setMessage("Script approved! Ready to render in Production.");
+      setSavedJson(JSON.stringify(row.payload));
+      if (render && row.episode_id) {
+        router.push(`/production/${row.episode_id}`);
+        return;
+      }
+      setMessage(render ? "Script approved. Rendering started." : "Script approved! Ready to render.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Approval failed");
+    } finally {
+      setApproving(false);
     }
   }
 
@@ -309,6 +356,13 @@ export default function ScriptEditorPage() {
   }
 
   async function reject() {
+    const ok = await confirm({
+      title: "Reject this script?",
+      message: "It won't be rendered. You can draft a new script from its story later.",
+      confirmLabel: "Reject script",
+      tone: "danger",
+    });
+    if (!ok) return;
     setError("");
     try {
       const row = await api<ScriptRecord>(`/api/scripts/${params.id}/reject`, { method: "POST" });
@@ -349,24 +403,40 @@ export default function ScriptEditorPage() {
   return (
     <div>
       <PageHeader
-        kicker={`Step 2 · Story, Cast & Storyboard · ${script.status}`}
+        kicker={`Script · ${scriptStatusLabel(script.status)}${script.episode_state ? ` · ${episodeStateLabel(script.episode_state)}` : ""}`}
         title={payload.title || "Script"}
-        action={
-          script.status === "approved" ? (
+      />
+      <div className="sticky top-14 z-10 -mx-1 mb-4 flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-paper/95 px-3 py-2 shadow-desk backdrop-blur lg:top-2">
+        <StatusBadge tone={script.status === "approved" ? "good" : script.status === "rejected" ? "bad" : "warn"}>
+          {scriptStatusLabel(script.status)}
+        </StatusBadge>
+        {dirty ? <span className="text-xs font-medium text-warn">Unsaved edits</span> : null}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {script.status === "draft" ? (
             <>
-              <PrimaryButton onClick={renderNow} disabled={startingRender}>
-                {startingRender ? "Starting render…" : "Render video now →"}
+              <GhostButton className="px-3 py-1.5 text-xs" onClick={save} disabled={!dirty}>Save</GhostButton>
+              <GhostButton className="px-3 py-1.5 text-xs" onClick={reject}>Reject</GhostButton>
+              <GhostButton className="px-3 py-1.5 text-xs" onClick={() => approve(false)} disabled={approving}>Approve</GhostButton>
+              <PrimaryButton className="px-3 py-1.5 text-xs" onClick={() => approve(true)} disabled={approving}>
+                {approving ? "Working…" : "Approve & render"}
               </PrimaryButton>
+            </>
+          ) : null}
+          {script.status === "approved" ? (
+            <>
+              {canReopen ? <GhostButton className="px-3 py-1.5 text-xs" onClick={reopen}>Return to draft</GhostButton> : null}
               {script.episode_id ? (
-                <Link className="rounded-full border border-line bg-card px-4 py-2 text-sm" href={`/production/${script.episode_id}`}>
-                  Open Production
+                <Link className="rounded-full border border-line bg-card px-3 py-1.5 text-xs" href={`/production/${script.episode_id}`}>
+                  Open video
                 </Link>
               ) : null}
+              <PrimaryButton className="px-3 py-1.5 text-xs" onClick={renderNow} disabled={startingRender}>
+                {startingRender ? "Starting render…" : "Render video now →"}
+              </PrimaryButton>
             </>
-          ) : null
-        }
-      />
-      <WorkflowBar activeStep={2} />
+          ) : null}
+        </div>
+      </div>
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}
       {payload.generator === "template" ? (
@@ -374,6 +444,8 @@ export default function ScriptEditorPage() {
       ) : null}
 
       <div className="space-y-5">
+        <Storyboard scriptId={script.id} version={script.updated_at || ""} />
+
         {/* 1. Video Format & Dedicated Pipeline Configuration */}
         <section className="desk-card space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -957,17 +1029,19 @@ export default function ScriptEditorPage() {
 
           <div className="flex flex-wrap items-center gap-2 pt-3">
             <GhostButton disabled={locked} onClick={save}>Save draft</GhostButton>
-            <PrimaryButton disabled={locked} onClick={approve}>Approve script</PrimaryButton>
+            <PrimaryButton disabled={locked || approving} onClick={() => approve(true)}>Approve &amp; render</PrimaryButton>
+            <GhostButton disabled={locked || approving} onClick={() => approve(false)}>Approve only</GhostButton>
             {script.status === "approved" ? (
               <PrimaryButton onClick={renderNow} disabled={startingRender}>
                 {startingRender ? "Starting render…" : "Render video now →"}
               </PrimaryButton>
             ) : null}
             {canReopen ? <GhostButton onClick={reopen}>Return to draft</GhostButton> : null}
-            <GhostButton onClick={reject}>Reject</GhostButton>
+            {script.status !== "rejected" ? <GhostButton onClick={reject}>Reject</GhostButton> : null}
           </div>
         </section>
       </div>
+      {confirmDialog}
     </div>
   );
 }

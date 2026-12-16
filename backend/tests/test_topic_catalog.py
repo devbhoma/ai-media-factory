@@ -40,4 +40,21 @@ def test_ensure_topic_catalog_is_idempotent(db):
         select(TopicIdea).where(TopicIdea.title == "What If Earth Stopped Rotating for 5 Seconds?")
     ).one()
     assert first.status == "accepted"
-    assert first.latest_score == 99
+    # Catalog ideas are a backlog: they must score below the default auto-accept threshold (75).
+    assert 60 <= first.latest_score < 75
+
+
+def test_catalog_sync_keeps_operator_edits(db):
+    channel = current_channel(db)
+    ensure_topic_catalog(db, channel)
+    topic = db.scalars(
+        select(TopicIdea).where(TopicIdea.cluster_key.like("catalog-%"), TopicIdea.status == "new")
+    ).first()
+    topic.title = "My edited premise"
+    topic.latest_score = 88
+    db.commit()
+    ensure_topic_catalog(db, channel)
+    db.expire_all()
+    refreshed = db.get(TopicIdea, topic.id)
+    assert refreshed.title == "My edited premise"
+    assert refreshed.latest_score == 88

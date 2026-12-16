@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import type { Episode, PublishStatus, ScriptDraftRun, Snapshot } from "@/lib/api";
+import type { AutomationRun, Episode, PublishStatus, ScriptDraftRun, Snapshot, StoryRun } from "@/lib/api";
 import { useRealtimeClient } from "@/lib/realtime/context";
 import type {
   PublishTerminalPayload,
@@ -10,6 +10,7 @@ import type {
   RenderProgressPayload,
   ScriptDraftCompletedPayload,
   ScriptStatusChangedPayload,
+  StoryChangedPayload,
 } from "@/lib/realtime/types";
 
 export function useRealtimeEvent<K extends RealtimeEventType>(
@@ -141,6 +142,43 @@ export function usePublishUpdates(options: {
     onFailed?.(event.payload);
   });
 
+  useRealtimeReconnect(() => {
+    onResync?.();
+  });
+}
+
+/** Story generation runs and story edits; refreshes on reconnect so nothing is missed while offline. */
+export function useStoryUpdates(options: {
+  topicId?: string;
+  onRun?: (run: StoryRun) => void;
+  onStory?: (payload: StoryChangedPayload) => void;
+  onResync?: () => void;
+}): void {
+  const { topicId, onRun, onStory, onResync } = options;
+
+  useRealtimeEvent(
+    ["story_run.queued", "story_run.progress", "story_run.completed", "story_run.failed"] as const,
+    (event) => {
+      if (topicId && event.payload.topic_id !== topicId) return;
+      onRun?.(event.payload);
+    },
+  );
+
+  useRealtimeEvent("story.changed", (event) => {
+    if (topicId && event.payload.story.topic_id !== topicId) return;
+    onStory?.(event.payload);
+  });
+
+  useRealtimeReconnect(() => {
+    onResync?.();
+  });
+}
+
+export function useAutomationUpdates(options: { onRun?: (run: AutomationRun) => void; onResync?: () => void }): void {
+  const { onRun, onResync } = options;
+  useRealtimeEvent(["automation.started", "automation.completed", "automation.failed"] as const, (event) => {
+    onRun?.(event.payload);
+  });
   useRealtimeReconnect(() => {
     onResync?.();
   });

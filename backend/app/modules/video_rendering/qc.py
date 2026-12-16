@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from app.textutil import find_blocklist, text_similarity
+from app.textutil import find_blocklist, find_kids_unsafe, text_similarity
 
 
 @dataclass
@@ -26,6 +26,8 @@ def evaluate_qc(
     expected_height: int = 1920,
     min_duration: float = 20.0,
     max_duration: float = 60.0,
+    extra_terms: list[str] | tuple[str, ...] = (),
+    made_for_kids: bool = False,
 ) -> dict:
     failures: list[str] = []
     if probe.duration < min_duration or probe.duration > max_duration:
@@ -45,9 +47,12 @@ def evaluate_qc(
         or abs(probe.audio_duration - timeline_seconds) > 0.05
     ):
         failures.append("Video and audio must match the full narration timeline.")
-    hits = find_blocklist("\n".join(texts_to_scan))
-    for name in hits:
+    scanned = "\n".join(texts_to_scan)
+    for name in find_blocklist(scanned, extra_terms):
         failures.append(f"Copyrighted or franchise term found: {name}.")
+    if made_for_kids:
+        for term in find_kids_unsafe(scanned):
+            failures.append(f"Not suitable for a made-for-kids channel: {term}.")
     for previous in recent_narrations:
         if text_similarity(narration, previous) >= 0.72:
             failures.append("Narration is too similar to a recent script.")

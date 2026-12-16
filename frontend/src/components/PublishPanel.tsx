@@ -2,17 +2,18 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { Banner, GhostButton, PrimaryButton, StatusBadge } from "@/components/Shell";
-import { api, mediaBlob, PublishSettings, PublishStatus } from "@/lib/api";
+import { api, getAutomationSettings, getNextSlot, mediaBlob, PublishSettings, PublishStatus } from "@/lib/api";
 import { usePublishUpdates } from "@/lib/realtime";
 
 type Mode = "now" | "schedule";
 type Visibility = "public" | "unlisted" | "private";
 
 const VISIBILITY_OPTIONS: Array<{ value: Visibility; label: string; hint: string }> = [
-  { value: "public", label: "Public", hint: "Live on your channel immediately" },
-  { value: "unlisted", label: "Unlisted", hint: "Anyone with the link can watch" },
   { value: "private", label: "Private", hint: "Only visible to you in Studio" },
+  { value: "unlisted", label: "Unlisted", hint: "Anyone with the link can watch" },
+  { value: "public", label: "Public", hint: "Live on your channel immediately" },
 ];
 
 function pad2(n: number) {
@@ -123,8 +124,10 @@ export function PublishPanel({
 }) {
   const [settings, setSettings] = useState<PublishSettings | null>(null);
   const [loading, setLoading] = useState(true);
-  const [mode, setMode] = useState<Mode>("now");
-  const [visibility, setVisibility] = useState<Visibility>("public");
+  // Safe defaults until the channel's autopilot defaults load: schedule, never public.
+  const [mode, setMode] = useState<Mode>("schedule");
+  const [visibility, setVisibility] = useState<Visibility>("private");
+  const [confirm, confirmDialog] = useConfirm();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState<string[]>([]);
@@ -163,6 +166,33 @@ export function PublishPanel({
   }, []);
 
   const presets = useMemo(() => buildPresets(), []);
+
+  // Default visibility = the autopilot publish privacy; default time = the next free publish slot.
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      getAutomationSettings().then((view) => view.settings.publish_privacy).catch(() => "scheduled" as const),
+      getNextSlot().then((row) => row.next_slot).catch(() => null),
+    ]).then(([privacy, nextSlot]) => {
+      if (!active) return;
+      if (privacy === "scheduled" || !privacy) {
+        setMode("schedule");
+      } else {
+        setMode("now");
+        setVisibility(privacy);
+      }
+      if (nextSlot) {
+        const slot = new Date(nextSlot);
+        if (!Number.isNaN(slot.getTime()) && slot.getTime() > Date.now() + 5 * 60 * 1000) {
+          setScheduleDate(toLocalDateInput(slot));
+          setScheduleTime(toLocalTimeInput(slot));
+        }
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Load episode publishing settings
   useEffect(() => {
@@ -362,6 +392,15 @@ export function PublishPanel({
 
   async function handlePublish() {
     if (!canSubmit) return;
+    if (mode === "now" && visibility === "public") {
+      const ok = await confirm({
+        title: "Publish publicly now?",
+        message: "The video goes live on your channel immediately and everyone can see it.",
+        confirmLabel: "Publish publicly",
+        tone: "danger",
+      });
+      if (!ok) return;
+    }
     setError("");
     setSavedNotice("");
     setSubmitting(true);
@@ -763,6 +802,12 @@ export function PublishPanel({
                     <p className="mt-0.5 text-muted">
                       {settings.made_for_kids ? "Made for Kids" : "Not made for kids (General audience)"}
                     </p>
+                    {settings.made_for_kids_reason ? (
+                      <p className="mt-0.5 text-muted">
+                        {settings.made_for_kids_reason}
+                        {settings.made_for_kids ? " Comments and notifications will be off on YouTube." : ""}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
 
@@ -883,6 +928,7 @@ export function PublishPanel({
           </div>
         </div>
       ) : null}
+      {confirmDialog}
     </section>
   );
 }

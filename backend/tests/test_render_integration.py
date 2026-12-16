@@ -44,6 +44,15 @@ def test_approved_script_renders_a_short_with_audio_and_edited_captions(db, tmp_
     payload["scenes"][-1]["narration"] = final_line
     update_script(db, script.id, payload)
     approve_script(db, script.id, facts_acknowledged=True)
+
+    from app.modules.image_generation.service import PlaceholderImages
+
+    class StandInPictures(PlaceholderImages):
+        """Offline pictures standing in for a real image provider (picture formats refuse text-card providers)."""
+        name = "stand-in"
+        real = True
+
+    monkeypatch.setattr(render_service, "image_provider_for", lambda channel, on_wait=None: StandInPictures())
     episode = begin_render(db, script.id)
     assert episode.render_progress["phase"] == "queued"
     execute_render(str(episode.id), "stale-attempt")
@@ -61,14 +70,14 @@ def test_approved_script_renders_a_short_with_audio_and_edited_captions(db, tmp_
         return synthesize(*args, **kwargs)
 
     def observe_provider(channel, *, on_wait):
-        provider = select_provider(channel)
+        provider = select_provider(channel, on_wait=on_wait)
         generate = provider.generate
 
-        def observe_image(*args):
+        def observe_image(*args, **kwargs):
             observed.append(get_progress())
             on_wait(20)
             observed.append(get_progress())
-            return generate(*args)
+            return generate(*args, **kwargs)
 
         provider.generate = observe_image
         return provider
@@ -96,3 +105,97 @@ def test_approved_script_renders_a_short_with_audio_and_edited_captions(db, tmp_
     assert db.scalars(select(APIUsage).where(APIUsage.episode_id == episode.id)).first() is not None
     approved = approve_for_upload(db, episode.id)
     assert approved.state == "approved_for_upload"
+
+
+def test_cinematic_format_makes_a_new_picture_every_few_seconds(db, monkeypatch):
+    import shutil
+
+    if not shutil.which(get_settings().resolved_ffmpeg) and not Path(get_settings().resolved_ffmpeg).exists():
+        return
+    channel = current_channel(db)
+    snapshot = open_snapshot(db, channel.id)
+    run_snapshot(db, snapshot.id, collectors=[FixtureCollector()], llm=None)
+    topic = db.scalars(select(TopicIdea).where(TopicIdea.title.ilike("%robot%"))).one()
+    topic.status = "accepted"
+    db.commit()
+    script = generate_script(db, topic.id, llm=None, video_type="image_to_video")
+    approve_script(db, script.id, facts_acknowledged=True)
+
+    from app.modules.image_generation.service import PlaceholderImages
+
+    calls = []
+
+    class Recording(PlaceholderImages):
+        name = "stand-in"
+        real = True
+        supports_references = True
+
+        def generate(self, prompt, out_path, size=(1080, 1920), references=None, seed=None):
+            calls.append({"prompt": prompt, "refs": [str(r) for r in references or []], "seed": seed})
+            return super().generate(prompt, out_path, size)
+
+    monkeypatch.setattr(render_service, "image_provider_for", lambda channel, on_wait=None: Recording())
+    episode = begin_render(db, script.id)
+    execute_render(str(episode.id), iso(episode.render_started_at))
+    db.expire_all()
+    episode = db.get(Episode, episode.id)
+    assert episode.state == "qc_passed", episode.qc_report or episode.error
+    report = episode.qc_report
+    scenes = len(script.payload["scenes"])
+    seconds = probe_duration(get_settings().resolved_ffprobe, Path(episode.audio_path))
+    assert report["cinematic"]["shots"] >= max(scenes, int(seconds / 3.2))  # about one picture per 2.5 s
+    assert report["visual_bible"]["style"] and report["music"]["choice"].startswith("episode:")
+    shot_calls = [c for c in calls if "Character design reference" not in c["prompt"]]
+    assert len(shot_calls) == report["cinematic"]["pictures"]
+    assert len({c["seed"] for c in shot_calls}) == len(shot_calls)  # every shot is its own picture
+    assert any(c["refs"] for c in shot_calls[1:])  # later shots keep the place (and characters) by reference
+
+
+def test_cinematic_shot_that_fails_its_check_is_redrawn_within_the_cap(db, monkeypatch):
+    import shutil
+
+    from app.modules.image_generation.service import PlaceholderImages
+    from app.modules.video_rendering import picture_check as pc
+
+    if not shutil.which(get_settings().resolved_ffmpeg) and not Path(get_settings().resolved_ffmpeg).exists():
+        return
+    channel = current_channel(db)
+    snapshot = open_snapshot(db, channel.id)
+    run_snapshot(db, snapshot.id, collectors=[FixtureCollector()], llm=None)
+    topic = db.scalars(select(TopicIdea).where(TopicIdea.title.ilike("%robot%"))).one()
+    topic.status = "accepted"
+    db.commit()
+    script = generate_script(db, topic.id, llm=None, video_type="image_to_video")
+    approve_script(db, script.id, facts_acknowledged=True)
+    seeds = []
+
+    class Recording(PlaceholderImages):
+        name = "stand-in"
+        real = True
+        supports_references = True
+
+        def generate(self, prompt, out_path, size=(1080, 1920), references=None, seed=None):
+            if "Character design reference" not in prompt:
+                seeds.append(seed)
+            return super().generate(prompt, out_path, size)
+
+    checks = []
+
+    def fake_check(llm, jpeg, expected, *, min_score):
+        checks.append(expected)
+        first = len(checks) == 1  # only the very first shot fails
+        return pc.PictureCheck(score=30 if first else 90, passed=not first, problems=["character cut in half"] if first else [])
+
+    monkeypatch.setattr(render_service, "image_provider_for", lambda channel, on_wait=None: Recording())
+    monkeypatch.setattr(pc, "checker", lambda settings: object())
+    monkeypatch.setattr(pc, "check_frame", fake_check)
+    episode = begin_render(db, script.id)
+    execute_render(str(episode.id), iso(episode.render_started_at))
+    db.expire_all()
+    episode = db.get(Episode, episode.id)
+    report = episode.qc_report
+    assert episode.state == "qc_passed", report or episode.error
+    assert report["cinematic"]["redrawn"] == 1
+    assert len(seeds) == report["cinematic"]["pictures"] + 1 and seeds[0] != seeds[1]
+    assert report["shot_checks"][0]["redrawn"] == 1 and report["shot_checks"][0]["passed"]
+    assert report["cinematic"]["shot_checks"]["checked"] == report["cinematic"]["pictures"]

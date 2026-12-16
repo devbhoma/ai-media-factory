@@ -1,18 +1,24 @@
 import logging
 import subprocess
+import time
 import uuid
+import zlib
 from datetime import datetime
+from math import ceil
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from PIL import Image
 from sqlalchemy import delete, select, update
 
 from app.api.serialize import episode_out
 from app.core.config import ensure_storage, get_settings
+from app.core.tenant import ai_settings, bind_channel_id
 from app.core.db import get_session
 from app.core.errors import AppError
+from app.core.storage_guard import StorageUnavailable, require_storage
 from app.core.time import as_utc, iso, ist_day_start, utcnow
-from app.models import Asset, Episode, SceneRender, Script
+from app.models import Asset, Episode, SceneRender, Script, TopicIdea
 from app.modules.channels.service import current_channel
 from app.modules.costs.service import record_usage
 from app.modules.image_generation.service import (
@@ -21,7 +27,10 @@ from app.modules.image_generation.service import (
     render_caption_overlay,
     render_thumbnail,
 )
-from app.modules.video_rendering.captions import FPS, build_srt, build_timeline
+from app.modules.video_rendering.audio_library import episode_mood, pick_music, pick_sfx_variant
+from app.modules.video_rendering.cache import ArtifactCache, engine_code_version, file_hash, stable_hash
+from app.modules.video_rendering.captions import BEAT_PAUSE, FPS, build_srt, build_timeline, build_word_srt
+from app.modules.image_generation.storybook import painted_background
 from app.modules.video_rendering.engines import (
     build_stage_background,
     render_3d_scene,
@@ -32,6 +41,8 @@ from app.modules.video_rendering.engines import (
 from app.modules.video_rendering.ffmpeg_cmds import audio_command, concat_command, narration_command, scene_command
 from app.modules.video_rendering.probe import probe_duration, probe_media
 from app.modules.video_rendering.progress import RETRY_AFTER, render_progress, render_retry_at
+from app.modules.video_rendering import diversity, hero_shots, picture_check as pc
+from app.modules.video_rendering.encoder import h264_args
 from app.modules.video_rendering.qc import evaluate_qc
 from app.realtime import EventType, build_event, publish_event
 from app.modules.video_rendering.scene_validator import (
@@ -44,14 +55,30 @@ from app.modules.video_rendering.sfx import resolve_sfx_path
 from app.modules.video_types import default_render_config, get_pipeline_spec, resolve_scene_engine, resolve_video_type
 from app.modules.video_types.scene_director import build_story_blueprint
 from app.modules.video_types.story_planner import plan_story_assets, validate_character_consistency
-from app.modules.voice_generation.service import synthesize
-from app.schemas.script import ScriptPayload
+from app.modules.voice_generation.alignment import align
+from app.modules.voice_generation.performance import plan_episode_voice, render_beat_voice, resolve_provider
+from app.modules.voice_generation.service import FALLBACK_PREFIX, synthesize
+from app.schemas.script import ScriptPayload, StageBackground
 
 logger = logging.getLogger(__name__)
 
 
 class RenderSuperseded(RuntimeError):
     pass
+
+
+def require_pictures(channel, video_type: str | None) -> None:
+    """Picture formats never fall back to text cards: refuse before rendering, with what to change."""
+
+    from app.modules.video_types.registry import spec_for
+
+    if not spec_for(video_type).needs_image_provider:
+        return
+    if not getattr(image_provider_for(channel), "real", False):
+        raise AppError(
+            f"{spec_for(video_type).label} needs pictures. In Settings, choose Illustrated (free) or OpenAI as the image "
+            "provider, or pick a format that draws everything itself (2D character animation).", 422,
+        )
 
 
 def begin_render(db, script_id: uuid.UUID) -> Episode:
@@ -61,9 +88,12 @@ def begin_render(db, script_id: uuid.UUID) -> Episode:
         raise AppError("Script not found", 404)
     if script.status != "approved":
         raise AppError("Approve the script before rendering", 409)
+    if script.video_type == "compilation":
+        raise AppError("A compilation is rebuilt from its series (Channel → Series → Long video), not rendered here", 409)
     parsed = ScriptPayload.model_validate(script.payload)
     if parsed.format != "short":
         raise AppError("Long-form rendering is not in this version", 400)
+    require_pictures(channel, script.video_type or parsed.video_type)
     episode = db.scalars(
         select(Episode).where(Episode.script_id == script.id).with_for_update().execution_options(populate_existing=True)
     ).first()
@@ -74,17 +104,6 @@ def begin_render(db, script_id: uuid.UUID) -> Episode:
         raise AppError("Render already in progress", 409)
     if episode.state not in {"script_approved", "qc_failed", "qc_passed", "approved_for_upload", "rendering"}:
         raise AppError("This episode cannot be rendered from its current state", 409)
-    start = ist_day_start()
-    last_render = as_utc(episode.render_started_at)
-    if last_render is None or last_render < start:
-        today = db.scalars(select(Episode).where(Episode.channel_id == channel.id)).all()
-        count = sum(
-            1
-            for item in today
-            if item.render_started_at and as_utc(item.render_started_at) >= start
-        )
-        if count >= channel.daily_render_cap:
-            raise AppError(f"Daily render cap of {channel.daily_render_cap} is reached", 429)
     episode.render_started_at = utcnow()
     episode.render_progress = render_progress("queued")
     episode.state = "rendering"
@@ -131,7 +150,13 @@ def execute_render(episode_id: str, started_at: str | None = None) -> None:
         if not _is_queued(episode, started_at):
             return
         attempt_started_at = episode.render_started_at
+        bind_channel_id(db, episode.channel_id)
         try:
+            try:
+                require_storage()
+            except StorageUnavailable as exc:
+                _fail(db, episode, f"Render paused: {exc}", started_at=attempt_started_at)
+                return
             _report(db, episode, "preparing")
             root = ensure_storage()
             with TemporaryDirectory(prefix=f"{episode.id}-", dir=root / "work") as work_dir:
@@ -188,10 +213,11 @@ def _report(db, episode: Episode, phase: str, **details) -> None:
 
 
 def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
+    image_provider = None  # set when this format paints pictures; checked for the quota alert
     script = db.get(Script, episode.script_id)
     channel = current_channel(db)
     parsed = ScriptPayload.model_validate(script.payload)
-    settings = get_settings()
+    settings = ai_settings()
     ffmpeg = settings.resolved_ffmpeg
     ffprobe = settings.resolved_ffprobe
     spoken_lines = [scene.narration for scene in parsed.scenes]
@@ -205,29 +231,56 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     voice_clips = []
     speech_durations = []
     voice_cost = 0.0
+    enhanced = (getattr(channel, "pipeline_version", None) or "v1") == "v2"
+    cache = ArtifactCache(root, enabled=enhanced and settings.render_cache_enabled)
+    voice_report: dict | None = None
+    voices_used: list[str] = []
+    beat_words: list[list[dict]] | None = None
     try:
         _report(db, episode, "narration", completed=0, total=total)
-        for index, line in enumerate(spoken_lines):
-            voice_path = work / f"voice-{index}.wav"
-            voice_name, cost = synthesize(line, voice_path, direction, provider=voice_choice, language=language)
-            voice_cost += cost
-            record_usage(
-                db, channel_id=channel.id, episode_id=episode.id, provider=voice_name,
-                operation="voice", units=1, estimated_cost_usd=cost, detail={"beat": index + 1},
+        if enhanced:
+            voice_clips, speech_durations, voice_cost, voice_report, beat_words = _enhanced_narration(
+                db, episode, channel, parsed, work, cache, settings, voice_choice, language
             )
-            duration = probe_duration(ffprobe, voice_path)
-            if duration <= 0:
-                raise RuntimeError(f"Beat {index + 1} did not produce playable narration")
-            voice_clips.append(str(voice_path))
-            speech_durations.append(duration)
-            _report(db, episode, "narration", completed=index + 1, total=total)
-        timeline = build_timeline([scene.duration_seconds for scene in parsed.scenes], speech_durations)
-        timeline_frames = sum(beat.frames for beat in timeline)
-        timeline_seconds = timeline_frames / FPS
-        if timeline_seconds > 60:
-            _fail(db, episode, f"The narrated timeline runs {timeline_seconds:.1f}s. Shorten the spoken lines or planned beats to fit 60s.")
-            return
-        _run(narration_command(ffmpeg, voice_clips, timeline, str(audio)))
+            timeline = build_timeline([scene.duration_seconds for scene in parsed.scenes], speech_durations)
+            timeline_frames = sum(beat.frames for beat in timeline)
+            timeline_seconds = timeline_frames / FPS
+            if timeline_seconds > 60:
+                _fail(db, episode, f"The narrated timeline runs {timeline_seconds:.1f}s even at the fastest clear pace. Shorten the spoken lines to fit 60s.")
+                return
+            _run(narration_command(ffmpeg, voice_clips, timeline, str(audio)))
+        else:
+            narrator_provider, narrator_voice = voice_choice, None
+            if settings.narrator_rotation:
+                from app.modules.voice_generation.casting import episode_narrator
+                from app.modules.voice_generation.service import kokoro_available
+
+                narrator_provider, narrator_voice = episode_narrator(
+                    voice_choice, language, str(episode.script_id), _recent_narrators(db, channel.id, episode.id),
+                    kokoro_ok=kokoro_available(settings))
+            for index, line in enumerate(spoken_lines):
+                voice_path = work / f"voice-{index}.wav"
+                voice_name, cost = synthesize(line, voice_path, direction, provider=narrator_provider, language=language,
+                                              voice_name=narrator_voice)
+                voices_used.append(voice_name)
+                voice_cost += cost
+                record_usage(
+                    db, channel_id=channel.id, episode_id=episode.id, provider=voice_name,
+                    operation="voice", units=1, estimated_cost_usd=cost, detail={"beat": index + 1},
+                )
+                duration = probe_duration(ffprobe, voice_path)
+                if duration <= 0:
+                    raise RuntimeError(f"Beat {index + 1} did not produce playable narration")
+                voice_clips.append(str(voice_path))
+                speech_durations.append(duration)
+                _report(db, episode, "narration", completed=index + 1, total=total)
+            timeline = build_timeline([scene.duration_seconds for scene in parsed.scenes], speech_durations)
+            timeline_frames = sum(beat.frames for beat in timeline)
+            timeline_seconds = timeline_frames / FPS
+            if timeline_seconds > 60:
+                _fail(db, episode, f"The narrated timeline runs {timeline_seconds:.1f}s. Shorten the spoken lines or planned beats to fit 60s.")
+                return
+            _run(narration_command(ffmpeg, voice_clips, timeline, str(audio)))
     except RenderSuperseded:
         raise
     except Exception as exc:
@@ -239,7 +292,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     assets = []
     video = work / "finished.mp4"
     thumbnail = work / "thumbnail.jpg"
-    captions = build_srt(spoken_lines, timeline)
+    captions = build_word_srt(beat_words, timeline) if enhanced and beat_words else build_srt(spoken_lines, timeline)
     manifest = work / "scenes.ffconcat"
     resolved_type = resolve_video_type(
         parsed.video_type or getattr(episode, "video_type", None) or getattr(channel, "default_video_type", "2d_animated"),
@@ -254,11 +307,14 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     # Build structured story-level & scene-level mapping guaranteeing original characters,
     # accurate species/colors, grounded staging, matching environments, and story-bound props
     parsed = plan_story_assets(parsed, resolved_type)
+    # What the script itself mapped, before the director fills gaps: shows where context was missing.
+    script_mapping = [validate_scene_spec(parsed, i, resolved_type) for i in range(len(parsed.scenes))]
     parsed, story_blueprint = build_story_blueprint(parsed, resolved_type)
     cast = {spec.id: spec for spec in parsed.characters}
     stage_bg_cache = {}
     sfx_tracks: list[tuple[str, int, float]] = []
     scene_render_rows: list[SceneRender] = []
+    scene_cache_hits = 0
     scene_alignment_reports: list[dict] = []
     try:
         def report_image_wait(wait_seconds: int) -> None:
@@ -284,6 +340,122 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             return " ".join(p for p in parts if p).strip()
 
         provider = image_provider_for(channel, on_wait=report_image_wait)
+        # Pictures are always cached (any pipeline): a painted place or a storyboard picture is never paid for twice.
+        picture_cache = ArtifactCache(root, enabled=settings.render_cache_enabled)
+        if picture_cache.enabled:
+            provider = _CachedImages(provider, picture_cache)
+        image_provider = provider
+        if spec_for_type(resolved_type).needs_image_provider and not getattr(provider, "real", False):
+            raise RuntimeError("This format needs pictures: choose Illustrated or OpenAI as the image provider in Settings.")
+        references = _cast_references(db, channel.id, parsed)
+        from app.modules.image_generation.sprites import SpriteBook, sprite_sets_for
+
+        sprite_sets = sprite_sets_for(db, channel.id, parsed.characters)
+        sprites = SpriteBook(sprite_sets) if sprite_sets else None
+        # Scene cache key part: a new sprite set (or a redrawn variant) must re-render the scene.
+        sprite_key = {cid: {name: file_hash(path) for name, path in sorted(v.items())} for cid, v in sorted(sprite_sets.items())}
+        painted_places: dict[str, Path] = {}
+        cine_state: dict = {"pictures": 0, "designed": 0, "shots": 0, "picture_seconds": 0.0, "designs": {},
+                                 "redraws": 0, "checks": []}
+
+        def check_shot(scene_obj, bg_obj, shot, path: Path, scene_index: int) -> dict | None:
+            """Picture check of one cinematic shot: its own characters, place and moment."""
+            if vision is None or not path.is_file():
+                return None
+            from app.modules.video_rendering import cinematic as cine
+
+            expected = pc.expectation(scene_obj, cast, bg_obj)
+            wanted = {cast[c].name for c in shot.subjects if c in cast}
+            expected["characters"] = [c for c in expected["characters"] if c["name"] in wanted]
+            expected["action"] = (cine.shot_moment(scene_obj, shot) or expected["action"])[:240]
+            if shot.kind != "detail":
+                expected["objects"] = []
+            with Image.open(path) as image:
+                jpeg = pc.image_jpeg(image.convert("RGB"))
+            result = pc.check_frame(vision, jpeg, expected, min_score=settings.vision_qc_min_score)
+            if result.cost_usd:
+                record_usage(db, channel_id=channel.id, episode_id=episode.id, provider="gemini",
+                             operation="picture_check", units=1, estimated_cost_usd=result.cost_usd,
+                             detail={"scene": scene_index, "shot": shot.kind})
+            return result.as_dict()
+
+        def cinematic_scene(scene_obj, scene_index: int, frames: int, bg_obj, clip_path: Path, start_s: float):
+            """Cinematic format: per-video look and characters, a new picture every ~2.5 s. Returns (cost, first picture)."""
+            from app.modules.video_rendering import cinematic as cine
+
+            if "bible" not in cine_state:
+                cine_state["bible"] = cine.choose_bible(str(episode.script_id), _recent_bibles(db, channel.id, episode.id))
+                cine_state["sheets"] = {}
+            bible, sheets = cine_state["bible"], cine_state["sheets"]
+            spent = 0.0
+            size = (config.width, config.height)
+            shots = cine.plan_scene_shots(scene_obj, frames / FPS, scene_index=scene_index, cast_ids=list(cast),
+                                          opening=scene_index == 0)
+            if "writer" not in cine_state:
+                cine_state["writer"] = pc.checker(settings)  # a cheap Gemini model (None when unavailable)
+            cine.english_moments(cine_state["writer"], scene_obj, shots, {cid: spec.name for cid, spec in cast.items()})
+            for cid in [c for shot in shots for c in shot.subjects]:
+                if cid in sheets or cid not in cast:
+                    continue
+                if cid in references:  # a locked series cast member keeps its own reference picture
+                    sheets[cid] = references[cid]
+                    continue
+                _report(db, episode, "scenes", completed=index, total=total, activity="designing")
+                sheet = image_dir / f"cast-{cid}.png"
+                spent += provider.generate(cine.sheet_prompt(cast[cid], bible), sheet, size,
+                                           seed=bible.seed + zlib.crc32(cid.encode()) % 100_000)
+                sheets[cid] = sheet
+                cine_state["designed"] += 1
+                cine_state["designs"][cid] = diversity.picture_signature(sheet)
+            place = ((bg_obj.description or bg_obj.prompt) if bg_obj else "") or scene_obj.setting_description
+            names = {cid: spec.name for cid, spec in cast.items()}
+            pictures = []
+            _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
+            for n, shot in enumerate(shots):
+                path = image_dir / f"scene-{scene_index}-shot-{n}.png"
+                refs = [sheets[c] for c in shot.subjects if c in sheets]  # the characters only: a place
+                # reference makes every shot of the scene the same picture again
+                prompt = cine.shot_prompt(scene_obj, shot, bible, names, place,
+                                          {cid: cine.look(spec) for cid, spec in cast.items()})
+                for attempt in range(1 + max(0, settings.vision_qc_max_repaints)):
+                    drawn = time.monotonic()
+                    spent += provider.generate(prompt, path, size, references=refs[:4],
+                                               seed=bible.seed + scene_index * 101 + n + attempt * 7919)
+                    cine_state["picture_seconds"] += time.monotonic() - drawn
+                    check = check_shot(scene_obj, bg_obj, shot, path, scene_index)
+                    if check is None or check["passed"] or cine_state["redraws"] >= settings.cinematic_max_redraws \
+                            or attempt >= settings.vision_qc_max_repaints:
+                        break
+                    cine_state["redraws"] += 1  # a shot that fails its check is drawn again with a new seed
+                if check is not None:
+                    cine_state["checks"].append({"scene_index": scene_index, "shot": n, "kind": shot.kind,
+                                                 "redrawn": attempt, **check})
+                pictures.append((path, shot))
+            cine_state["pictures"] += len(pictures)
+            cine_state["shots"] += len(shots)
+            _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
+            cine.render_shots(ffmpeg, clip_path, pictures, frames, config, subtitle=scene_obj.narration,
+                              title_text=title_display, episode_start_s=start_s, on_screen_text=scene_obj.on_screen_text)
+            return spent, pictures[0][0]
+        vision = pc.checker(settings)
+        hero_used, hero_spent, hero_scenes, hero_failures = 0, 0.0, [], []
+        picture_checks: list[dict] = []
+
+        def check_clip(scene_obj, bg_obj, clip_path, frames_n) -> dict | None:
+            """Picture check of one scene clip (a frame from its establishing shot)."""
+            if vision is None:
+                return None
+            jpeg = pc.frame_jpeg(ffmpeg, clip_path, frames_n * 0.2 / FPS)
+            if not jpeg:
+                return None
+            result = pc.check_frame(vision, jpeg, pc.expectation(scene_obj, cast, bg_obj),
+                                    min_score=settings.vision_qc_min_score)
+            if result.cost_usd:
+                record_usage(db, channel_id=channel.id, episode_id=episode.id, provider="gemini",
+                             operation="picture_check", units=1, estimated_cost_usd=result.cost_usd,
+                             detail={"scene": index})
+            return result.as_dict()
+
         first_picture = last_picture = None
         clips = []
         title_display = parsed.hook_banner or parsed.title
@@ -298,6 +470,8 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             pre_report: dict = {}
             post_report: dict = {}
             engine = "2d_puppet"
+            scene_key = None
+            scene_picture_check: dict | None = None
 
             for attempt in range(1, MAX_SCENE_REGEN_ATTEMPTS + 1):
                 attempts_used = attempt
@@ -320,8 +494,24 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 bg_id = scene.background_id or (parsed.stage_backgrounds[0].id if parsed.stage_backgrounds else "default")
                 bg_spec = next((b for b in parsed.stage_backgrounds if b.id == bg_id), None)
 
-                # 2. Render ONLY this scene via its dedicated engine
-                if engine in {"2d_puppet", "cartoon_2d"}:
+                # 2. Render ONLY this scene via its dedicated engine (procedural clips are reused when nothing changed)
+                scene_key = None
+                if cache.enabled and engine in PROCEDURAL_ENGINES:
+                    scene_key = stable_hash(
+                        "scene", engine_code_version(), engine, index, beat.frames, beat_start_s, title_display,
+                        config.model_dump(), scene.model_dump(), bg_spec.model_dump() if bg_spec else None,
+                        {cid: spec.model_dump() for cid, spec in sorted(cast.items())},
+                        file_hash(beat_voice), sprite_key,
+                    )
+                if scene_key and cache.fetch("scenes", scene_key, ".mp4", clip):
+                    scene_cache_hits += 1
+                    if engine in {"2d_puppet", "cartoon_2d"} and first_picture is None:
+                        if bg_id not in stage_bg_cache:
+                            stage_bg_cache[bg_id] = build_stage_background(config.width, config.height, bg_spec)
+                        thumb_src = image_dir / "stage-bg.png"
+                        stage_bg_cache[bg_id].save(thumb_src, format="PNG")
+                        first_picture = thumb_src
+                elif engine in {"2d_puppet", "cartoon_2d"}:
                     _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
                     if bg_id not in stage_bg_cache:
                         stage_bg_cache[bg_id] = build_stage_background(config.width, config.height, bg_spec)
@@ -339,11 +529,67 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         title_text=title_display,
                         episode_start_s=beat_start_s,
                         cartoon_mode=(engine == "cartoon_2d"),
+                        sprites=sprites,
                     )
                     if first_picture is None:
                         thumb_src = image_dir / "stage-bg.png"
                         stage_bg_cache[bg_id].save(thumb_src, format="PNG")
                         first_picture = thumb_src
+                elif engine == "storybook":
+                    place_id = bg_spec.id if bg_spec else "default"
+                    if place_id not in painted_places:
+                        _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
+                        painted_places[place_id] = painted_background(
+                            provider, bg_spec or StageBackground(id="default", theme="park"), image_dir,
+                            width=config.width, height=config.height, seed_key=str(channel.id),
+                        )
+                        record_usage(
+                            db, channel_id=channel.id, episode_id=episode.id, provider=provider.name, operation="image",
+                            units=1, estimated_cost_usd=0.0, detail={"scene": index, "pipeline": "storybook", "place": place_id},
+                        )
+                    painted = painted_places[place_id]
+                    key = f"painted:{place_id}"
+                    if key not in stage_bg_cache:
+                        stage_bg_cache[key] = build_stage_background(config.width, config.height, bg_spec, custom_image=painted)
+                    _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
+                    render_puppet_scene(
+                        ffmpeg=ffmpeg, out_path=clip, scene=scene, scene_index=index, frames=beat.frames, config=config,
+                        cast=cast, stage_bg=stage_bg_cache[key], bg_spec=bg_spec, voice_path=beat_voice,
+                        title_text=title_display, episode_start_s=beat_start_s, background_image=painted,
+                        sprites=sprites,
+                    )
+                    # Picture check; a failing painted place is repainted with a new seed and the scene drawn again.
+                    check = check_clip(scene, bg_spec, clip, beat.frames)
+                    repaints = 0
+                    while (check and not check["passed"] and not check.get("skipped")
+                           and repaints < settings.vision_qc_max_repaints):
+                        repaints += 1
+                        _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
+                        Path(painted).unlink(missing_ok=True)
+                        painted = painted_background(
+                            provider, bg_spec or StageBackground(id="default", theme="park"), image_dir,
+                            width=config.width, height=config.height, seed_key=f"{channel.id}:repaint{repaints}",
+                        )
+                        painted_places[place_id] = painted
+                        stage_bg_cache[key] = build_stage_background(config.width, config.height, bg_spec, custom_image=painted)
+                        record_usage(
+                            db, channel_id=channel.id, episode_id=episode.id, provider=provider.name, operation="image",
+                            units=1, estimated_cost_usd=0.0,
+                            detail={"scene": index, "pipeline": "storybook", "place": place_id, "repaint": repaints},
+                        )
+                        render_puppet_scene(
+                            ffmpeg=ffmpeg, out_path=clip, scene=scene, scene_index=index, frames=beat.frames,
+                            config=config, cast=cast, stage_bg=stage_bg_cache[key], bg_spec=bg_spec,
+                            voice_path=beat_voice, title_text=title_display, episode_start_s=beat_start_s,
+                            background_image=painted, sprites=sprites,
+                        )
+                        check = check_clip(scene, bg_spec, clip, beat.frames)
+                    if check is not None:
+                        check["repaints"] = repaints
+                        scene_picture_check = check
+                    if first_picture is None:
+                        first_picture = painted
+                    last_picture = painted
                 elif engine == "3d_scene":
                     _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
                     render_3d_scene(
@@ -359,6 +605,20 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         title_text=title_display,
                         episode_start_s=beat_start_s,
                     )
+                elif engine == "image_to_video" and settings.cinematic_shots and provider.name != "placeholder":
+                    image_cost, shot_picture = cinematic_scene(scene, index, beat.frames, bg_spec, clip, beat_start_s)
+                    cost += image_cost
+                    scene_checks = [c for c in cine_state["checks"] if c["scene_index"] == index]
+                    if scene_checks:  # every shot was checked already: the weakest one speaks for the scene
+                        scene_picture_check = {k: v for k, v in min(scene_checks, key=lambda c: c.get("score", 0)).items()
+                                               if k != "scene_index"}
+                    record_usage(
+                        db, channel_id=channel.id, episode_id=episode.id, provider=provider.name, operation="image",
+                        units=1, estimated_cost_usd=image_cost, detail={"scene": index, "pipeline": "cinematic"},
+                    )
+                    if first_picture is None:
+                        first_picture = shot_picture
+                    last_picture = shot_picture
                 elif engine == "image_to_video":
                     image_path = image_dir / f"scene-{index}.png"
                     if provider.name == "placeholder":
@@ -367,10 +627,12 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     else:
                         _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
                         locked_prompt = build_locked_image_prompt(scene, bg_spec)
-                        cost += provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        image_cost = provider.generate(locked_prompt, image_path, (config.width, config.height),
+                                                       references=_scene_references(scene, references))
+                        cost += image_cost
                         record_usage(
                             db, channel_id=channel.id, episode_id=episode.id, provider=provider.name,
-                            operation="image", units=1, estimated_cost_usd=cost, detail={"scene": index, "pipeline": "image_to_video", "attempt": attempt},
+                            operation="image", units=1, estimated_cost_usd=image_cost, detail={"scene": index, "pipeline": "image_to_video", "attempt": attempt},
                         )
                     if first_picture is None:
                         first_picture = image_path
@@ -408,13 +670,15 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     else:
                         _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
                         locked_prompt = build_locked_image_prompt(scene, bg_spec)
-                        cost += provider.generate(locked_prompt, image_path, (config.width, config.height))
+                        image_cost = provider.generate(locked_prompt, image_path, (config.width, config.height),
+                                                       references=_scene_references(scene, references))
+                        cost += image_cost
                         if first_picture is None:
                             first_picture = image_path
                         last_picture = image_path
                         record_usage(
                             db, channel_id=channel.id, episode_id=episode.id, provider=provider.name,
-                            operation="image", units=1, estimated_cost_usd=cost, detail={"scene": index, "attempt": attempt},
+                            operation="image", units=1, estimated_cost_usd=image_cost, detail={"scene": index, "attempt": attempt},
                         )
                     _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
                     overlay = None
@@ -437,6 +701,11 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 )
                 scene_issues = [*pre_report.get("issues", []), *post_report.get("issues", [])]
                 scene_passed = bool(pre_report.get("passed")) and bool(post_report.get("passed"))
+                if scene_key:
+                    if post_report.get("passed"):
+                        cache.store("scenes", scene_key, ".mp4", clip)
+                    else:
+                        cache.discard("scenes", scene_key, ".mp4")
                 if scene_passed:
                     break
                 logger.warning(
@@ -450,10 +719,38 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 stage_bg_cache.clear()
 
             scene = parsed.scenes[index]
+            # Hero shot: real motion for an early, wordless scene, within the per-video budget.
+            if (hero_shots.enabled(settings) and hero_used < settings.hero_shots and scene_passed
+                    and hero_shots.eligible(scene, index)):
+                hero_cost = hero_shots.price(settings, hero_shots.seconds_for(beat.frames, config.fps))
+                if hero_spent + hero_cost <= settings.hero_shot_budget_usd:
+                    _report(db, episode, "scenes", completed=index, total=total, activity="animating")
+                    try:
+                        hero = hero_shots.make_hero_clip(
+                            settings, ffmpeg, clip, scene, frames=beat.frames, fps=config.fps, width=config.width,
+                            height=config.height, work=work, index=index,
+                            encoder_args=h264_args(ffmpeg, config.ffmpeg_preset, config.ffmpeg_crf),
+                        )
+                        hero.replace(clip)
+                        hero_used += 1
+                        hero_spent += hero_cost
+                        cost += hero_cost
+                        record_usage(db, channel_id=channel.id, episode_id=episode.id, provider="gemini",
+                                     operation="hero_shot", units=hero_shots.seconds_for(beat.frames, config.fps),
+                                     estimated_cost_usd=hero_cost, detail={"scene": index, "model": settings.hero_shot_model})
+                        hero_scenes.append(index)
+                    except Exception as exc:  # the drawn scene stays
+                        logger.warning("Hero shot for scene %d failed, keeping the drawn scene: %s", index + 1, exc)
+                        hero_failures.append(f"scene {index + 1}: {str(exc)[:160]}")
+            if scene_picture_check is None and engine != "storybook":
+                bg_now = next((b for b in parsed.stage_backgrounds if b.id == scene.background_id), None)
+                scene_picture_check = check_clip(scene, bg_now, clip, beat.frames)
+            if scene_picture_check is not None:
+                picture_checks.append({"scene_index": index, "engine": engine, **scene_picture_check})
             if config.audio_mode != "narration_only":
                 for ev in scene.sfx:
                     delay_ms = int(((beat.start_frame + ev.at_pct * beat.frames) / FPS) * 1000)
-                    sfx_path = resolve_sfx_path(root, ev.cue)
+                    sfx_path = (pick_sfx_variant(root, ev.cue, f"{episode.id}:{index}:{ev.at_pct}") if enhanced else None) or resolve_sfx_path(root, ev.cue)
                     sfx_tracks.append((str(sfx_path), delay_ms, ev.volume))
 
             if engine in {"image_to_video", "image_based"}:
@@ -472,7 +769,13 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     "score": pre_report.get("score", 0.0),
                     "attempts": attempts_used,
                     "checks": pre_report.get("checks", {}),
+                    "entities_expected": pre_report.get("entities_expected", []),
+                    "entities_present": pre_report.get("entities_present", []),
+                    "entity_coverage": pre_report.get("entity_coverage", 1.0),
+                    "script_score": script_mapping[index].get("score") if index < len(script_mapping) else None,
+                    "script_issues": script_mapping[index].get("issues", []) if index < len(script_mapping) else [],
                     "clip_validation": post_report,
+                    "picture_check": scene_picture_check,
                     "issues": scene_issues,
                 }
             )
@@ -487,6 +790,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     qc_passed=scene_passed,
                     qc_notes="; ".join(scene_issues) if scene_issues else f"Aligned (score {pre_report.get('score', 100.0)}, motion {post_report.get('motion_delta', 0.0)})",
                     attempts=attempts_used,
+                    input_hash=scene_key,
                 )
             )
             clips.append(clip.name)
@@ -498,6 +802,15 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         picture = work / "picture.mp4"
         _run(concat_command(ffmpeg, str(manifest), str(picture)))
         bed = _music_bed(settings)
+        music_choice = "default_bed" if bed else "none"
+        if enhanced:
+            if (parsed.music_mood or "").strip().lower() == "none" or config.audio_mode == "narration_only":
+                bed, music_choice = None, "off"
+            else:
+                bed, music_choice = _episode_music(root, ffmpeg, settings, parsed, episode, bed, timeline_frames / FPS)
+        elif bed is None and (parsed.music_mood or "").strip().lower() != "none":
+            # Classic pipeline without a fixed bed: this episode's own track, else the mood library.
+            bed, music_choice = _episode_music(root, ffmpeg, settings, parsed, episode, None, timeline_frames / FPS)
         _run(audio_command(ffmpeg, str(picture), str(audio), str(video), str(bed) if bed else None, timeline_frames, sfx_tracks=sfx_tracks))
         render_thumbnail(thumbnail, parsed.title, parsed.series, background=first_picture)
         _report(db, episode, "quality")
@@ -515,9 +828,10 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             Script.id != script.id,
         )
     ))
-    texts = [parsed.title, parsed.narration, parsed.description]
+    texts = [parsed.title, parsed.narration, parsed.description, parsed.hook or "", parsed.hook_banner or "", " ".join(parsed.tags or [])]
     for scene in parsed.scenes:
         texts.extend([scene.visual_prompt, scene.on_screen_text])
+    _image_quota_alert(db, channel, image_provider)
     report = evaluate_qc(
         probe,
         captions,
@@ -529,6 +843,8 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         expected_height=config.height,
         min_duration=float(config.duration_min_s),
         max_duration=float(config.duration_max_s),
+        extra_terms=channel.blocked_terms or [],
+        made_for_kids=bool(channel.made_for_kids),
     )
     report["pipeline"] = pipeline_spec
     report["character_consistency"] = consistency_report
@@ -539,6 +855,10 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             sum(r["score"] for r in scene_alignment_reports) / max(1, len(scene_alignment_reports)), 1
         ),
         "regenerated_scenes": sum(1 for r in scene_alignment_reports if r["attempts"] > 1),
+        "script_average_score": round(
+            sum(float(r.get("script_score") or 0.0) for r in scene_alignment_reports) / max(1, len(scene_alignment_reports)), 1
+        ),
+        "story_entities": [e.model_dump() for e in parsed.story_entities],
         "scenes": scene_alignment_reports,
     }
     for r in scene_alignment_reports:
@@ -546,7 +866,61 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             report["failures"].append(
                 f"Scene {r['scene_index'] + 1} failed alignment QC after {r['attempts']} attempt(s): {'; '.join(r['issues'])}"
             )
+    from app.modules.video_rendering.audio_licences import audio_report
+
+    if hero_scenes or hero_failures:
+        report["hero_shots"] = {"scenes": [i + 1 for i in hero_scenes], "cost_usd": round(hero_spent, 4),
+                                "failed": hero_failures}
+
+    report["audio_licences"] = audio_report(root, [bed] + [track[0] for track in sfx_tracks])
+    if report["audio_licences"]["unlicensed"]:
+        report.setdefault("warnings", []).append(
+            "No licence recorded for: " + ", ".join(report["audio_licences"]["unlicensed"][:5])
+            + f" (add them to {root / 'audio-licenses.json'})"
+        )
+    if picture_checks:
+        report["picture_checks"] = picture_checks
+        report["picture_check_summary"] = pc.summarise(picture_checks)
+        for item in picture_checks:
+            if item.get("franchise_lookalike"):
+                report["failures"].append(f"Scene {item['scene_index'] + 1}: a character looks like someone else's character.")
+            elif not item.get("passed") and not item.get("skipped"):
+                report.setdefault("warnings", []).append(
+                    f"Scene {item['scene_index'] + 1} picture check {item.get('score')}/100: "
+                    + ("; ".join(item.get("problems") or []) or "doesn't match the script well")
+                    + (f" (missing: {', '.join(item['missing'])})" if item.get("missing") else "")
+                )
+    used = voices_used + list((voice_report or {}).get("voices") or [])
+    fallback = [name for name in used if str(name).startswith(FALLBACK_PREFIX) or str(name).endswith("(fallback)")]
+    if fallback:
+        report.setdefault("warnings", []).append(
+            f"The online narrator was down for {len(fallback)} line(s); the offline voice was used instead. "
+            "Listen before publishing: the narrator may change mid-video."
+        )
+    if cine_state.get("bible") is not None:
+        report["visual_bible"] = cine_state["bible"].as_dict()
+        report["cinematic"] = {"shots": cine_state["shots"], "pictures": cine_state["pictures"],
+                               "characters_designed": cine_state["designed"], "picture_source": getattr(image_provider, "last_source", ""),
+                               "picture_minutes": round(cine_state["picture_seconds"] / 60, 1),
+                               "designs": cine_state["designs"], "redrawn": cine_state["redraws"],
+                               "shot_checks": pc.summarise(cine_state["checks"]) if cine_state["checks"] else None}
+        if cine_state["checks"]:
+            report["shot_checks"] = cine_state["checks"]
+    report["music"] = {"mood": episode_mood(parsed), "choice": music_choice, "track": bed.name if bed else None}
+
+    narrator = next((name for name in used if name), "")
+    if enhanced and voice_report:
+        narrator = str((voice_report.get("cast") or {}).get("narrator") or narrator)
+    report["fingerprint"] = diversity.fingerprint(report, parsed, narrator=str(narrator).replace(FALLBACK_PREFIX, ""),
+                                                  series=_series_key(db, episode))
+    repeated = diversity.repeats(report["fingerprint"], _recent_fingerprints(db, channel.id, episode.id))
+    if repeated:
+        report["diversity_repeats"] = repeated
+        report.setdefault("warnings", []).append("Repeats a recent video: " + "; ".join(repeated))
     report["passed"] = not report["failures"]
+    if enhanced:
+        report["voice"] = voice_report
+        report["cache"] = {"scene_clips_reused": scene_cache_hits, "voice_lines_reused": (voice_report or {}).get("cache_hits", 0)}
     report["overlays"] = {
         "show_subtitles": config.show_subtitles,
         "show_title": config.show_title,
@@ -592,6 +966,159 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             payload=episode_out(episode, script.title if script else None),
         )
     )
+    if report["passed"]:
+        # Autopilot release: publish now if allowed, otherwise record why the video waits in the Inbox.
+        try:
+            from app.modules.autopilot.release import after_render
+
+            after_render(db, episode.id)
+        except Exception:
+            logger.exception("Release step failed for episode %s; it stays in the Inbox", episode.id)
+            db.rollback()
+
+
+PROCEDURAL_ENGINES = {"2d_puppet", "cartoon_2d", "3d_scene", "motion_graphic"}
+
+
+class _CachedImages:
+    """Reuses a generated picture when the same provider gets the same prompt and size again."""
+
+    def __init__(self, provider, cache: ArtifactCache):
+        self._provider = provider
+        self._cache = cache
+        self.name = provider.name
+
+    def __getattr__(self, item):
+        return getattr(self._provider, item)
+
+    def generate(self, prompt: str, out_path: Path, size: tuple[int, int] = (1080, 1920), references=None, seed=None) -> float:
+        if self.name == "placeholder":
+            return self._provider.generate(prompt, out_path, size)
+        refs = [Path(r) for r in references or [] if Path(r).is_file()] if getattr(self._provider, "supports_references", False) else []
+        key = stable_hash("image", self.name, getattr(self._provider, "model", ""), prompt, list(size), seed,
+                          [file_hash(r) for r in refs])
+        if self._cache.fetch("images", key, ".png", out_path):
+            return 0.0
+        cost = self._provider.generate(prompt, out_path, size, references=refs, seed=seed)
+        self._cache.store("images", key, ".png", out_path)
+        return cost
+
+
+MAX_FIT_RATE_PCT = 15  # never speed narration up more than this to fit the Shorts limit
+
+
+def _enhanced_narration(db, episode, channel, parsed, work: Path, cache: ArtifactCache, settings, voice_choice: str, language: str):
+    """Multi-voice, emotion-directed narration. Speeds delivery up (within clarity limits) if the Short runs long."""
+    ffmpeg, ffprobe = settings.resolved_ffmpeg, settings.resolved_ffprobe
+    provider = resolve_provider(voice_choice, language, settings)
+    total = len(parsed.scenes)
+    planned = [scene.duration_seconds for scene in parsed.scenes]
+    extra_rate = 0
+    for attempt in range(2):
+        plans = plan_episode_voice(parsed, provider=provider, language=language, settings=settings, extra_rate_pct=extra_rate)
+        clips: list[str] = []
+        durations: list[float] = []
+        beat_words: list[list[dict]] = []
+        beats: list[dict] = []
+        cost = 0.0
+        hits = 0
+        engines: set[str] = set()
+        for plan in plans:
+            out = work / f"voice-{plan.index}.wav"
+            result = render_beat_voice(plan, out, work=work, cache=cache, ffmpeg=ffmpeg, ffprobe=ffprobe)
+            duration = probe_duration(ffprobe, out)
+            if duration <= 0:
+                raise RuntimeError(f"Beat {plan.index + 1} did not produce playable narration")
+            cost += result.cost
+            hits += result.cache_hits
+            record_usage(
+                db, channel_id=channel.id, episode_id=episode.id, provider=provider,
+                operation="voice", units=len(plan.lines), estimated_cost_usd=result.cost,
+                detail={"beat": plan.index + 1, "lines": len(plan.lines), "cached": result.cache_hits, "attempt": attempt + 1},
+            )
+            alignment = align(str(out), result.segments, language, settings)
+            engines.add(alignment.engine)
+            clips.append(str(out))
+            durations.append(duration)
+            beat_words.append(alignment.words)
+            beats.append({
+                "beat": plan.index + 1,
+                "source": plan.source,
+                "segments": result.segments,
+                "prosody": [vars(line.prosody) for line in plan.lines],
+                "transcript": alignment.transcript,
+            })
+            _report(db, episode, "narration", completed=plan.index + 1, total=total)
+        timeline = build_timeline(planned, durations)
+        seconds = sum(beat.frames for beat in timeline) / FPS
+        if seconds <= 60 or attempt == 1:
+            break
+        # Only beats where speech (not the planned length) sets the duration get shorter when spoken faster.
+        speech_bound = sum(d for d, p in zip(durations, planned) if d + BEAT_PAUSE >= p)
+        excess = seconds - 60 + 0.3
+        if speech_bound <= excess:
+            break
+        needed = ceil((speech_bound / (speech_bound - excess) - 1) * 100) + 1
+        if needed > MAX_FIT_RATE_PCT:
+            break  # faster than this hurts clarity: report the overrun instead
+        extra_rate = needed
+    report = {
+        "pipeline": "v2",
+        "provider": provider,
+        "speakers": sorted({seg["speaker"] for beat in beats for seg in beat["segments"]}),
+        "voices": sorted({seg["voice"] for beat in beats for seg in beat["segments"]}),
+        "fit_rate_boost_pct": extra_rate,
+        "alignment": sorted(engines),
+        "cache_hits": hits,
+        "beats": beats,
+    }
+    return clips, durations, cost, report, beat_words
+
+
+def _series_key(db, episode) -> str:
+    """The real series this episode belongs to (its topic's series), or "" for a one-off video."""
+
+    topic = db.get(TopicIdea, episode.topic_id) if episode.topic_id else None
+    return str(topic.series_id) if topic is not None and topic.series_id else ""
+
+
+def _recent_narrators(db, channel_id, episode_id, limit: int = 4) -> list[str]:
+    """Narrator voices of this channel's latest videos, newest first."""
+
+    rows = db.scalars(select(Episode).where(Episode.channel_id == channel_id, Episode.id != episode_id)
+                      .order_by(Episode.updated_at.desc()).limit(20)).all()
+    names = [((row.qc_report or {}).get("fingerprint") or {}).get("narrator") for row in rows]
+    return [name for name in names if name][:limit]
+
+
+def _recent_fingerprints(db, channel_id, episode_id, limit: int = 5) -> list[dict]:
+    rows = db.scalars(select(Episode).where(Episode.channel_id == channel_id, Episode.id != episode_id)
+                      .order_by(Episode.updated_at.desc()).limit(30)).all()
+    prints = [(row.qc_report or {}).get("fingerprint") for row in rows]
+    return [item for item in prints if isinstance(item, dict)][:limit]
+
+
+def _recent_bibles(db, channel_id, episode_id, limit: int = 8) -> list[dict]:
+    """The looks of this channel's latest cinematic videos, newest first (so a new video can differ)."""
+
+    rows = db.scalars(select(Episode).where(Episode.channel_id == channel_id, Episode.id != episode_id)
+                      .order_by(Episode.updated_at.desc()).limit(40)).all()
+    looks = [(row.qc_report or {}).get("visual_bible") for row in rows]
+    return [look for look in looks if isinstance(look, dict)][:limit]
+
+
+def _episode_music(root: Path, ffmpeg: str, settings, parsed, episode, fallback: Path | None, seconds: float):
+    """(track, how it was chosen): a fixed bed wins; then a track generated for this episode; then the library."""
+
+    mood = episode_mood(parsed)
+    if fallback is None and settings.music_per_episode:
+        try:
+            from app.modules.video_rendering.music_gen import episode_track
+
+            return episode_track(root, ffmpeg, mood, str(episode.script_id), seconds + 2.0), f"episode:{mood or 'upbeat'}"
+        except Exception:
+            logger.warning("Episode music could not be made; using the library", exc_info=True)
+    return pick_music(root, mood, str(episode.script_id), fallback)
 
 
 def _music_bed(settings) -> Path | None:
@@ -648,3 +1175,44 @@ def approve_for_upload(db, episode_id: uuid.UUID) -> Episode:
         )
     )
     return episode
+
+
+def spec_for_type(video_type: str | None):
+    from app.modules.video_types.registry import spec_for
+
+    return spec_for(video_type)
+
+
+def _cast_references(db, channel_id, parsed: ScriptPayload) -> dict[str, Path]:
+    """{script character id: reference picture} for cast members that have one."""
+
+    from app.models import Character
+
+    names = {spec.name.strip().lower(): spec.id for spec in parsed.characters if spec.locked}
+    if not names:
+        return {}
+    found = {}
+    for row in db.scalars(select(Character).where(Character.channel_id == channel_id, Character.is_cast.is_(True))).all():
+        char_id = names.get(row.name.strip().lower())
+        if char_id and row.reference_sheet_path and Path(row.reference_sheet_path).is_file():
+            found[char_id] = Path(row.reference_sheet_path)
+    return found
+
+
+def _scene_references(scene, references: dict[str, Path]) -> list[Path]:
+    return [references[a.character_id] for a in scene.actors if a.character_id in references][:4]
+
+
+def _image_quota_alert(db, channel, provider) -> None:
+    """Tell the owner once when their Gemini key can't make pictures and the free illustrator is used instead."""
+
+    if provider is None or not getattr(provider, "api_key", "") or getattr(provider, "last_source", "") != "pollinations":
+        return
+    from app.modules.ops.alerts import IMAGE_QUOTA, safe_raise_alert
+
+    safe_raise_alert(
+        db, kind=IMAGE_QUOTA, channel_id=channel.id, severity="warning",
+        message=("Your Gemini key has no image quota, so pictures come from the free illustrator. It works, but it can't "
+                 "use your characters' reference pictures and it can be slow. Enable billing for Gemini images, or add an "
+                 "OpenAI key, for painted scenes that keep your cast identical."),
+    )

@@ -30,6 +30,7 @@ def channel_out(channel, profile, sources, youtube_connected: bool) -> dict:
         "name": channel.name,
         "language": narration_language(channel),
         "made_for_kids": channel.made_for_kids,
+        "blocked_terms": channel.blocked_terms or [],
         "approval_required": channel.approval_required,
         "auto_publish_public": channel.auto_publish_public,
         "daily_script_cap": channel.daily_script_cap,
@@ -37,6 +38,7 @@ def channel_out(channel, profile, sources, youtube_connected: bool) -> dict:
         "seed_keywords": channel.seed_keywords or [],
         "image_provider": channel.image_provider,
         "voice_provider": channel.voice_provider,
+        "pipeline_version": getattr(channel, "pipeline_version", None) or "v1",
         "default_video_type": getattr(channel, "default_video_type", "2d_animated") or "2d_animated",
         "render_config": getattr(channel, "render_config", None) or {},
         "youtube_channel_id": channel.youtube_channel_id,
@@ -44,7 +46,7 @@ def channel_out(channel, profile, sources, youtube_connected: bool) -> dict:
         "profile": profile_out(profile),
         "sources": [source_out(source) for source in sources],
         "locks": {
-            "made_for_kids": "This channel is general audience. Made for Kids stays off.",
+            "made_for_kids": "Uploads are declared as made for kids." if channel.made_for_kids else "Uploads are declared as not made for kids.",
             "auto_publish_public": "Public auto-publish stays off until a format is validated.",
         },
     }
@@ -82,6 +84,14 @@ def topic_out(topic: TopicIdea) -> dict:
         "is_manual": topic.cluster_key.startswith("manual-"),
         "first_seen_at": iso(topic.first_seen_at),
         "last_seen_at": iso(topic.last_seen_at),
+        "category_id": str(topic.category_id) if getattr(topic, "category_id", None) else None,
+        "description": getattr(topic, "description", None) or "",
+        "keywords": getattr(topic, "keywords", None) or [],
+        "template_id": str(topic.template_id) if getattr(topic, "template_id", None) else None,
+        "series_id": str(topic.series_id) if getattr(topic, "series_id", None) else None,
+        "config": getattr(topic, "config", None) or {},
+        "automation": getattr(topic, "automation", None) or {},
+        "last_story_at": iso(getattr(topic, "last_story_at", None)),
     }
 
 
@@ -89,6 +99,9 @@ def script_out(script: Script, episode: Episode | None = None) -> dict:
     return {
         "id": str(script.id),
         "topic_id": str(script.topic_id),
+        "story_id": str(script.story_id) if getattr(script, "story_id", None) else None,
+        "version": getattr(script, "version", None) or 1,
+        "content_config": getattr(script, "content_config", None) or {},
         "status": script.status,
         "title": script.title,
         "video_type": getattr(script, "video_type", "2d_animated") or "2d_animated",
@@ -106,6 +119,7 @@ def draft_run_out(run: ScriptDraftRun) -> dict:
     return {
         "id": str(run.id),
         "topic_id": str(run.topic_id),
+        "story_id": str(run.story_id) if getattr(run, "story_id", None) else None,
         "script_id": str(run.script_id) if run.script_id else None,
         "status": run.status,
         "phase": run.phase,

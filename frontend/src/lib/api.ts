@@ -44,6 +44,368 @@ export type Topic = {
   }>;
   first_seen_at: string | null;
   last_seen_at: string | null;
+  category_id?: string | null;
+  description?: string;
+  keywords?: string[];
+  template_id?: string | null;
+  config?: ContentConfig;
+  automation?: Partial<TopicAutomation>;
+  last_story_at?: string | null;
+  category_path?: string[];
+  related_categories?: Array<{ id: string; path: string[] }>;
+  template_name?: string | null;
+  stats?: Partial<TopicStats>;
+  performance?: ActualPerformance | null;
+};
+
+/* ------------------------------------------------------------------ content library */
+
+export type Option = { id: string; label: string; video_type?: string; hint?: string };
+
+export type ContentOptions = {
+  production_styles: Option[];
+  character_types: Option[];
+  visual_styles: Option[];
+  storytelling_styles: Option[];
+  music_moods: Option[];
+  formats: Option[];
+  aspect_ratios: Option[];
+  languages: Option[];
+};
+
+export type ContentConfig = {
+  production_style?: string | null;
+  character_types?: string[] | null;
+  custom_characters?: string | null;
+  visual_style?: string | null;
+  storytelling_styles?: string[] | null;
+  format?: "short" | "long" | null;
+  duration_min_s?: number | null;
+  duration_max_s?: number | null;
+  aspect_ratio?: "9:16" | "16:9" | "1:1" | null;
+  narration?: boolean | null;
+  narration_style?: string | null;
+  voice_style?: string | null;
+  music?: string | null;
+  sound_effects?: boolean | null;
+  subtitles?: boolean | null;
+  language?: "en" | "hi" | null;
+  target_audience?: string | null;
+  objectives?: string | null;
+};
+
+export type TopicAutomation = {
+  enabled: boolean;
+  stories_per_run: number;
+  max_stories_per_day: number;
+  frequency_days: number;
+  require_approval: boolean;
+  auto_script: boolean;
+};
+
+export type TopicStats = {
+  stories_total: number;
+  stories_draft: number;
+  stories_approved: number;
+  stories_rejected: number;
+  scripts: number;
+  published: number;
+};
+
+/** Measured results only. Predictions live on stories and are labelled separately. */
+export type ActualPerformance = {
+  videos: number;
+  avg_views: number | null;
+  avg_view_percentage: number | null;
+  basis: "actual";
+};
+
+export type Category = {
+  id: string;
+  parent_id: string | null;
+  name: string;
+  slug: string;
+  depth: number;
+  sort_order: number;
+  description: string;
+  content_type: string;
+  is_evergreen: boolean;
+  status: "active" | "archived";
+  automation_enabled: boolean;
+  preferences: ContentConfig;
+  source: string;
+  path: string[];
+  topic_count: number;
+  performance: ActualPerformance | null;
+};
+
+export type ContentTemplate = {
+  id: string;
+  name: string;
+  description: string;
+  config: ContentConfig;
+  status: "active" | "archived";
+  topic_count: number;
+  updated_at: string | null;
+};
+
+export type StoryCharacter = { name: string; kind?: string; description?: string; role?: string };
+
+export type StoryStage =
+  | "not_scripted"
+  | "scripting"
+  | "script_draft"
+  | "script_approved"
+  | "script_rejected"
+  | "script_failed"
+  | "rendering"
+  | "qc_failed"
+  | "ready"
+  | "published";
+
+export type Story = {
+  id: string;
+  topic_id: string;
+  topic_title: string | null;
+  status: "draft" | "approved" | "rejected" | "archived";
+  title: string;
+  summary: string | null;
+  concept: string | null;
+  hook: string | null;
+  characters: StoryCharacter[];
+  setting: string | null;
+  progression: string[];
+  conflict: string | null;
+  climax: string | null;
+  ending: string | null;
+  estimated_duration_s: number | null;
+  target_audience: string | null;
+  production_style: Record<string, unknown>;
+  content_nature: string | null;
+  config_overrides: ContentConfig;
+  originality_score: number;
+  similar_to_id: string | null;
+  predicted_engagement: number;
+  priority_score: number;
+  score_breakdown: Record<string, unknown> & {
+    review?: { checks: Record<string, boolean>; failed: string[]; reviewer_score: number; score: number; note: string } | null;
+    language_suggestion?: { language?: string; reason?: string };
+  };
+  quality_flags: string[];
+  source: "ai" | "manual" | "legacy";
+  prompt_version: string | null;
+  gen_model: string | null;
+  gen_cost_usd: number;
+  approved_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  production: {
+    stage: StoryStage;
+    script_versions: number;
+    script_id?: string | null;
+    script_status?: string | null;
+    episode_id?: string | null;
+    episode_state?: string | null;
+    youtube_video_id?: string | null;
+    draft?: StoryDraftAttempt | null;
+  };
+  category_path?: string[];
+  resolved_config?: ResolvedConfig;
+};
+
+/** The latest script-draft attempt for a story, so progress and failures show on the story itself. */
+export type StoryDraftAttempt = {
+  id: string;
+  status: "queued" | "running" | "completed" | "failed";
+  phase: string;
+  error: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+export type StoryRun = {
+  id: string;
+  topic_id: string;
+  status: "queued" | "running" | "completed" | "partial" | "failed";
+  trigger: string;
+  requested: number;
+  created_count: number;
+  skipped_duplicates: number;
+  story_ids: string[];
+  cost_usd: number;
+  error: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+};
+
+export type ConfigSource = { kind: "default" | "channel" | "category" | "template" | "topic" | "story" | "request"; name: string };
+
+export type ResolvedConfig = {
+  config: ContentConfig & { video_type?: string };
+  sources: Record<string, ConfigSource>;
+  layers: Array<{ kind: string; name: string; values: ContentConfig }>;
+};
+
+export type TopicHistoryRow = {
+  script_id: string;
+  story_id: string | null;
+  story_title: string | null;
+  title: string;
+  version: number;
+  script_status: string;
+  video_type: string | null;
+  episode_id: string | null;
+  episode_state: string | null;
+  youtube_video_id: string | null;
+  published_at: string | null;
+  created_at: string | null;
+};
+
+export type RollupMetrics = {
+  videos?: number;
+  views_total?: number;
+  avg_views?: number;
+  avg_view_percentage?: number | null;
+  avg_view_duration_s?: number | null;
+  watch_minutes_total?: number;
+  likes_total?: number;
+  comments_total?: number;
+  shares_total?: number;
+  subscribers_gained?: number;
+  impressions_total?: number;
+  avg_ctr?: number | null;
+  revenue_total?: number;
+  engagement_rate?: number | null;
+  cost_total_usd?: number;
+  cost_per_1k_views?: number | null;
+};
+
+export type Rollup = {
+  dimension: string;
+  dimension_label: string;
+  key: string;
+  label: string;
+  videos: number;
+  metrics: RollupMetrics;
+  basis: "actual";
+  updated_at: string | null;
+};
+
+export type Insight = {
+  id: string;
+  kind: string;
+  dimension: string;
+  key: string;
+  label: string;
+  summary: string;
+  action: string;
+  basis: "actual" | "exploration";
+  confidence: "high" | "medium" | "low" | "none";
+  evidence: {
+    videos?: number;
+    avg_views?: number | null;
+    channel_avg_views?: number;
+    ratio?: number;
+    avg_view_percentage?: number | null;
+    engagement_rate?: number | null;
+    cost_per_1k_views?: number | null;
+  };
+};
+
+export type InsightReport = {
+  generated_at: string;
+  baseline: { videos?: number; avg_views?: number; avg_view_percentage?: number | null; avg_ctr?: number | null; cost_per_1k_views?: number | null };
+  insights: Insight[];
+  calibration: {
+    stories_with_actuals: number;
+    high_prediction_count?: number;
+    high_prediction_hit_rate?: number | null;
+    note?: string;
+  };
+};
+
+export type PublishPrivacy = "scheduled" | "public" | "unlisted" | "private";
+export type FactCheckMode = "llm" | "review" | "off";
+
+export type ChannelAutomation = {
+  enabled: boolean;
+  run_hour_ist: number;
+  research_first: boolean;
+  catalog_fallback: boolean;
+  max_scripts_per_run: number;
+  max_renders_per_run: number;
+  auto_publish: boolean;
+  publish_privacy: PublishPrivacy;
+  publish_slots_ist: string[];
+  fact_check: FactCheckMode;
+  daily_story_cap: number;
+  max_topics_per_run: number;
+  max_pending_stories: number;
+  explore_ratio: number;
+  auto_accept_topics: boolean;
+  auto_accept_min_score: number;
+  auto_approve_min_score: number;
+  auto_script: boolean;
+  auto_produce: boolean;
+  monthly_budget_usd: number;
+};
+
+export type AutomationSettingsView = {
+  settings: ChannelAutomation;
+  daily_script_cap: number;
+  daily_render_cap: number;
+  approval_required: boolean;
+  month_spend_usd: number;
+  stories_today: number;
+  pending_stories: number;
+};
+
+export type PlanItem = {
+  topic_id: string;
+  title: string;
+  category_path: string[];
+  score: number;
+  bucket: "proven" | "experimental" | "underperforming";
+  evergreen: boolean;
+  basis: "actual" | "prior";
+  reasons: string[];
+  stories_per_run: number;
+  remaining_today: number;
+  require_approval: boolean;
+  auto_script: boolean;
+  count?: number;
+};
+
+export type AutomationPlan = {
+  selected: PlanItem[];
+  candidates: PlanItem[];
+  notes: string[];
+  story_slots: number;
+  budget_left_usd: number | null;
+  pending_stories?: number;
+};
+
+export type AutomationRun = {
+  id: string;
+  trigger: "manual" | "scheduled";
+  run_date: string | null;
+  status: "queued" | "running" | "completed" | "failed";
+  summary: {
+    rollups?: number;
+    topics_accepted?: Array<{ topic_id: string; title: string; score: number }>;
+    decisions?: Array<PlanItem & { created: number; duplicates_skipped: number }>;
+    skipped?: Array<{ topic_id: string; title: string; reason: string }>;
+    notes?: string[];
+    stories_created?: number;
+    stories_approved?: string[];
+    scripts_drafted?: string[];
+    renders_started?: string[];
+    cost_usd?: number;
+    publishing?: string;
+  };
+  error: string | null;
+  started_at: string | null;
+  finished_at: string | null;
 };
 
 export type ScriptRecord = {
@@ -62,6 +424,7 @@ export type ScriptRecord = {
 export type ScriptDraftRun = {
   id: string;
   topic_id: string;
+  story_id?: string | null;
   script_id: string | null;
   status: "queued" | "running" | "completed" | "failed";
   phase: string;
@@ -239,7 +602,13 @@ export type Episode = {
   render_config?: RenderConfig | Record<string, unknown>;
   title: string | null;
   duration_seconds: number | null;
-  qc_report: { passed?: boolean; failures?: string[] } | null;
+  qc_report: {
+    passed?: boolean;
+    failures?: string[];
+    warnings?: string[];
+    picture_check_summary?: { checked: number; passed: number; average_score: number | null; repainted: number; skipped: number };
+    picture_checks?: PictureCheck[];
+  } | null;
   error: string | null;
   youtube_video_id: string | null;
   published_at: string | null;
@@ -305,6 +674,7 @@ export type PublishSettings = {
   tags: string[];
   category_id: string;
   made_for_kids: boolean;
+  made_for_kids_reason?: string;
   has_thumbnail: boolean;
   has_video: boolean;
   duration_seconds: number | null;
@@ -326,8 +696,45 @@ function detailMessage(body: unknown, fallback: string) {
   return fallback;
 }
 
+/* ------------------------------------------------------------------ auth token */
+
+const TOKEN_KEY = "mf_token";
+
+/** The login token lives in localStorage so it survives new tabs and browser restarts. */
+export function getToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const stored = localStorage.getItem(TOKEN_KEY);
+    if (stored) return stored;
+    // One-time migration from the old per-tab storage.
+    const legacy = sessionStorage.getItem(TOKEN_KEY);
+    if (legacy) {
+      localStorage.setItem(TOKEN_KEY, legacy);
+      sessionStorage.removeItem(TOKEN_KEY);
+      return legacy;
+    }
+  } catch {
+    /* storage unavailable */
+  }
+  return "";
+}
+
+export function setToken(token: string) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearToken() {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(TOKEN_KEY);
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 export function authHeaders(): HeadersInit {
-  const token = typeof window === "undefined" ? "" : sessionStorage.getItem("mf_token") || "";
+  const token = getToken();
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
@@ -342,7 +749,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, { ...init, headers });
   if (response.status === 401) {
     if (typeof window !== "undefined") {
-      sessionStorage.removeItem("mf_token");
+      clearToken();
       if (window.location.pathname !== "/login") window.location.href = "/login";
     }
     throw new Error("Login required");
@@ -359,16 +766,31 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function login(username: string, password: string) {
-  const response = await fetch(`${API_URL}/api/auth/login`, {
+async function startSession(path: string, body: unknown, fallback: string) {
+  const response = await fetch(`${API_URL}${path}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify(body),
   });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(detailMessage(body, "Login failed"));
-  sessionStorage.setItem("mf_token", body.token);
-  return body as { username: string; token: string };
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(detailMessage(data, fallback));
+  setToken(data.token);
+  return data as { username: string; token: string };
+}
+
+export function login(identifier: string, password: string) {
+  return startSession("/api/auth/login", { identifier, password }, "Login failed");
+}
+
+export function acceptInvitation(body: { token: string; full_name: string; phone: string; password: string }) {
+  return startSession("/api/invitations/accept", body, "Could not create the account");
+}
+
+export async function readInvitation(token: string) {
+  const response = await fetch(`${API_URL}/api/invitations/${encodeURIComponent(token)}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(detailMessage(data, "This invitation is no longer valid"));
+  return data as { email: string };
 }
 
 export async function createWsTicket() {
@@ -386,3 +808,197 @@ export async function mediaBlob(episodeId: string, kind: string, signal?: AbortS
   if (!response.ok) throw new Error("Media is not ready");
   return response.blob();
 }
+
+/* ------------------------------------------------------------------ autopilot, inbox, ops */
+
+export type FactVerdict = { claim: string; verdict: string; note?: string };
+
+export type FactReview = {
+  status: "verified" | "needs_review" | "not_needed" | "approved_by_operator" | string;
+  claims: FactVerdict[];
+};
+
+export type SystemAlert = {
+  id: string;
+  kind: string;
+  severity: "error" | "warning" | "info" | string;
+  message: string;
+  detail: Record<string, unknown>;
+  created_at?: string | null;
+  updated_at?: string | null;
+  resolved_at?: string | null;
+};
+
+type InboxBase = {
+  id: string;
+  entity_id: string | null;
+  severity: "error" | "warning" | "action" | "info";
+  title: string;
+  detail: string;
+  created_at: string | null;
+  link?: string;
+};
+
+export type InboxItem =
+  | (InboxBase & {
+      type: "review_video";
+      meta: {
+        episode: Episode;
+        language?: string | null;
+        hook?: string | null;
+        fact_claims: string[];
+        fact_review: FactReview | null;
+        qc_warnings: string[];
+        spoken_lines: string[];
+      };
+    })
+  | (InboxBase & { type: "approve_script"; meta: { fact_claims: string[]; language?: string | null } })
+  | (InboxBase & { type: "approve_story"; meta: { flags: string[]; priority: number; language?: string | null } })
+  | (InboxBase & { type: "triage_topics"; meta: { topics: Array<{ id: string; title: string; score: number }> } })
+  | (InboxBase & { type: "failed_render"; meta: { episode: Episode; script_id: string } })
+  | (InboxBase & { type: "failed_upload"; meta: { privacy: string; scheduled_for: string | null } })
+  | (InboxBase & { type: "failed_draft"; meta: { topic_id: string; story_id: string | null } })
+  | (InboxBase & { type: "alert"; meta: SystemAlert });
+
+export type InboxItemType = InboxItem["type"];
+
+export type InboxCounts = {
+  needs_me: number;
+  review_video: number;
+  failures: number;
+  alerts: number;
+  draft_stories: number;
+  new_topics: number;
+};
+
+export type AutopilotSummary = {
+  enabled: boolean;
+  auto_publish: boolean;
+  publish_privacy: PublishPrivacy;
+  publish_slots_ist: string[];
+  run_hour_ist: number;
+  fact_check: FactCheckMode;
+  next_slot: string | null;
+};
+
+export type UpcomingRelease = {
+  episode_id: string;
+  scheduled_for: string | null;
+  status: string;
+  privacy: string;
+  title: string | null;
+};
+
+export type Inbox = {
+  items: InboxItem[];
+  counts: InboxCounts;
+  autopilot: AutopilotSummary;
+  upcoming: UpcomingRelease[];
+  generated_at: string;
+};
+
+export type OpsStatus = {
+  workers: {
+    inline: boolean;
+    ok: boolean;
+    error?: string;
+    queues: Record<string, { alive: boolean; age_s: number | null }>;
+  };
+  youtube_quota: { limit: number; used: number; remaining: number; uploads_left: number; resets_at: string };
+  storage: Record<string, unknown>;
+};
+
+export type ScheduleEntry = {
+  episode_id: string;
+  title: string | null;
+  when: string | null;
+  scheduled: boolean;
+  status: string;
+  privacy: string;
+  youtube_video_id: string | null;
+};
+
+export type Schedule = { entries: ScheduleEntry[]; free_slots: string[]; slots_ist: string[] };
+
+export type ReleaseOptions = {
+  privacy?: PublishPrivacy;
+  publish_at?: string;
+  title?: string;
+  description?: string;
+  tags?: string[];
+};
+
+export type BulkResult = { id: string; ok: boolean; scheduled_for?: string | null; error?: string };
+
+export const getInbox = () => api<Inbox>("/api/inbox");
+export const getOpsStatus = () => api<OpsStatus>("/api/ops/status");
+export const getSchedule = (days = 30) => api<Schedule>(`/api/schedule?days=${days}`);
+export const getNextSlot = () => api<{ next_slot: string | null }>("/api/autopilot/next-slot");
+export const getAutomationSettings = () => api<AutomationSettingsView>("/api/automation/settings");
+
+export const releaseEpisode = (episodeId: string, options: ReleaseOptions = {}) =>
+  api<PublishJob>(`/api/episodes/${episodeId}/release`, { method: "POST", body: JSON.stringify(options) });
+
+export const releaseEpisodes = (ids: string[]) =>
+  api<{ results: BulkResult[] }>("/api/episodes/release-bulk", { method: "POST", body: JSON.stringify({ ids }) });
+
+export const sendEpisodeBack = (episodeId: string) =>
+  api<ScriptRecord>(`/api/episodes/${episodeId}/send-back`, { method: "POST" });
+
+export const resolveAlert = (alertId: string) => api<SystemAlert>(`/api/alerts/${alertId}/resolve`, { method: "POST" });
+
+export const bulkTopics = (ids: string[], action: "accept" | "dismiss" | "restore") =>
+  api<{ action: string; results: BulkResult[] }>("/api/topics/bulk", { method: "POST", body: JSON.stringify({ ids, action }) });
+
+export const restoreTopic = (topicId: string) => api<Topic>(`/api/topics/${topicId}/restore`, { method: "POST" });
+
+export const approveScript = (scriptId: string, options: { facts_acknowledged: boolean; render?: boolean }) =>
+  api<ScriptRecord>(`/api/scripts/${scriptId}/approve`, { method: "POST", body: JSON.stringify(options) });
+
+export const renderScript = (scriptId: string) => api<Episode>(`/api/scripts/${scriptId}/render`, { method: "POST" });
+
+const REVIEW_CONCERN = "Reviewer concern:";
+
+/** Approval can be held by the story reviewer's opinion (not by a banned word): show it and let the owner overrule it. */
+export async function withReviewOverride<T>(call: (acceptReview: boolean) => Promise<T>): Promise<T> {
+  try {
+    return await call(false);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (!message.startsWith(REVIEW_CONCERN) || typeof window === "undefined") throw error;
+    if (!window.confirm(`${message.slice(REVIEW_CONCERN.length).trim()}\n\nApprove anyway?`)) throw new Error("Not approved.");
+    return call(true);
+  }
+}
+
+export const approveStory = (storyId: string, draft = false) =>
+  withReviewOverride((accept) => {
+    const query = [draft ? "draft=true" : "", accept ? "accept_review=true" : ""].filter(Boolean).join("&");
+    return api<Story & { draft_run?: ScriptDraftRun }>(`/api/stories/${storyId}/approve${query ? `?${query}` : ""}`, { method: "POST" });
+  });
+
+export const startYoutubeOAuth = async () => {
+  const row = await api<{ authorization_url: string }>("/api/youtube/oauth/start");
+  window.location.href = row.authorization_url;
+};
+
+/** Any signed-in file (storyboard pictures, cast reference pictures) as a blob. */
+export async function authedBlob(path: string, signal?: AbortSignal) {
+  const response = await fetch(`${API_URL}${path}`, { headers: authHeaders(), cache: "no-store", signal });
+  if (!response.ok) throw new Error("Picture is not ready");
+  return response.blob();
+}
+
+export type PictureCheck = {
+  scene_index: number;
+  engine: string;
+  score: number;
+  passed: boolean;
+  visible: string[];
+  missing: string[];
+  stray_text: boolean;
+  franchise_lookalike: boolean;
+  problems: string[];
+  repaints?: number;
+  skipped?: string;
+};

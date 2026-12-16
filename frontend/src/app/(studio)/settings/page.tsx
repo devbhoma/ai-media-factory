@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { Banner, PageHeader, PrimaryButton } from "@/components/Shell";
-import { api } from "@/lib/api";
+import { api, startYoutubeOAuth } from "@/lib/api";
 
+import { ChannelTabs } from "@/components/ChannelTabs";
 type Settings = {
   name: string;
   language: "en" | "hi";
@@ -14,10 +15,12 @@ type Settings = {
   daily_render_cap: number;
   image_provider: string;
   voice_provider: string;
+  pipeline_version?: "v1" | "v2";
   default_video_type?: string;
   render_config?: Record<string, unknown>;
   youtube_connected: boolean;
   made_for_kids: boolean;
+  blocked_terms?: string[];
   auto_publish_public: boolean;
   sources: Array<{ kind: string; name: string; enabled: boolean }>;
   profile: {
@@ -62,10 +65,13 @@ function SettingsForm() {
           name: settings.name,
           language: settings.language,
           seed_keywords: keywords.split("\n").map((item) => item.trim()).filter(Boolean),
+          made_for_kids: settings.made_for_kids,
+          blocked_terms: (settings.blocked_terms || []).map((term) => term.trim()).filter(Boolean),
           daily_script_cap: Number(settings.daily_script_cap),
           daily_render_cap: Number(settings.daily_render_cap),
           image_provider: settings.image_provider,
           voice_provider: settings.voice_provider,
+          pipeline_version: settings.pipeline_version || "v1",
           default_video_type: settings.default_video_type || "2d_animated",
           render_config: {
             aspect_ratio: (settings.render_config?.aspect_ratio as string) || "9:16",
@@ -97,8 +103,7 @@ function SettingsForm() {
   async function connect() {
     setError("");
     try {
-      const row = await api<{ authorization_url: string }>("/api/youtube/oauth/start");
-      window.location.href = row.authorization_url;
+      await startYoutubeOAuth();
     } catch (err) {
       setError(err instanceof Error ? err.message : "YouTube connection needs client credentials");
     }
@@ -109,6 +114,7 @@ function SettingsForm() {
 
   return (
     <div>
+      <ChannelTabs />
       <PageHeader kicker="Channel" title="Settings" />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}
@@ -154,9 +160,18 @@ function SettingsForm() {
             <select className="field mt-1" value={settings.voice_provider} onChange={(event) => setSettings({ ...settings, voice_provider: event.target.value })}>
               <option value="auto">Auto</option>
               <option value="azure">Azure Speech</option>
+              <option value="kokoro">Kokoro (local, free)</option>
+              <option value="edge">Edge neural voices</option>
               {settings.language === "hi" ? <option value="hindi">Hindi neural narrator</option> : null}
               <option value="piper">Piper</option>
               <option value="espeak">espeak-ng</option>
+            </select>
+          </label>
+          <label className="text-sm">
+            Production pipeline
+            <select className="field mt-1" value={settings.pipeline_version || "v1"} onChange={(event) => setSettings({ ...settings, pipeline_version: event.target.value as "v1" | "v2" })}>
+              <option value="v1">Classic</option>
+              <option value="v2">Enhanced (beta): character voices, emotion, render cache, music library</option>
             </select>
           </label>
           <label className="text-sm">
@@ -292,7 +307,31 @@ function SettingsForm() {
             </label>
           ))}
         </div>
-        <p className="text-sm text-muted">{settings.locks.made_for_kids}</p>
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={settings.made_for_kids}
+            onChange={(event) => {
+              const on = event.target.checked;
+              if (on && !window.confirm(
+                "Declare every new upload as made for kids?\n\nYouTube will turn off comments, notifications, the mini-player and personalised ads on them. " +
+                "Only do this if the channel is aimed at children: that is a legal declaration (COPPA)."
+              )) return;
+              setSettings({ ...settings, made_for_kids: on });
+            }}
+          />
+          <span>
+            This channel is made for kids
+            <span className="block text-muted">Sent to YouTube with every new upload. YouTube turns off comments, notifications and some features for these videos. Videos already published are not changed. On a general channel, a video whose story was written for children is still declared made for kids.</span>
+          </span>
+        </label>
+        <label className="block text-sm">
+          Names this channel must never use (one per line)
+          <span className="block text-muted">Added to the built-in list of other people&apos;s characters, franchises, games and brands. Topics, stories and videos that use them are stopped.</span>
+          <textarea className="field mt-1" rows={3} value={(settings.blocked_terms || []).join("\n")}
+            onChange={(event) => setSettings({ ...settings, blocked_terms: event.target.value.split("\n") })} />
+        </label>
         <p className="text-sm text-muted">{settings.locks.auto_publish_public}</p>
         <div className="flex flex-wrap gap-2">
           <PrimaryButton type="submit">Save</PrimaryButton>

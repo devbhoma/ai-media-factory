@@ -349,6 +349,51 @@ def infer_character_colors_from_prompt(
     }
 
 
+# Words that say a place *is* a given theme. Used to infer new themes and to check that a background's
+# theme is supported by its own description (a "swamp" described background must not render as a desert).
+THEME_HINTS: dict[str, tuple[str, ...]] = {
+    "swamp": ("swamp", "marsh", "bog", "bayou", "wetland", "quagmire", "mire", "mud pit", "mud pits", "दलदल"),
+    "race_track": ("race track", "racetrack", "race course", "racecourse", "raceway", "speedway",
+                   "grand prix", "pit lane", "finish line", "starting grid", "rally stage", "race circuit", "रेस ट्रैक", "फिनिश लाइन"),
+    "road": ("highway", "freeway", "road trip", "dirt road", "open road", "country road", "mountain road",
+             "off-road trail", "हाईवे", "राजमार्ग"),
+    "stadium": ("stadium", "arena", "football field", "cricket ground", "स्टेडियम", "मैदान"),
+    "harbor": ("harbor", "harbour", "port", "dock", "docks", "pier", "wharf", "marina", "बंदरगाह"),
+    "airport": ("airport", "runway", "airfield", "hangar", "terminal gate", "हवाई अड्डा"),
+    "desert": ("desert", "pyramid", "egypt", "sand dune", "dunes", "camel", "sahara", "रेगिस्तान"),
+    "forest": ("forest", "jungle", "woods", "जंगल", "वन"),
+    "city_street": ("city", "street", "traffic", "downtown", "शहर", "सड़क"),
+    "mountain_valley": ("mountain", "everest", "valley", "peak", "पहाड़"),
+    "beach": ("beach", "island", "shore", "समुद्र तट"),
+    "river": ("river", "lake", "pond", "stream", "waterfall", "नदी", "झील"),
+    "space_station": ("space", "planet", "galaxy", "astronaut", "अंतरिक्ष"),
+    "underwater": ("underwater", "ocean", "deep sea", "coral", "समुद्र"),
+    "village": ("village", "farm", "cottage", "गांव", "खेत"),
+}
+
+# Themes that can stand in for each other without the scene being wrong.
+THEME_FAMILIES: tuple[frozenset[str], ...] = (
+    frozenset({"forest", "park", "garden", "village", "river", "mountain_valley", "sky_field"}),
+    frozenset({"beach", "ocean", "underwater", "river", "harbor"}),
+    frozenset({"city_street", "city_night", "market", "road"}),
+    frozenset({"race_track", "stadium", "road"}),
+    frozenset({"space", "space_station"}),
+    frozenset({"lab", "laboratory"}),
+    frozenset({"clinic", "hospital", "forest_clinic"}),
+    frozenset({"modern_room", "room", "office", "library", "kitchen", "classroom", "cafe"}),
+)
+
+
+def themes_compatible(a: str, b: str) -> bool:
+    return a == b or any(a in fam and b in fam for fam in THEME_FAMILIES)
+
+
+def theme_supported(theme: str, text: str) -> bool:
+    """True when the text names the theme itself (or has no strong place words that contradict it)."""
+    hints = THEME_HINTS.get(theme)
+    return bool(hints) and _matches_any(text, hints)
+
+
 def infer_environment_rich(text: str) -> tuple[str, str, str, list[str]]:
     """Infer an accurate, story-matched environment theme, time_of_day, weather, and elements."""
     lower = text.lower()
@@ -369,12 +414,24 @@ def infer_environment_rich(text: str) -> tuple[str, str, str, list[str]]:
 
     if _matches_any(lower, ("space", "mars", "planet", "galaxy", "astronaut", "moon", "rocket", "alien", "cosmos", "अंतरिक्ष", "ग्रह")):
         return "space_station", "night", "stars", ["viewport", "console", "stars", "planet"]
+    if _matches_any(lower, THEME_HINTS["airport"]):
+        return "airport", "day", "clouds", ["runway", "control_tower", "hangar"]
+    if _matches_any(lower, THEME_HINTS["harbor"]):
+        return "harbor", "day", "clouds", ["dock", "water", "crates"]
+    if _matches_any(lower, THEME_HINTS["swamp"]):
+        return "swamp", "sunset", "clouds", ["mud_pools", "dead_trees", "reeds"]
     if _matches_any(lower, ("ocean", "sea", "deep sea", "deep ocean", "submarine", "whale", "shark", "underwater", "fish", "समुद्र", "महासागर")):
         return "underwater", "day", "bubbles", ["coral", "seaweed", "bubbles"]
     if _matches_any(lower, ("beach", "island", "shore", "waves", "समुद्र तट", "किनारा")):
         return "beach", "day", "clouds", ["palms", "waves", "sand"]
     if _matches_any(lower, ("river", "lake", "pond", "stream", "waterfall", "नदी", "तालाब", "झील")):
         return "river", "day", "clouds", ["water", "trees", "stones"]
+    if _matches_any(lower, THEME_HINTS["race_track"]):
+        return "race_track", "day", "clear", ["track", "stands", "checkered_line"]
+    if _matches_any(lower, THEME_HINTS["stadium"]):
+        return "stadium", "night", "clear", ["stands", "floodlights", "field"]
+    if _matches_any(lower, THEME_HINTS["road"]):
+        return "road", "day", "clouds", ["road", "lane_lines", "hills"]
     if _matches_any(lower, ("park", "playground", "garden", "meadow", "बगीचा", "पार्क")):
         return "park", "day", "clouds", ["trees", "bench", "flowers", "path"]
     if has_forest or _matches_any(lower, ("tiger", "lion", "bear", "rabbit", "deer", "monkey", "bird", "nest", "animal", "भालू", "खरगोश", "बंदर", "पक्षी")):
@@ -407,38 +464,92 @@ def infer_environment_rich(text: str) -> tuple[str, str, str, list[str]]:
 
 
 # Explicit story-prop keyword mapping (English + Hindi) — NO random filler props!
+# Every kind listed here has its own drawing in the 2D engines. Also used to map a model-written
+# prop name ("satellite tablet", "villain sketch", "जादुई बोतल") onto a drawable kind.
 PROP_KEYWORDS: list[tuple[str, tuple[str, ...]]] = [
-    ("stethoscope", ("stethoscope", "heartbeat", "heartbeat", "स्टेथोस्कोप", "धड़कन")),
-    ("prescription", ("prescription", "recipe", "note", "paper", "letter", "scroll", "नुस्खा", "पर्ची", "कागज", "चिट्ठी")),
+    ("stethoscope", ("stethoscope", "heartbeat", "स्टेथोस्कोप", "धड़कन")),
+    ("prescription", ("prescription", "recipe", "नुस्खा", "पर्ची")),
+    ("paper", ("paper", "letter", "note", "scroll", "sketch", "drawing", "poster", "page", "message", "invitation",
+               "card", "certificate", "कागज", "चिट्ठी", "पत्र", "स्केच", "चित्र", "ड्राइंग", "पोस्टर", "संदेश", "कार्ड")),
+    ("pencil", ("pencil", "magic pencil", "pen", "crayon", "paintbrush", "paint brush", "marker", "chalk", "wand",
+                "magic wand", "पेंसिल", "जादुई पेंसिल", "पेन", "कलम", "ब्रश", "जादुई छड़ी")),
     ("carrot", ("carrot", "carrots", "गाजर")),
-    ("medicine", ("medicine", "pill", "syrup", "tablet", "first aid", "दवा", "दवाई")),
+    ("medicine", ("medicine", "pill", "syrup", "first aid", "दवा", "दवाई", "गोली")),
+    ("bottle", ("bottle", "potion", "jar", "flask", "water bottle", "बोतल", "शीशी", "मर्तबान")),
     ("bandage", ("bandage", "plaster", "injured wing", "injured leg", "hurt leg", "पट्टी", "चोट")),
     ("bird_injured", ("injured bird", "hurt bird", "baby bird", "little bird", "घायल पक्षी", "घायल चिड़िया")),
     ("nest", ("nest", "घोंसला")),
-    ("clipboard", ("clipboard", "chart", "file", "report")),
-    ("cup", ("cup", "mug", "coffee", "tea", "chai", "कप", "चाय")),
-    ("book", ("book", "notebook", "diary", "textbook", "किताब")),
-    ("phone", ("phone", "smartphone", "mobile", "फोन", "मोबाइल")),
-    ("laptop", ("laptop", "computer", "लैपटॉप", "कंप्यूटर")),
-    ("apple", ("apple", "fruit", "सेब", "फल")),
-    ("food", ("pizza", "cake", "bread", "lunch", "dinner", "food", "खाना", "रोटी")),
+    ("clipboard", ("clipboard", "chart", "file", "report", "checklist")),
+    ("cup", ("cup", "mug", "coffee", "tea", "chai", "glass of", "कप", "चाय", "गिलास")),
+    ("book", ("book", "notebook", "diary", "textbook", "storybook", "किताब", "पुस्तक", "कॉपी")),
+    ("phone", ("phone", "smartphone", "mobile", "tablet", "walkie", "फोन", "मोबाइल", "टैबलेट")),
+    ("laptop", ("laptop", "computer", "screen", "monitor", "लैपटॉप", "कंप्यूटर")),
+    ("apple", ("apple", "fruit", "mango", "banana", "orange", "berry", "berries", "सेब", "फल", "आम", "केला")),
+    ("food", ("pizza", "cake", "bread", "lunch", "dinner", "food", "sweets", "laddoo", "cookie", "sandwich",
+              "खाना", "रोटी", "मिठाई", "लड्डू", "बिस्किट")),
+    ("basket", ("basket", "picnic basket", "टोकरी")),
     ("flower", ("flower", "rose", "bouquet", "फूल")),
-    ("gift", ("gift", "present", "box", "उपहार", "तोहफा")),
-    ("bag", ("bag", "backpack", "suitcase", "थैला", "बैग")),
+    ("plant", ("plant", "sapling", "seed", "seedling", "pot plant", "पौधा", "बीज")),
+    ("gift", ("gift", "present", "उपहार", "तोहफा")),
+    ("box", ("box", "parcel", "package", "crate", "carton", "डिब्बा", "बक्सा", "पार्सल")),
+    ("bag", ("bag", "backpack", "suitcase", "school bag", "थैला", "बैग", "बस्ता")),
     ("umbrella", ("umbrella", "छाता")),
     ("key", ("key", "keys", "चाबी")),
-    ("ball", ("ball", "football", "basketball", "गेंद")),
-    ("coin", ("coin", "gold", "money", "treasure", "सिक्का", "पैसा")),
+    ("ball", ("ball", "football", "basketball", "cricket ball", "गेंद")),
+    ("coin", ("coin", "gold", "money", "सिक्का", "पैसा", "पैसे")),
+    ("star", ("star", "stars", "तारा", "सितारा")),
+    ("lamp", ("lamp", "diya", "candle", "दीया", "दीपक", "मोमबत्ती")),
+    ("desk", ("desk", "table", "मेज", "टेबल")),
+    ("chair", ("chair", "stool", "bench", "कुर्सी", "स्टूल")),
     ("lightbulb", ("idea", "eureka", "brilliant idea", "आइडिया", "तरकीब")),
-    ("heart", ("love", "kindness", "grateful", "प्यार", "दिल से")),
+    ("heart", ("heart", "love", "kindness", "grateful", "हार्ट", "दिल", "प्यार", "दिल से")),
 ]
+
+# Words that name a living being. A "prop" called "Sparky the pet" is a character the writer
+# forgot to cast, never an object to draw as a box.
+CREATURE_WORDS: tuple[str, ...] = (
+    "pet", "creature", "monster", "puppy", "kitten", "dragon", "animal", "alien", "baby", "friend", "buddy",
+    "dog", "cat", "bird", "parrot", "rabbit", "bunny", "monkey", "elephant", "lion", "tiger", "fox", "bear",
+    "owl", "frog", "fish", "turtle", "mouse", "squirrel", "cow", "goat", "horse", "duck", "chick", "villain",
+    "hero", "robot", "person", "boy", "girl", "kid", "child", "man", "woman", "teacher", "doctor",
+    "पालतू", "जीव", "राक्षस", "पिल्ला", "बिल्ली", "कुत्ता", "दोस्त", "पक्षी", "चिड़िया", "तोता", "खरगोश",
+    "बंदर", "हाथी", "शेर", "बाघ", "लोमड़ी", "भालू", "उल्लू", "मेंढक", "मछली", "कछुआ", "चूहा", "गिलहरी",
+    "गाय", "बकरी", "घोड़ा", "बत्तख", "विलेन", "हीरो", "रोबोट", "बच्चा", "बच्ची", "लड़का", "लड़की",
+    "पेट", "क्रीचर", "मॉन्स्टर",
+)
+
+
+def names_a_creature(text: str) -> bool:
+    return bool(text) and _matches_any(text, CREATURE_WORDS)
+
+
+def prop_kind_from_words(text: str) -> str | None:
+    """The drawable small-prop kind a free-text name refers to, longest keyword first."""
+
+    if not text:
+        return None
+    best: tuple[int, str] | None = None
+    for kind, kws in PROP_KEYWORDS:
+        for word in kws:
+            if _matches_any(text, (word,)) and (best is None or len(word) > best[0]):
+                best = (len(word), kind)
+    return best[1] if best else None
+
+
+# Words that name an object when they ARE the object's name, but in running narration usually mean
+# something else ("take note", "a star player", "the screen went dark"). Not used to add props from narration.
+_NAME_ONLY_WORDS = frozenset({
+    "note", "page", "message", "card", "screen", "monitor", "star", "stars", "gold", "money", "table", "seed",
+    "glass of", "file", "report", "chart", "drawing", "orange", "present", "plaster", "tablet", "box", "पैसे",
+    "heart", "दिल", "हार्ट",
+})
 
 
 def extract_story_props(text: str, *, limit: int = 2) -> list[str]:
     """Return ONLY story-grounded prop kinds explicitly referenced in scene text."""
     found: list[str] = []
     for kind, kws in PROP_KEYWORDS:
-        if _matches_any(text, kws):
+        if _matches_any(text, tuple(word for word in kws if word not in _NAME_ONLY_WORDS)):
             found.append(kind)
             if len(found) >= limit:
                 break

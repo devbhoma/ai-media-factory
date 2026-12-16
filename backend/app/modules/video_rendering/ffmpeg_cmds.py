@@ -1,3 +1,4 @@
+from app.modules.video_rendering.encoder import h264_args
 from app.modules.video_rendering.captions import FPS, SAMPLE_RATE, BeatTiming
 
 
@@ -32,8 +33,7 @@ def scene_command(
     else:
         command.extend(["-vf", motion_filter])
     command.extend([
-        "-frames:v", str(frames), "-c:v", "libx264", "-preset", "veryfast",
-        "-crf", "20", "-pix_fmt", "yuv420p", "-an", out,
+        "-frames:v", str(frames), *h264_args(ffmpeg), "-pix_fmt", "yuv420p", "-an", out,
     ])
     return command
 

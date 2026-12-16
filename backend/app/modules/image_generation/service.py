@@ -1,5 +1,6 @@
 import base64
 import hashlib
+import logging
 import time
 import urllib.parse
 from pathlib import Path
@@ -8,6 +9,9 @@ import httpx
 from PIL import Image, ImageDraw, ImageFont
 
 from app.core.config import get_settings
+from app.core.tenant import ai_settings
+
+logger = logging.getLogger(__name__)
 
 FONT_CANDIDATES = [
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -166,14 +170,20 @@ def render_thumbnail(path: Path, hook: str, series: str, background: Path | None
 
 
 class PlaceholderImages:
-    name = "placeholder"
+    """Text cards. Only for formats that don't need pictures; picture formats refuse to render with it."""
 
-    def generate(self, prompt: str, out_path: Path, size: tuple[int, int] = (1080, 1920)) -> float:
+    name = "placeholder"
+    supports_references = False
+    real = False
+
+    def generate(self, prompt: str, out_path: Path, size: tuple[int, int] = (1080, 1920), references=None, seed=None) -> float:
         return render_placeholder(prompt, out_path, size)
 
 
 class OpenAIImages:
     name = "openai"
+    supports_references = True
+    real = True
 
     def __init__(self, api_key: str, base_url: str, model: str, cost: float):
         self.api_key = api_key
@@ -181,14 +191,26 @@ class OpenAIImages:
         self.model = model
         self.cost = cost
 
-    def generate(self, prompt: str, out_path: Path, size: tuple[int, int] = (1080, 1920)) -> float:
-        del size
-        response = httpx.post(
-            f"{self.base_url}/images/generations",
-            headers={"Authorization": f"Bearer {self.api_key}"},
-            json={"model": self.model, "prompt": prompt[:1000], "size": "1024x1536", "n": 1},
-            timeout=90,
-        )
+    def generate(self, prompt: str, out_path: Path, size: tuple[int, int] = (1080, 1920), references=None, seed=None) -> float:
+        shape = "1536x1024" if size[0] > size[1] else "1024x1536"
+        refs = [Path(r) for r in (references or []) if Path(r).is_file()][:4]
+        if refs:
+            # Image edits keep the look of the supplied character references.
+            files = [("image[]", (ref.name, ref.read_bytes(), "image/png")) for ref in refs]
+            response = httpx.post(
+                f"{self.base_url}/images/edits",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                data={"model": self.model, "prompt": prompt[:1000], "size": shape, "n": "1"},
+                files=files,
+                timeout=180,
+            )
+        else:
+            response = httpx.post(
+                f"{self.base_url}/images/generations",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                json={"model": self.model, "prompt": prompt[:1000], "size": shape, "n": 1},
+                timeout=90,
+            )
         response.raise_for_status()
         payload = response.json()
         data = (payload.get("data") or [{}])[0]
@@ -228,42 +250,75 @@ class IllustratedImages:
     """
 
     name = "illustrated"
+    real = True
+    QUOTA_REST_S = 3600
+    # api-key fingerprint -> monotonic time until which Gemini images are skipped (no quota on that key).
+    _blocked_until: dict[str, float] = {}
 
     def __init__(self, api_key: str = "", model: str = "", cost: float = 0.0, on_wait=None):
         self.api_key = api_key
         self.model = model or "gemini-2.5-flash-image"
         self.cost = cost
         self.on_wait = on_wait
-        self._gemini_blocked = False
+        self._key_id = hashlib.sha256(api_key.encode()).hexdigest()[:16] if api_key else ""
+        self.last_source = ""
 
-    def generate(self, prompt: str, out_path: Path, size: tuple[int, int] = (1080, 1920)) -> float:
+    @property
+    def gemini_blocked(self) -> bool:
+        return bool(self._key_id) and time.monotonic() < self._blocked_until.get(self._key_id, 0.0)
+
+    @property
+    def supports_references(self) -> bool:
+        """Gemini and the local model take reference pictures; the online illustrator works from text alone."""
+        from app.modules.image_generation.local import local_available
+
+        return (bool(self.api_key) and not self.gemini_blocked) or local_available()
+
+    def generate(self, prompt: str, out_path: Path, size: tuple[int, int] = (1080, 1920), references=None, seed=None) -> float:
         styled = (
-            "Original illustrated scene, bold shapes, clear action, cinematic color. "
+            "Original illustration, bold shapes, clear action, cinematic color. "
             "No letters, no words, no captions, no watermark, no logo. "
             + " ".join(prompt.split())[:700]
         )
-        if self.api_key and not self._gemini_blocked:
+        if self.api_key and not self.gemini_blocked:
             try:
-                raw = self._gemini(styled, size)
+                raw = self._gemini(styled, size, references or [])
                 _fit_and_save(raw, out_path, size)
+                self.last_source = "gemini"
                 return self.cost
             except RuntimeError as exc:
                 message = str(exc).lower()
                 if "quota" in message or "429" in message:
-                    self._gemini_blocked = True
+                    IllustratedImages._blocked_until[self._key_id] = time.monotonic() + self.QUOTA_REST_S
                 else:
                     raise
-        raw = self._pollinations(styled, size)
+        from app.modules.image_generation.local import LocalImages, local_available
+
+        if local_available():
+            try:
+                cost = LocalImages().generate(prompt, out_path, size, references=references, seed=seed)
+                self.last_source = "local"
+                return cost
+            except RuntimeError as exc:
+                logger.warning("Local picture failed, using the online illustrator: %s", exc)
+        raw = self._pollinations(styled, size, seed)
         _fit_and_save(raw, out_path, size, strip_mark=True)
+        self.last_source = "pollinations"
         return 0.0
 
-    def _gemini(self, prompt: str, size: tuple[int, int]) -> bytes:
+    def _gemini(self, prompt: str, size: tuple[int, int], references: list) -> bytes:
         aspect = "16:9" if size[0] > size[1] else "9:16"
+        parts = []
+        for ref in [Path(r) for r in references if Path(r).is_file()][:4]:
+            parts.append({"inline_data": {"mime_type": "image/png", "data": base64.b64encode(ref.read_bytes()).decode()}})
+        if parts:
+            prompt = "Keep every character exactly as in the reference pictures (same design, colours and clothes). " + prompt
+        parts.append({"text": prompt})
         response = httpx.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{self.model}:generateContent",
             headers={"x-goog-api-key": self.api_key},
             json={
-                "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                "contents": [{"role": "user", "parts": parts}],
                 "generationConfig": {
                     "responseModalities": ["IMAGE"],
                     "imageConfig": {"aspectRatio": aspect},
@@ -283,14 +338,17 @@ class IllustratedImages:
                 return base64.b64decode(data)
         raise RuntimeError("Gemini image model returned no picture")
 
-    def _pollinations(self, prompt: str, size: tuple[int, int]) -> bytes:
+    def _pollinations(self, prompt: str, size: tuple[int, int], seed: int | None = None) -> bytes:
         width, height = (1280, 720) if size[0] > size[1] else (768, 1344)
         url = "https://image.pollinations.ai/prompt/" + urllib.parse.quote(prompt)
         last_error = "Illustration service did not return a picture"
+        params = {"width": width, "height": height, "nologo": "true", "model": "flux"}
+        if seed is not None:
+            params["seed"] = int(seed) % 2_147_483_647  # same seed + same words = same picture
         for attempt in range(12):
             response = httpx.get(
                 url,
-                params={"width": width, "height": height, "nologo": "true", "model": "flux"},
+                params=params,
                 timeout=120,
                 follow_redirects=True,
             )
@@ -315,12 +373,16 @@ class IllustratedImages:
             if self.on_wait is not None:
                 self.on_wait(wait)
             time.sleep(wait)
-        raise RuntimeError(last_error)
+        raise RuntimeError(f"The free illustration service didn't return a picture after several tries: {last_error[:160]}")
 
 
 def image_provider_for(channel, *, on_wait=None):
-    settings = get_settings()
+    settings = ai_settings()
     choice = getattr(channel, "image_provider", "placeholder") or "placeholder"
+    if choice == "local":
+        from app.modules.image_generation.local import LocalImages
+
+        return LocalImages(settings)
     if choice == "openai":
         if not settings.openai_api_key:
             raise RuntimeError("OPENAI_API_KEY is required for the openai image provider")

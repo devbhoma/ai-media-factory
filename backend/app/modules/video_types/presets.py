@@ -15,6 +15,7 @@ VideoType = Literal[
     "cartoon",
     "motion_graphics",
     "hybrid",
+    "storybook",
 ]
 
 RenderableVideoType = Literal[
@@ -25,6 +26,7 @@ RenderableVideoType = Literal[
     "cartoon",
     "motion_graphics",
     "hybrid",
+    "storybook",
 ]
 
 SceneEngine = Literal[
@@ -36,6 +38,7 @@ SceneEngine = Literal[
     "motion_graphic",
     "3d_scene",
     "ai_video",
+    "storybook",
 ]
 
 AspectRatio = Literal["9:16", "16:9", "1:1"]
@@ -55,6 +58,7 @@ ALL_VIDEO_TYPES: tuple[str, ...] = (
     "cartoon",
     "motion_graphics",
     "hybrid",
+    "storybook",
 )
 
 RENDERABLE_VIDEO_TYPES: tuple[str, ...] = (
@@ -65,6 +69,7 @@ RENDERABLE_VIDEO_TYPES: tuple[str, ...] = (
     "cartoon",
     "motion_graphics",
     "hybrid",
+    "storybook",
 )
 
 ASPECT_DIMENSIONS: dict[str, tuple[int, int]] = {
@@ -101,6 +106,18 @@ class TitleStyle(BaseModel):
 
 
 PIPELINE_SPECS: dict[str, dict] = {
+    "storybook": {
+        "video_type": "storybook",
+        "script_mode": "character_story",
+        "character_engine": "locked_cast_2d_rig",
+        "environment_engine": "ai_painted_background_plate",
+        "animation_engine": "storybook",
+        "motion_technique": "articulated_characters_on_painted_places_multi_shot",
+        "audio_sync_mode": "lip_sync_and_beat_timing",
+        "render_engine": "pil_ffmpeg_storybook",
+        "qc_profile": "character_consistency",
+        "cost_tier": "free_to_low",
+    },
     "image_based": {
         "video_type": "image_based",
         "script_mode": "visual_narration",
@@ -246,6 +263,14 @@ VIDEO_TYPE_CATALOG: list[dict] = [
         "pipeline": PIPELINE_SPECS["image_based"],
     },
     {
+        "id": "storybook",
+        "label": "Storybook",
+        "engine": "storybook",
+        "cost_tier": "free_to_low",
+        "description": "Your fixed cast, animated on painted backgrounds: hand-painted look, characters identical in every video.",
+        "pipeline": PIPELINE_SPECS["storybook"],
+    },
+    {
         "id": "hybrid",
         "label": "Hybrid (Multi-Engine)",
         "engine": "hybrid",
@@ -281,6 +306,9 @@ class RenderConfig(BaseModel):
     duration_max_s: int = Field(default=60, ge=10, le=600)
     max_budget_usd: float = Field(default=0.25, ge=0.0, le=20.0)
     i2v_provider: Literal["local_25d", "replicate", "fal"] = "local_25d"
+    # Cut each scene into shots of about shot_seconds (wide, medium, close-up, reaction); "single" keeps one move per scene.
+    shot_pacing: Literal["dynamic", "single"] = "dynamic"
+    shot_seconds: float = Field(default=2.6, ge=1.5, le=6.0)
 
     @model_validator(mode="after")
     def sync_dimensions_and_overlays(self):
@@ -313,42 +341,19 @@ def default_render_config(raw: dict | None = None, *, video_type: str | None = N
 
 
 def resolve_video_type(requested: str | None, *, series: str = "", title: str = "") -> RenderableVideoType:
+    """A concrete requested type wins; otherwise the registry's series/title fit (see chooser.py for the
+    performance-aware choice used when a database is available)."""
+
     if requested and requested in RENDERABLE_VIDEO_TYPES:
         return requested  # type: ignore[return-value]
-    s = (series or "").lower()
-    t = (title or "").lower()
-    if s in {"ai_comedy", "funny_situations"} or any(w in t for w in ("monkey", "cat", "dog", "funny", "comedy", "prank")):
-        return "cartoon"
-    if s in {"future", "gaming"} or any(w in t for w in ("robot", "space", "3d", "planet", "cyber", "vr", "galaxy")):
-        return "3d_animated"
-    if s in {"puzzles"} or any(w in t for w in ("puzzle", "spot", "odd one", "emoji", "pattern", "challenge")):
-        return "motion_graphics"
-    if s in {"mystery"} or any(w in t for w in ("mystery", "secret", "village", "disappear", "haunted")):
-        return "image_to_video"
-    if s in {"science_facts", "strange_facts"}:
-        return "hybrid"
-    return "2d_animated"
+    from app.modules.video_types.registry import suited_type
+
+    return suited_type(series, title)  # type: ignore[return-value]
 
 
 def resolve_scene_engine(video_type: RenderableVideoType, scene_engine: str | None, visual_role: str = "image") -> str:
     if scene_engine and scene_engine != "auto":
         return scene_engine
-    if video_type == "2d_animated":
-        return "motion_graphic" if visual_role == "graphic" else "2d_puppet"
-    if video_type == "cartoon":
-        return "motion_graphic" if visual_role == "graphic" else "cartoon_2d"
-    if video_type == "3d_animated":
-        return "3d_scene"
-    if video_type == "image_to_video":
-        return "image_to_video"
-    if video_type == "motion_graphics":
-        return "motion_graphic"
-    if video_type == "image_based":
-        return "image_ken_burns"
-    if video_type == "hybrid":
-        if visual_role == "graphic":
-            return "motion_graphic"
-        if visual_role == "punch_in":
-            return "image_to_video"
-        return "2d_puppet"
-    return "2d_puppet"
+    from app.modules.video_types.registry import spec_for
+
+    return spec_for(video_type).engine_for(visual_role)

@@ -1,0 +1,239 @@
+"""Create or update the administrator account.
+
+    MF_ADMIN_PASSWORD=... python -m app.cli create-admin --email a@b.com --name "Full Name" --phone +91...
+
+The password comes from the environment or a prompt, so it is never written to a file.
+"""
+
+import argparse
+import getpass
+import os
+
+from sqlalchemy import select
+
+from app.core.db import get_session, init_engine
+from app.core.passwords import hash_password
+from app.core.tenant import bind_channel
+from app.models import Channel, Membership, OAuthCredential, User, Workspace
+from app.modules.identity import service as identity
+
+
+def create_admin(db, *, email: str, password: str, name: str, phone: str, made_for_kids: bool | None = None) -> User:
+    identity.check_password(password)
+    email = identity.normalize_email(email)
+    user = db.scalars(select(User).where(User.email == email)).first()
+    if user is None:
+        user = identity.create_user(db, email=email, password=password, full_name=name, phone=phone, is_admin=True)
+    else:
+        user.password_hash, user.is_admin, user.is_active = hash_password(password), True, True
+        user.token_version += 1
+
+    membership = db.scalars(select(Membership).where(Membership.user_id == user.id)).first()
+    if membership is None:
+        # Adopt the workspace the migration created for the data that already existed.
+        taken = select(Membership.workspace_id)
+        workspace = db.scalars(
+            select(Workspace).where(Workspace.id.not_in(taken)).order_by(Workspace.created_at.asc())
+        ).first()
+        if workspace is None:
+            workspace = identity.create_workspace(db, user)
+        else:
+            workspace.name = f"{user.full_name}'s workspace"[:200]
+            db.add(Membership(workspace_id=workspace.id, user_id=user.id, role="owner"))
+    else:
+        workspace = db.get(Workspace, membership.workspace_id)
+    workspace.uses_env_keys = True
+
+    channel = db.scalars(select(Channel).where(Channel.workspace_id == workspace.id)).first()
+    if channel is not None:
+        bind_channel(db, channel)
+        if made_for_kids is not None:
+            channel.made_for_kids = made_for_kids
+        # Re-save tokens written before encryption so they are no longer stored as plain text.
+        for row in db.scalars(select(OAuthCredential).where(OAuthCredential.channel_id == channel.id)):
+            access, refresh = row.access_token, row.refresh_token
+            row.access_token, row.refresh_token = "", None
+            db.flush()
+            row.access_token, row.refresh_token = access, refresh
+    db.commit()
+    return user
+
+
+def _cleanup(args) -> None:
+    import json
+
+    from app.core.tenant import bind_channel_id
+    from app.modules.ops.backup import backup_database
+    from app.modules.ops.cleanup import apply_report, build_report
+
+    with get_session() as db:
+        channels = db.scalars(select(Channel)).all()
+        reports = []
+        for channel in channels:
+            bind_channel_id(db, channel.id)
+            if args.command == "cleanup-apply":
+                if str(channel.id) != args.channel:
+                    continue
+                print("Backing up the database first...")
+                print(backup_database())
+                print(apply_report(db, channel.id, args.confirm, include_pending=args.include_pending))
+                return
+            report = build_report(db, channel.id, include_pending=args.include_pending).as_dict()
+            report["channel_name"] = channel.name
+            reports.append(report)
+        if args.command == "cleanup-apply":
+            raise SystemExit("No channel with that id")
+    from app.modules.ops.evaluation import eval_root
+
+    out = eval_root().parent / "cleanup-report.json"
+    out.write_text(json.dumps(reports, ensure_ascii=False, indent=2), encoding="utf-8")
+    for report in reports:
+        keep = report["keep"]
+        print(f"\nChannel {report['channel_name']} ({report['channel_id']})")
+        print(f"  keep: {len(keep['published_episodes'])} published episodes, {keep['scripts']} scripts, "
+              f"{keep['stories']} stories, {keep['topics']} topics")
+        for item in report["pending_review"]:
+            print(f"  waiting to publish ({'kept' if item['kept'] else 'REMOVED'}): episode {item['id']} [{item['state']}]")
+        print("  remove: " + ", ".join(f"{n} {name}" for name, n in report["remove"].items()))
+        print(f"  files: {report['files']} ({report['file_mb']} MB)")
+        print(f"  to apply: python -m app.cli cleanup-apply --channel {report['channel_id']} --confirm {report['confirmation_code']}"
+              + (" --include-pending" if args.include_pending else ""))
+    print(f"\nFull report (every id and file): {out}")
+
+
+def _eval(args) -> None:
+    import json
+    import uuid as _uuid
+
+    from app.core.tenant import bind_channel_id
+    from app.models import Script
+    from app.modules.ops.evaluation import compare_runs, load_testset, run_eval, save_testset
+
+    if args.command == "eval-compare":
+        for row in compare_runs():
+            print(row)
+        return
+    if args.set:
+        print(f"Test set saved: {save_testset(args.scripts)}")
+    ids = args.scripts or load_testset()
+    with get_session() as db:
+        by_channel: dict = {}
+        for raw in ids:
+            script = db.get(Script, _uuid.UUID(raw))
+            if script is not None:
+                by_channel.setdefault(script.channel_id, []).append(raw)
+        for channel_id, chunk in by_channel.items():
+            bind_channel_id(db, channel_id)
+            result = run_eval(db, chunk, label=args.label)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="app.cli")
+    sub = parser.add_subparsers(dest="command", required=True)
+    admin = sub.add_parser("create-admin")
+    admin.add_argument("--email", required=True)
+    admin.add_argument("--name", required=True)
+    admin.add_argument("--phone", required=True)
+    admin.add_argument("--made-for-kids", action="store_true", default=None, help="declare the channel as made for kids")
+    report = sub.add_parser("cleanup-report", help="dry run: what a fresh start would remove and keep")
+    report.add_argument("--include-pending", action="store_true", help="also remove finished videos waiting to publish")
+    apply = sub.add_parser("cleanup-apply", help="remove what the dry run listed (backs up first)")
+    apply.add_argument("--channel", required=True)
+    apply.add_argument("--confirm", required=True, help="the confirmation code from cleanup-report")
+    apply.add_argument("--include-pending", action="store_true")
+    ev = sub.add_parser("eval-render", help="storyboard and video contact sheets for the test set")
+    ev.add_argument("--scripts", nargs="*", default=[], help="script ids (default: the saved test set)")
+    ev.add_argument("--set", action="store_true", help="save --scripts as the test set")
+    ev.add_argument("--label", default="")
+    sub.add_parser("eval-compare", help="average human rating per test-set run")
+    music = sub.add_parser("make-music", help="generate original background music per mood (no licence needed)")
+    music.add_argument("--per-mood", type=int, default=3)
+    audio = sub.add_parser("audio-check", help="music and sound files per folder, and files without a licence entry")
+    audio.add_argument("--write-template", action="store_true", help="add empty licence entries to fill in")
+    sub.add_parser("audit-published", help="published videos whose title, description or tags name a franchise")
+    sub.add_parser("audience-audit", help="videos whose 'made for kids' setting on YouTube differs from the platform's, "
+                                          "and uploads the platform has no record of")
+    args = parser.parse_args()
+    init_engine()
+    if args.command == "audit-published":
+        from app.modules.publishing.service import audit_published
+
+        with get_session() as db:
+            total = 0
+            for channel in db.scalars(select(Channel)).all():
+                bind_channel(db, channel)
+                for item in audit_published(db, channel):
+                    total += 1
+                    print(f"{channel.name}: https://youtube.com/watch?v={item['youtube_video_id']}  {item['title']}")
+                    for problem in item["problems"]:
+                        print(f"    {problem}")
+            print(f"{total} published video(s) need a new title, description or tags (change them in YouTube Studio).")
+        return
+    if args.command == "audience-audit":
+        from googleapiclient.discovery import build
+
+        from app.models import OAuthCredential
+        from app.modules.publishing.audience import audience_audit
+        from app.modules.publishing.oauth import load_credentials
+
+        with get_session() as db:
+            for channel in db.scalars(select(Channel)).all():
+                if db.scalars(select(OAuthCredential).where(OAuthCredential.channel_id == channel.id)).first() is None:
+                    continue
+                bind_channel(db, channel)
+                youtube = build("youtube", "v3", credentials=load_credentials(db, channel.id), cache_discovery=False)
+                report = audience_audit(db, channel, youtube)
+                print(f"{channel.name}: channel declared {'made for kids' if channel.made_for_kids else 'not made for kids'}")
+                for item in report["mismatched"]:
+                    shown = "made for kids" if item["on_youtube"] else "not made for kids"
+                    print(f"  AUDIENCE  https://youtube.com/shorts/{item['youtube_video_id']}  YouTube: {shown}. "
+                          f"{item['reason']}  {item['title']}")
+                for item in report["untracked"]:
+                    print(f"  UNTRACKED https://youtube.com/shorts/{item['youtube_video_id']}  {item['published_at']}  {item['title']}")
+                for item in report["missing"]:
+                    print(f"  GONE      {item['youtube_video_id']} is recorded here but not on YouTube (deleted or removed)")
+                if not any(report.values()):
+                    print("  Everything matches.")
+        print("Change a video's audience in YouTube Studio: Content → the video → Audience.")
+        return
+    if args.command in ("cleanup-report", "cleanup-apply"):
+        return _cleanup(args)
+    if args.command in ("eval-render", "eval-compare"):
+        return _eval(args)
+    if args.command == "make-music":
+        from app.core.config import get_settings
+        from app.modules.video_rendering.music_gen import build_library
+
+        settings = get_settings()
+        written = build_library(settings.storage_path, settings.resolved_ffmpeg, per_mood=args.per_mood)
+        print(f"Wrote {len(written)} track(s); all generated tracks are listed in audio-licenses.json")
+        for rel in written:
+            print(f"  {rel}")
+        return
+    if args.command == "audio-check":
+        from app.core.config import get_settings
+        from app.modules.video_rendering.audio_licences import add_template_entries, library_check
+
+        root = get_settings().storage_path
+        result = library_check(root)
+        for group, n in sorted(result["counts"].items()):
+            print(f"  {group}: {n} file(s)")
+        if not result["counts"]:
+            print("  No music or sound files yet (see docs/mac-setup.md, step 8).")
+        print(f"Without a licence entry: {len(result['unlicensed'])}")
+        for rel in result["unlicensed"][:40]:
+            print(f"  {rel}")
+        if args.write_template and result["unlicensed"]:
+            added = add_template_entries(root, result["unlicensed"])
+            print(f"Added {added} empty entries to {result['registry']}: fill in source and license.")
+        return
+    password = os.environ.get("MF_ADMIN_PASSWORD") or getpass.getpass("Password: ")
+    with get_session() as db:
+        user = create_admin(db, email=args.email, password=password, name=args.name, phone=args.phone,
+                            made_for_kids=args.made_for_kids)
+        print(f"Administrator ready: {user.email}")
+
+
+if __name__ == "__main__":
+    main()

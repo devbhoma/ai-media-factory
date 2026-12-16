@@ -9,7 +9,7 @@ DEFAULT_KEYWORDS = [
     "future world 2100",
     "funny gaming moments",
     "gaming challenges",
-    "minecraft survival story",
+    "survival challenge story",
     "black hole facts",
 ]
 

@@ -62,19 +62,19 @@ def test_login_and_fixture_research(client, db, monkeypatch):
     assert len(second) == len(body)
 
 
-def test_settings_reject_kids_and_public_autopublish(client):
+def test_settings_allow_kids_and_reject_public_autopublish(client):
     headers = login(client)
     kids = client.patch("/api/settings", headers=headers, json={"made_for_kids": True})
-    assert kids.status_code == 400
+    assert kids.status_code == 200 and kids.json()["made_for_kids"] is True
     public = client.patch("/api/settings", headers=headers, json={"auto_publish_public": True})
     assert public.status_code == 400
     renamed = client.patch("/api/settings", headers=headers, json={"name": "Desk Two", "daily_render_cap": 1})
     assert renamed.status_code == 200
     assert renamed.json()["name"] == "Desk Two"
-    assert renamed.json()["made_for_kids"] is False
+    assert renamed.json()["made_for_kids"] is True
 
 
-def test_add_manual_topic_and_draft_in_background(client, db, monkeypatch):
+def test_add_manual_topic_and_draft_in_background(client, db, monkeypatch, single_step_scripts):
     headers = login(client)
     scheduled = []
     monkeypatch.setattr(jobs, "execute_draft", scheduled.append)
