@@ -276,23 +276,57 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [name, setName] = useState("Curiosity Desk");
   const [videoType, setVideoType] = useState("2d_animated");
+  const [problem, setProblem] = useState("");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!getToken()) {
       router.replace("/login");
       return;
     }
+    let cancelled = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     api<{ username: string }>("/api/auth/me")
       .then(() => api<{ name: string; default_video_type?: string }>("/api/settings"))
       .then((settings) => {
+        if (cancelled) return;
         setName(settings.name);
         if (settings.default_video_type) setVideoType(settings.default_video_type);
+        setProblem("");
         setReady(true);
       })
-      .catch(() => router.replace("/login"));
-  }, [router]);
+      .catch((error: unknown) => {
+        // An ended session is handled inside api() (sign out + redirect). Anything else, such as
+        // the backend restarting or the network dropping, is not a reason to log out: retry.
+        if (cancelled || (error instanceof Error && error.message === "Login required")) return;
+        setProblem(error instanceof Error ? error.message : "Could not reach the studio server");
+        retry = setTimeout(() => setAttempt((n) => n + 1), 5000);
+      });
+    return () => {
+      cancelled = true;
+      if (retry) clearTimeout(retry);
+    };
+  }, [router, attempt]);
 
   if (!ready) {
+    if (problem) {
+      return (
+        <div className="grid min-h-screen place-items-center px-6 text-center">
+          <div className="max-w-md space-y-3">
+            <p className="font-display text-3xl">Can't reach the studio server</p>
+            <p className="text-sm opacity-70">{problem}</p>
+            <p className="text-sm opacity-70">You're still logged in. Retrying every few seconds…</p>
+            <button
+              className="rounded-full border px-4 py-2 text-sm"
+              onClick={() => setAttempt((n) => n + 1)}
+              type="button"
+            >
+              Retry now
+            </button>
+          </div>
+        </div>
+      );
+    }
     return <div className="grid min-h-screen place-items-center font-display text-3xl">Opening the studio…</div>;
   }
 
