@@ -1,6 +1,6 @@
 "use client";
 
-import { clearToken, createWsTicket, getToken, getWsBaseUrl } from "@/lib/api";
+import { api, createWsTicket, getToken, getWsBaseUrl } from "@/lib/api";
 import type {
   AnyRealtimeEvent,
   ConnectionStatus,
@@ -250,12 +250,16 @@ export class RealtimeClient {
       }
 
       if (event.code === 4401) {
-        this.manualDisconnect = true;
+        // A rejected socket ticket (expired, already used, lost by Redis) is not proof the login
+        // ended. Ask the API: if the session is really gone, api() signs out; otherwise retry.
         this.setStatus("disconnected");
-        clearToken();
-        if (window.location.pathname !== "/login") {
-          window.location.href = "/login";
-        }
+        api("/api/auth/me").then(
+          () => this.scheduleReconnect(),
+          (error: unknown) => {
+            if (error instanceof Error && error.message === "Login required") this.manualDisconnect = true;
+            else this.scheduleReconnect();
+          },
+        );
         return;
       }
 

@@ -696,6 +696,11 @@ function detailMessage(body: unknown, fallback: string) {
   return fallback;
 }
 
+/** True when a 401 body is the backend's session check (api/deps.py), not some other service's 401. */
+function isSessionExpired(body: unknown) {
+  return detailMessage(body, "") === "Login required";
+}
+
 /* ------------------------------------------------------------------ auth token */
 
 const TOKEN_KEY = "mf_token";
@@ -747,21 +752,23 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const extra = authHeaders();
   Object.entries(extra).forEach(([key, value]) => headers.set(key, value));
   const response = await fetch(`${API_URL}${path}`, { ...init, headers });
-  if (response.status === 401) {
-    if (typeof window !== "undefined") {
-      clearToken();
-      if (window.location.pathname !== "/login") window.location.href = "/login";
-    }
-    throw new Error("Login required");
-  }
   if (!response.ok) {
-    let message = response.statusText;
+    let body: unknown = null;
     try {
-      message = detailMessage(await response.json(), message);
+      body = await response.json();
     } catch {
-      /* keep the status text */
+      /* no JSON body */
     }
-    throw new Error(message);
+    // Only the app's own session check ends the login. Other 401s (e.g. a provider rejecting
+    // its own credentials) are shown as errors instead of signing the user out.
+    if (response.status === 401 && isSessionExpired(body)) {
+      if (typeof window !== "undefined") {
+        clearToken();
+        if (window.location.pathname !== "/login") window.location.href = "/login";
+      }
+      throw new Error("Login required");
+    }
+    throw new Error(body ? detailMessage(body, response.statusText) : response.statusText);
   }
   return response.json() as Promise<T>;
 }

@@ -133,7 +133,9 @@ def load_credentials(db, channel_id) -> Credentials:
             )
             safe_raise_alert(db, kind=YOUTUBE_AUTH, channel_id=channel_id, severity="error", message=message,
                              detail={"error": str(exc)[:300]})
-            raise AppError(message, 401) from exc
+            # 409, not 401: the app login is fine, only the YouTube connection needs redoing.
+            # A 401 here made the browser treat it as an expired app session and log the user out.
+            raise AppError(message, 409) from exc
         except Exception as exc:
             raise AppError(f"Could not reach Google to refresh the YouTube sign-in: {exc}", 503) from exc
         save_token(db, channel_id, credentials)
