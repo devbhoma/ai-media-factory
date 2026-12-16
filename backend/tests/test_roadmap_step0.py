@@ -101,6 +101,18 @@ def test_cleanup_include_pending_and_stale_code(db, tmp_path):
         apply_report(db, channel.id, code, include_pending=True, root=tmp_path)
 
 
+def test_cleanup_never_lists_another_channels_files(db, tmp_path):
+    import uuid
+
+    pub = _make(db, tmp_path, "pub", state="public", youtube_id="abc123")
+    draft = _make(db, tmp_path, "draft", state="qc_failed")
+    (tmp_path / "storyboards" / str(draft[1].id)).mkdir(parents=True)
+    # An empty channel's report shares the media folders: none of these files are its orphans.
+    report = build_report(db, uuid.uuid4(), include_pending=True, root=tmp_path)
+    assert report.files == []
+    assert (tmp_path / "rendered" / "pub.mp4").exists() and pub[2].video_path
+
+
 def test_backup_writes_gzip_and_keeps_newest(monkeypatch, tmp_path):
     settings = get_settings()
     monkeypatch.setattr(settings, "database_url", "postgresql+psycopg://media:secret@localhost:5533/media_factory")

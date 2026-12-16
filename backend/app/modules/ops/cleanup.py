@@ -144,6 +144,14 @@ def build_report(db, channel_id, *, include_pending: bool = False, root: Path | 
             referenced.add(path.resolve())
     for script_id in kept_script_ids:
         referenced.add((root / "storyboards" / str(script_id)).resolve())
+    # The media folders are shared by every channel in every workspace: another channel's files are never this
+    # one's orphans, so look past the workspace scope here.
+    everywhere = {"all_workspaces": True}
+    for episode in db.scalars(select(Episode).where(Episode.channel_id != channel_id), execution_options=everywhere):
+        for path in _episode_files(root, episode):
+            referenced.add(path.resolve())
+    for script_id in db.scalars(select(Script.id).where(Script.channel_id != channel_id), execution_options=everywhere):
+        referenced.add((root / "storyboards" / str(script_id)).resolve())
     listed = {p.resolve() for p in files}
     for folder in MEDIA_FOLDERS:
         base = root / folder
