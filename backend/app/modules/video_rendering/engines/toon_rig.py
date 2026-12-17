@@ -14,6 +14,7 @@ other rigs keep the classic drawing. Poses change at ANIM_FPS and each drawing i
 from __future__ import annotations
 
 import math
+import re
 import zlib
 from collections import OrderedDict
 from dataclasses import dataclass
@@ -72,6 +73,10 @@ class Design:
     moustache: bool
     bindi: bool
     height: float  # relative body height
+    jacket: tuple[int, int, int] | None = None  # an open vest / Nehru jacket over the top
+    apron: tuple[int, int, int] | None = None
+    headphones: str = ""  # "" | head | neck
+    beard: bool = False
 
 
 def design_for(spec: CharacterSpec, heads: tuple[str, ...] = ("bean", "round", "pill")) -> Design:
@@ -80,42 +85,148 @@ def design_for(spec: CharacterSpec, heads: tuple[str, ...] = ("bean", "round", "
     h = zlib.crc32(f"{spec.id}|{spec.name}".encode())
     age = "child" if spec.rig_type == "child" else "elder" if spec.rig_type == "elder" else "adult"
     gender = _gender(spec)
+    words = _look_words(spec)
+    said = bool(words.strip())
     skin = _rgb(spec.skin_color, (198, 134, 66))
     top = _rgb(spec.outfit_color or spec.color, (59, 130, 246))
     accent = _rgb(spec.accent, (230, 92, 50))
     costume = spec.costume
-    if costume in {"lab_coat", "doctor_coat"} or spec.rig_type in {"doctor", "scientist"}:
+    worn = _first(words, _OUTFIT_WORDS)
+    if costume in {"lab_coat", "doctor_coat"} or spec.rig_type in {"doctor", "scientist"} and worn in {"", "coat"}:
         outfit = "coat"
+    elif worn == "frock" and gender != "male":
+        outfit = "frock"
+    elif worn in {"sari", "kurta", "hoodie", "coat", "shirt"}:
+        outfit = worn
     elif gender == "female" and age != "child":
         outfit = "sari" if (h >> 3) % 3 else "kurta"
     elif gender == "female":
         outfit = "frock" if (h >> 3) % 2 else "kurta"
     else:
         outfit = "kurta" if (h >> 3) % 2 else "shirt"
-    bottom = (238, 236, 228) if outfit == "kurta" and gender == "male" else _shade(top, 0.55) if outfit == "shirt" else top
-    hair = spec.hair_style
+    if (spec.outfit_color or "").upper() in {"", "#3B82F6"}:  # unset (the schema default): "yellow frock" names it
+        top = _colour_before(words, _OUTFIT_NOUNS[outfit]) or top
+    if _has(words, "jeans", "denim"):
+        bottom = (52, 78, 128)
+    elif _has(words, "pajamas", "pyjamas") and outfit == "shirt":
+        bottom = top
+    elif outfit == "hoodie":
+        bottom = (58, 64, 82)
+    else:
+        bottom = (238, 236, 228) if outfit == "kurta" and gender == "male" else _shade(top, 0.55) if outfit == "shirt" else top
+    jacket = None
+    if _has(words, "jacket", "vest", "waistcoat", "जैकेट") and outfit in {"shirt", "kurta"}:
+        jacket = _colour_before(words, ("jacket", "vest", "waistcoat")) or _shade(accent, 0.8)
+    apron = None
+    if _has(words, "apron", "एप्रन") or _has(words, "chef"):
+        apron = _colour_before(words, ("apron",)) or (246, 246, 242)
+        if outfit != "coat" and sum(abs(a - b) for a, b in zip(apron, top)) < 90:  # "green apron over a saree": keep them apart
+            top = accent if sum(abs(a - b) for a, b in zip(apron, accent)) >= 90 else _shade(apron, 0.6)
+    # Hair: the description first ("two ponytails", "messy hair"), then the hair_style field
+    hair = _first(words, _HAIR_WORDS) or spec.hair_style
     if hair == "cap":
         headwear, hair = "cap", "short"
-    elif spec.accessory == "hat":
-        headwear = "hat"
-    elif gender == "male" and age != "child" and (h >> 7) % 4 == 0:
-        headwear = "turban"
-    elif gender == "male" and age == "elder" and (h >> 7) % 4 == 1:
-        headwear = "topi"
     else:
-        headwear = "none"
+        headwear = _first(words, _HEADWEAR_WORDS)
+        if headwear == "hat" and _has(words, "chef"):
+            headwear = "chef"
+        if not headwear:
+            if spec.accessory == "hat":
+                headwear = "hat"
+            elif _first(words, _HAIR_WORDS) or _has(words, "hair", "बाल"):
+                headwear = "none"  # the description shows the hair: no surprise turban on top
+            elif gender == "male" and age != "child" and (h >> 7) % 4 == 0:
+                headwear = "turban"
+            elif gender == "male" and age == "elder" and (h >> 7) % 4 == 1:
+                headwear = "topi"
+            else:
+                headwear = "none"
     hair_rgb = _rgb(spec.hair_color, (34, 28, 26))
     if age == "elder" and sum(hair_rgb) < 300:
         hair_rgb = (196, 196, 194)
+    young = age == "child" or _has(words, "young", "teen", "teenage", "boy", "girl", "clean-shaven", "clean shaven")
+    beard = gender == "male" and age != "child" and _has(words, "beard", "दाढ़ी")
+    if _has(words, "moustache", "mustache", "मूंछ") or beard:
+        moustache = gender == "male" and age != "child"
+    else:
+        moustache = gender == "male" and not young and (h >> 13) % 3 != 0
+    headphones = ""
+    if spec.accessory == "headphones" or _has(words, "headphones", "headphone", "हेडफ़ोन", "हेडफोन"):
+        headphones = "neck" if _has(words, "around his neck", "around her neck", "around the neck", "around neck") else "head"
     return Design(
         head=heads[h % len(heads)] if heads else "bean",
         age=age, gender=gender, skin=skin, outfit=outfit, top=top, bottom=bottom, accent=accent,
         hair=hair, hair_rgb=hair_rgb, headwear=headwear,
-        glasses=spec.accessory == "glasses" or (age == "elder" and (h >> 11) % 2 == 0),
-        moustache=gender == "male" and age != "child" and (h >> 13) % 3 != 0,
-        bindi=gender == "female" and age != "child" and (h >> 15) % 2 == 0,
+        glasses=spec.accessory == "glasses" or _has(words, "glasses", "spectacles", "चश्मा", "चश्मे")
+        or (age == "elder" and not said and (h >> 11) % 2 == 0),
+        moustache=moustache,
+        bindi=gender == "female" and age != "child" and (_has(words, "bindi", "बिंदी") or (not young and (h >> 15) % 2 == 0)),
         height={"child": 0.78, "elder": 0.95}.get(age, 1.0) * (0.96 + ((h >> 17) % 9) / 100),
+        jacket=jacket, apron=apron, headphones=headphones, beard=beard,
     )
+
+
+# Words in a character's description that decide its look, most specific first (English and Hindi).
+_OUTFIT_WORDS = (
+    ("frock", ("frock", "dress", "फ्रॉक", "फ़्रॉक")),
+    ("sari", ("saree", "sari", "साड़ी", "साडी")),
+    ("hoodie", ("hoodie", "sweatshirt", "हुडी")),
+    ("coat", ("lab coat", "blazer", "coat", "chef", "कोट")),
+    ("kurta", ("kurta", "कुर्ता", "कुर्ते")),
+    ("shirt", ("t-shirt", "tshirt", "shirt", "top", "pajamas", "pyjamas", "uniform", "शर्ट", "कमीज़")),
+)
+_OUTFIT_NOUNS = {"frock": ("frock", "dress"), "sari": ("saree", "sari"), "hoodie": ("hoodie", "sweatshirt"),
+                 "coat": ("coat", "blazer"), "kurta": ("kurta",), "shirt": ("t-shirt", "shirt", "top", "pajamas")}
+_HAIR_WORDS = (
+    ("pigtails", ("two ponytails", "pigtails", "pig tails", "braids", "plaits", "two plaits", "चोटियाँ", "दो चोटी")),
+    ("ponytail", ("ponytail", "pony tail", "tied back", "tied-back", "braid", "चोटी")),
+    ("bun", ("bun", "जूड़ा", "जूडा")),
+    ("curly", ("curly", "curls", "घुंघराले")),
+    ("bald", ("bald", "गंजा", "गंजे")),
+    ("long", ("long hair", "open hair", "लंबे बाल")),
+    ("messy", ("messy", "tousled", "unkempt", "बिखरे")),
+    ("spiky", ("spiky",)),
+)
+_HEADWEAR_WORDS = (
+    ("chef", ("chef hat", "chef's hat", "toque")),
+    ("helmet", ("helmet", "हेलमेट")),
+    ("turban", ("turban", "pagdi", "pagri", "पगड़ी", "साफ़ा", "साफा")),
+    ("topi", ("gandhi cap", "topi", "टोपी")),
+    ("cap", ("cap", "कैप")),
+    ("hat", ("hat", "हैट")),
+)
+_COLOURS = {
+    "red": (220, 38, 38), "maroon": (128, 24, 44), "pink": (236, 72, 153), "orange": (234, 108, 24),
+    "yellow": (234, 179, 8), "green": (22, 163, 74), "blue": (37, 99, 235), "navy": (30, 58, 138),
+    "purple": (124, 58, 237), "white": (246, 246, 242), "black": (40, 40, 46), "grey": (107, 114, 128),
+    "gray": (107, 114, 128), "brown": (139, 90, 43), "लाल": (220, 38, 38), "पीली": (234, 179, 8),
+    "पीला": (234, 179, 8), "नीला": (37, 99, 235), "नीली": (37, 99, 235), "हरा": (22, 163, 74), "हरी": (22, 163, 74),
+    "गुलाबी": (236, 72, 153), "सफ़ेद": (246, 246, 242), "सफेद": (246, 246, 242),
+}
+
+
+def _look_words(spec: CharacterSpec) -> str:
+    return " " + " ".join(spec.appearance_prompt.lower().replace(",", " ").replace(".", " ").split()) + " "
+
+
+def _has(words: str, *keys: str) -> bool:
+    return any(re.search(rf"(?<![\w-]){re.escape(k)}(?![\w-])", words) for k in keys)
+
+
+def _first(words: str, table) -> str:
+    return next((name for name, keys in table if _has(words, *keys)), "")
+
+
+def _colour_before(words: str, nouns) -> tuple[int, int, int] | None:
+    """The colour named just before a garment: "a bright yellow frock" -> yellow."""
+
+    for noun in nouns:
+        m = re.search(rf"(\S+)\s+(?:\S+\s+){{0,2}}?{re.escape(noun)}(?![\w-])", words)
+        if m:
+            for w in words[: m.end()].split()[-4:]:
+                if w in _COLOURS:
+                    return _COLOURS[w]
+    return None
 
 
 # Arm angles (degrees, 0 = straight down, positive = forward/up in the facing direction) per pose:
@@ -175,7 +286,6 @@ def _limb(origin, upper: float, fore: float, a1: float, a2: float, facing_sign: 
     return [(x0, y0), (x1, y1), (x2, y2)]
 
 
-@lru_cache(maxsize=64)
 @lru_cache(maxsize=64)
 def _shadow(width: int, height: int) -> Image.Image:  # cached: the blur is costly; callers only paste it
     layer = Image.new("RGBA", (width * 2, height * 4), (0, 0, 0, 0))
@@ -330,6 +440,29 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
         elif design.outfit == "shirt":
             d.polygon([(mid_x + lean - U * 0.12, shoulder_y), (mid_x + lean, shoulder_y + U * 0.12), (mid_x + lean + U * 0.12, shoulder_y)],
                       fill=_shade(top, 1.25), outline=INK, width=int(ow * 0.6))
+        elif design.outfit == "hoodie":  # hood folded behind the neck, pouch pocket, drawstrings
+            d.rounded_rectangle((tl - U * 0.02, shoulder_y - U * 0.06, tr + U * 0.02, shoulder_y + U * 0.1),
+                                radius=U * 0.08, fill=_shade(top, 0.82), outline=INK, width=int(ow * 0.8))
+            d.rounded_rectangle((tl + torso_w * 0.18, hem - U * 0.24, tr - torso_w * 0.18, hem - U * 0.06),
+                                radius=U * 0.05, fill=_shade(top, 0.9), outline=INK, width=int(ow * 0.6))
+            for side in (-1, 1):
+                x = mid_x + lean + side * U * 0.06
+                d.line([(x, shoulder_y + U * 0.08), (x, shoulder_y + U * 0.28)], fill=(246, 246, 242), width=int(ow * 0.7))
+    if design.jacket is not None:  # open jacket: two front panels with a gap showing the top
+        gap = U * 0.07
+        for side in (-1, 1):
+            outer = tl if side < 0 else tr
+            inner = mid_x + lean + side * gap
+            d.polygon([(outer, shoulder_y + U * 0.02), (inner, shoulder_y + U * 0.12), (inner, hem), (outer, hem)],
+                      fill=design.jacket, outline=INK, width=int(ow * 0.7))
+    if design.apron is not None:
+        ax0, ax1 = mid_x + lean - torso_w * 0.34, mid_x + lean + torso_w * 0.34
+        ay0 = shoulder_y + U * 0.14
+        ay1 = (hem - U * 0.12) if design.outfit in {"sari", "frock"} else hem + U * 0.04
+        d.line([(ax0 + U * 0.04, ay0), (mid_x + lean, shoulder_y - U * 0.02), (ax1 - U * 0.04, ay0)], fill=INK, width=int(ow * 0.7))
+        d.rounded_rectangle((ax0, ay0, ax1, ay1), radius=U * 0.06, fill=design.apron, outline=INK, width=int(ow * 0.8))
+        d.rounded_rectangle((ax0 + torso_w * 0.15, ay0 + (ay1 - ay0) * 0.5, ax1 - torso_w * 0.15, ay0 + (ay1 - ay0) * 0.75),
+                            radius=U * 0.03, outline=_shade(design.apron, 0.7), width=int(ow * 0.6))
 
     # Head: hair behind it (bob sides, bun), the face, then hair on the scalp clipped to the head
     hl, hr = head_cx - head_w / 2, head_cx + head_w / 2
@@ -338,9 +471,20 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
         br = head_w * 0.2
         bx = hl + head_w * 0.12
         d.ellipse((bx - br, head_top - br * 0.2, bx + br, head_top + br * 1.8), fill=hair_rgb, outline=INK, width=int(ow))
-    if design.hair == "bob" and design.headwear == "none":
-        d.rounded_rectangle((hl - head_w * 0.07, head_top + head_h * 0.1, hr + head_w * 0.05, head_top + head_h * 0.8),
+    if design.hair in {"bob", "long"} and design.headwear == "none":
+        low = 0.8 if design.hair == "bob" else 1.25
+        d.rounded_rectangle((hl - head_w * 0.07, head_top + head_h * 0.1, hr + head_w * 0.05, head_top + head_h * low),
                             radius=head_w * 0.22, fill=hair_rgb, outline=INK, width=int(ow))
+    if design.hair in {"pigtails", "ponytail"} and design.headwear in {"none", "hat"}:
+        tails = ((hl - head_w * 0.02, -1), (hr + head_w * 0.02, 1)) if design.hair == "pigtails" else ((hl + head_w * 0.02, -1),)
+        swing = math.sin(t * 3.1) * head_w * 0.03
+        for tx, side in tails:
+            ty = head_top + head_h * (0.32 if design.hair == "pigtails" else 0.22)
+            tip = (tx + side * head_w * 0.3 + swing, ty + head_h * 0.55)
+            d.polygon([(tx, ty - head_h * 0.1), (tx + side * head_w * 0.28, ty + head_h * 0.05), tip,
+                       (tx + side * head_w * 0.02, ty + head_h * 0.25)], fill=hair_rgb, outline=INK, width=int(ow))
+            d.ellipse((tx - head_w * 0.06, ty - head_h * 0.06, tx + head_w * 0.06, ty + head_h * 0.06),
+                      fill=design.accent, outline=INK, width=int(ow * 0.6))  # hair tie
     head_box = (hl, head_top, hr, head_bottom)
     d.ellipse(head_box, fill=skin)
     if design.headwear in {"none", "hat"} and design.hair != "bald":
@@ -352,10 +496,10 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
         md.ellipse((hl - head_w * 0.2, head_top - head_h * 0.6, hr + head_w * 0.2, line + head_h * 0.05), fill=255)
         md.polygon([(hl, head_top), (hl + head_w * 0.42, head_top), (hl + head_w * 0.3, head_top + head_h * 0.55),
                     (hl, head_top + head_h * 0.62)], fill=255)
-        if design.hair in {"bob", "bun"}:
+        if design.hair in {"bob", "bun", "long", "pigtails", "ponytail"}:
             md.polygon([(hl, head_top), (hr, head_top), (hr, line + head_h * 0.02), (head_cx + head_w * 0.12, line - head_h * 0.06),
                         (hl + head_w * 0.12, line + head_h * 0.1)], fill=255)
-        if design.hair == "bob":
+        if design.hair in {"bob", "long"}:
             md.rectangle((hl, head_top, hl + head_w * 0.16, head_top + head_h * 0.78), fill=255)
             md.rectangle((hr - head_w * 0.1, head_top, hr, head_top + head_h * 0.62), fill=255)
         head_mask = Image.new("L", layer.size, 0)
@@ -364,7 +508,7 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
 
         mask = ImageChops.multiply(mask, head_mask)
         layer.paste(Image.new("RGBA", layer.size, (*hair_rgb, 255)), (0, 0), mask)
-        if design.hair in {"bun", "bob"}:  # centre parting
+        if design.hair in {"bun", "bob", "long", "pigtails"}:  # centre parting
             d.line([(head_cx + head_w * 0.05, head_top + ow), (head_cx + head_w * 0.1, line - head_h * 0.04)],
                    fill=_shade(hair_rgb, 0.7), width=int(ow * 0.6))
         if design.hair == "spiky":
@@ -372,6 +516,11 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
                 x = hl + head_w * (0.2 + 0.18 * k)
                 d.polygon([(x - head_w * 0.09, head_top + head_h * 0.06), (x + head_w * 0.02, head_top - head_h * 0.1),
                            (x + head_w * 0.09, head_top + head_h * 0.06)], fill=hair_rgb, outline=INK)
+        if design.hair == "messy":  # uneven tufts sticking out of the scalp
+            for k, (dx, lift, tilt) in enumerate(((0.16, 0.08, -0.06), (0.34, 0.13, 0.02), (0.52, 0.1, 0.05), (0.7, 0.12, 0.08), (0.86, 0.06, 0.1))):
+                x = hl + head_w * dx
+                d.polygon([(x - head_w * 0.1, head_top + head_h * 0.08), (x + head_w * tilt, head_top - head_h * lift),
+                           (x + head_w * 0.1, head_top + head_h * 0.08)], fill=hair_rgb, outline=INK)
         if design.hair == "curly":
             for k in range(5):
                 x = hl + head_w * (0.14 + 0.18 * k)
@@ -397,6 +546,24 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
     elif design.headwear == "topi":
         d.rounded_rectangle((hl + head_w * 0.12, head_top - head_h * 0.1, hr - head_w * 0.12, head_top + head_h * 0.14),
                             radius=head_w * 0.04, fill=(246, 244, 238), outline=INK, width=int(ow))
+    elif design.headwear == "chef":  # a tall puffy white chef's hat
+        white = (250, 250, 248)
+        for k, (dx, r) in enumerate(((-0.22, 0.2), (0.0, 0.24), (0.22, 0.2))):
+            px = head_cx + head_w * dx
+            d.ellipse((px - head_w * r, head_top - head_h * 0.62 - head_w * r, px + head_w * r, head_top - head_h * 0.62 + head_w * r),
+                      fill=white, outline=INK, width=int(ow))
+        d.rectangle((hl + head_w * 0.1, head_top - head_h * 0.62, hr - head_w * 0.1, head_top + head_h * 0.16), fill=white)
+        d.line([(hl + head_w * 0.1, head_top - head_h * 0.5), (hl + head_w * 0.1, head_top + head_h * 0.16)], fill=INK, width=int(ow))
+        d.line([(hr - head_w * 0.1, head_top - head_h * 0.5), (hr - head_w * 0.1, head_top + head_h * 0.16)], fill=INK, width=int(ow))
+        d.rounded_rectangle((hl + head_w * 0.06, head_top + head_h * 0.04, hr - head_w * 0.06, head_top + head_h * 0.2),
+                            radius=head_w * 0.04, fill=(236, 236, 232), outline=INK, width=int(ow))
+    elif design.headwear == "helmet":
+        shell = design.top if sum(design.top) < 690 else design.accent
+        d.chord((hl - ow * 2, head_top - head_h * 0.08, hr + ow * 2, head_top + head_h * 0.85), 180, 360, fill=shell, outline=INK, width=int(ow))
+        d.rectangle((head_cx - head_w * 0.06, head_top - head_h * 0.07, head_cx + head_w * 0.06, head_top + head_h * 0.38),
+                    fill=(250, 250, 248))
+        d.rounded_rectangle((head_cx, head_top + head_h * 0.3, hr + head_w * 0.12, head_top + head_h * 0.42),
+                            radius=head_w * 0.04, fill=_shade(shell, 0.7), outline=INK, width=int(ow * 0.8))
     elif design.headwear == "hat":
         d.ellipse((hl - head_w * 0.25, head_top + head_h * 0.12, hr + head_w * 0.25, head_top + head_h * 0.3),
                   fill=_shade(design.accent, 0.8), outline=INK, width=int(ow))
@@ -439,6 +606,11 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
     # Mouth
     my = eye_y + head_h * 0.24
     mw = head_w * 0.16
+    if design.beard:
+        beard_rgb = design.hair_rgb if design.age != "elder" else (210, 210, 206)
+        jaw = (hl + head_w * 0.12, eye_y - head_h * 0.12, hr - head_w * 0.02, eye_y + head_h * 0.62)
+        d.chord(jaw, 0, 180, fill=beard_rgb)  # lower face to below the chin; the mouth is drawn on top
+        d.arc(jaw, 0, 180, fill=INK, width=int(ow * 0.8))
     if design.moustache:
         d.chord((fx - mw * 1.05, my - head_h * 0.09, fx + mw * 1.05, my + head_h * 0.02), 180, 360, fill=design.hair_rgb if design.age != "elder" else (210, 210, 206), outline=INK, width=int(ow * 0.6))
     open_ = max(mouth_open if talking else 0.0, {"laughing": 0.8, "shocked": 0.9, "excited": 0.4}.get(expression, 0.0))
@@ -453,6 +625,20 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
         d.line([(fx - mw * 0.8, my + head_h * 0.02), (fx + mw * 0.8, my)], fill=INK, width=int(ow))
     else:
         d.arc((fx - mw, my - head_h * 0.06, fx + mw, my + head_h * 0.06), 20, 160, fill=INK, width=int(ow))
+
+    if design.headphones:
+        cup_x, cup_y = hl + head_w * 0.17, head_top + head_h * 0.58
+        dark = (40, 42, 52)
+        if design.headphones == "neck":
+            cup_y = head_bottom + head_h * 0.02
+            d.arc((hl + head_w * 0.1, head_bottom - head_h * 0.25, hr - head_w * 0.05, head_bottom + head_h * 0.12), 0, 180,
+                  fill=dark, width=int(U * 0.05))
+        else:
+            d.arc((hl - head_w * 0.02, head_top - head_h * 0.08, hr + head_w * 0.02, head_top + head_h * 1.0), 190, 350,
+                  fill=dark, width=int(U * 0.06))
+        d.rounded_rectangle((cup_x - head_w * 0.1, cup_y - head_h * 0.12, cup_x + head_w * 0.1, cup_y + head_h * 0.12),
+                            radius=head_w * 0.06, fill=dark, outline=INK, width=int(ow * 0.7))
+        d.ellipse((cup_x - head_w * 0.04, cup_y - head_h * 0.05, cup_x + head_w * 0.04, cup_y + head_h * 0.05), fill=design.accent)
 
     # Front arm (over the body)
     front_origin = (mid_x + torso_w * 0.36 + lean, shoulder_y + U * 0.12)

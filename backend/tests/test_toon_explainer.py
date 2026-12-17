@@ -337,3 +337,25 @@ def test_camera_view_matches_pillow_scaling():
         assert view.size == (360, 640) and view.mode == "RGB"
         reference = stage.resize((360, 640), Image.Resampling.BILINEAR, box=box)
         assert max(hi for _lo, hi in ImageChops.difference(view, reference).getextrema()) < 24
+
+
+def test_descriptions_decide_how_people_look():
+    def look(rig, words, **kw):
+        return toon_rig.design_for(CharacterSpec(id="x", name="x", rig_type=rig, appearance_prompt=words, **kw))
+
+    mira = look("child", "cheerful little girl in a yellow frock with two ponytails")
+    assert (mira.outfit, mira.hair, mira.top) == ("frock", "pigtails", (234, 179, 8))  # colour from the words
+    raju = look("gamer", "young teenage male gamer with messy hair, yellow hoodie and black gaming headphones")
+    assert (raju.outfit, raju.hair, raju.headphones, raju.moustache, raju.headwear) == ("hoodie", "messy", "head", False, "none")
+    kabir = look("human", "young man with a blue Nehru jacket over a white shirt", outfit_color="#F8FAFC")
+    assert kabir.outfit == "shirt" and kabir.jacket == (37, 99, 235)
+    chef = look("human", "male chef wearing a white chef apron and tall white hat", outfit_color="#F8FAFC")
+    assert (chef.outfit, chef.headwear, chef.apron, chef.top) == ("coat", "chef", (246, 246, 242), (248, 250, 252))
+    mummy = look("human", "Adult woman wearing a green apron over a saree, hair tied in a neat bun", outfit_color="#16A34A")
+    assert mummy.outfit == "sari" and mummy.hair == "bun" and mummy.apron != mummy.top  # the apron stays visible
+    riya = look("human", "young woman with a red top, denim jeans and a ponytail")
+    assert (riya.outfit, riya.hair, riya.bottom) == ("shirt", "ponytail", (52, 78, 128))
+    assert look("elder", "old sage with a long white beard").beard
+    stage = Image.new("RGB", (540, 960), (200, 200, 200))
+    for d in ("frock pigtails", "hoodie headphones around his neck", "chef hat apron", "racing helmet", "long hair kurta beard man"):
+        toon_rig.draw_toon(stage, 270, 600, 1.2, CharacterSpec(id=d, name="x", appearance_prompt=d), "walk", "happy", "left", 0.3, True, 0.5)
