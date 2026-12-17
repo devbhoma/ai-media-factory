@@ -84,6 +84,23 @@ def test_story_prompt_has_series_cast_and_drawable_and_review_replaces_self_grad
     assert "review:drawable" in weak.quality_flags and any(f.startswith("off_cast:") for f in weak.quality_flags)
 
 
+def test_off_brief_story_ranks_last_and_reviewer_sees_the_topic(db):
+    channel = current_channel(db)
+    topic, _ = _series_topic(db, channel)
+    topic.description = "Chiku hides his homework under the bed and the owl finds it"
+    db.commit()
+    briefs = [_brief("चीकू का होमवर्क", [{"name": "चीकू", "kind": "animal", "description": "d", "role": "lead"}]),
+              _brief("चीकू का रोबोट वेटर", [{"name": "चीकू", "kind": "animal", "description": "d", "role": "lead"}])]
+    ok = {"hook_fast": True, "places_ok": True, "one_lesson": True, "kid_safe": True, "drawable": True, "on_cast": True,
+          "original": True, "score": 70}
+    review = [{"index": 0, **ok, "on_brief": True}, {"index": 1, **ok, "on_brief": False, "score": 95}]
+    model = ScriptedLLM(json.dumps(briefs, ensure_ascii=False), json.dumps(review))
+    stories = {s.title: s for s in generate_for_topic(db, channel, topic, 2, llm=model)["stories"]}
+    assert json.loads(model.calls[1][1])["topic"]["brief"].startswith("Chiku hides")
+    kept, drifted = stories["चीकू का होमवर्क"], stories["चीकू का रोबोट वेटर"]
+    assert "review:on_brief" in drifted.quality_flags and drifted.priority_score < kept.priority_score
+
+
 def test_review_unavailable_keeps_self_estimate(db):
     channel = current_channel(db)
     topic, _ = _series_topic(db, channel)
@@ -96,7 +113,7 @@ def test_review_unavailable_keeps_self_estimate(db):
 def test_review_scoring_and_flags():
     review = normalize_review({"hook_fast": True, "places_ok": True, "one_lesson": True, "kid_safe": False, "drawable": True,
                                "on_cast": True, "original": True, "score": 90})
-    assert review["failed"] == ["safe for kids"] and review["score"] == pytest.approx(0.65 * 6 / 7 * 100 + 0.35 * 90, abs=0.1)
+    assert review["failed"] == ["safe for kids"] and review["score"] == pytest.approx(0.65 * 7 / 8 * 100 + 0.35 * 90, abs=0.1)
     assert review_flags(review, made_for_kids=True) == ["kids:reviewer"]
     assert review_flags(review, made_for_kids=False) == []
 

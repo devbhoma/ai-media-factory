@@ -512,7 +512,8 @@ def generate_for_topic(
         try:
             reviews = review_briefs(reviewer, accepted, made_for_kids=bool(channel.made_for_kids),
                                     cast=[c.name for c in cast], drawable=drawable_vocabulary(effective_type) if rule else None,
-                                    on_usage=on_usage) or reviews
+                                    on_usage=on_usage,
+                                    topic={"title": topic.title, "brief": topic.description or topic.angle or ""}) or reviews
         finally:
             close = getattr(reviewer, "close", None)
             if close and llm == "auto":
@@ -566,6 +567,9 @@ def generate_for_topic(
             # Same kind of problem solved the same way as a recent episode: still usable, ranked lower.
             story.priority_score = round(max(0.0, story.priority_score - meaning.REPEAT_PENALTY), 2)
             story.score_breakdown = {**story.score_breakdown, "repeat_shape": story.shape}
+        if review and not review["checks"].get("on_brief", True):
+            # A story that wandered off what the topic asked for ranks below every one that kept to it.
+            story.priority_score = round(max(0.0, story.priority_score - OFF_BRIEF_PENALTY), 2)
         if overrides:
             story.score_breakdown = {**story.score_breakdown, "language_suggestion": {"language": language, "reason": language_reason}}
         story.quality_flags = quality_flags(story, channel) + review_flags(review, made_for_kids=bool(channel.made_for_kids))
@@ -584,6 +588,9 @@ def generate_for_topic(
         db.refresh(story)
         _emit_story(db, story, "created")
     return {"stories": stories, "skipped": skipped, "cost_usd": cost, "stopped": stopped}
+
+
+OFF_BRIEF_PENALTY = 30.0
 
 
 def _previous_episodes(db, channel_id: uuid.UUID, series_id, limit: int = 6) -> list[dict]:

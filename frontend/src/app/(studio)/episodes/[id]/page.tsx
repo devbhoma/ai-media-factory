@@ -16,7 +16,7 @@ type ScriptInfo = { id: string; status: string; title: string; updated_at: strin
 
 const CHECKS: Record<string, string> = {
   hook_fast: "Hook in 2 seconds", places_ok: "At most two places", one_lesson: "One lesson", kid_safe: "Safe for kids",
-  drawable: "Can be drawn", on_cast: "Uses the cast", original: "Original",
+  drawable: "Can be drawn", on_cast: "Uses the cast", original: "Original", on_brief: "Follows the topic",
 };
 
 function stageFor(story: Story): Stage {

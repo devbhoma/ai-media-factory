@@ -19,6 +19,7 @@ from app.modules.video_types import default_render_config, get_pipeline_spec
 from app.modules.video_types.story_planner import plan_story_assets
 from app.realtime import EventType, build_event, publish_event
 from app.schemas.script import NarrationLanguage, ScriptPayload
+from app.modules.script_generation.lint import lint_script
 from app.textutil import BLOCKLIST, contains_devanagari, foreign_letters
 
 logger = logging.getLogger(__name__)
@@ -621,16 +622,30 @@ def _emit_script_status_changed(script: Script, episode: Episode | None) -> None
         )
 
 
+DISCARDABLE_STATES = {"draft", "script_approved", "qc_failed", "qc_passed", "approved_for_upload"}
+
+
 def reject_script(db, script_id: uuid.UUID) -> Script:
     channel = current_channel(db)
     script = _script(db, channel.id, script_id)
     if script.status not in {"draft", "approved"}:
         raise AppError("This script is already closed", 409)
     episode = _episode_for_script(db, script.id)
-    if episode and episode.state not in {"draft", "script_approved", "qc_failed"}:
+    job = None
+    if episode is not None:
+        from app.models import PublishingJob
+
+        job = db.scalars(select(PublishingJob).where(PublishingJob.episode_id == episode.id)).first()
+    # A finished video can still be thrown away until its upload starts: nothing of it is on YouTube yet.
+    if episode and episode.state not in DISCARDABLE_STATES:
         raise AppError("This video has already moved past review", 409)
+    if job is not None and (job.youtube_video_id or job.status == "uploading"):
+        raise AppError("This video is already uploading or on YouTube; remove it there instead", 409)
     script.status = "rejected"
     script.updated_at = utcnow()
+    if job is not None:
+        job.status = "cancelled"
+        job.detail = "Discarded before upload"
     if episode:
         episode.state = "rejected"
     topic = db.get(TopicIdea, script.topic_id)
@@ -818,6 +833,7 @@ def _from_model(
         user = json.dumps({**json.loads(user), "written_script": written}, ensure_ascii=False)
     last_error = "The model did not return a valid script"
     result = None
+    linted, linted_count = None, 0
     for _attempt in range(2):
         prompt = user if result is None else user + f"\n\nThe previous JSON failed validation: {last_error}. Return corrected JSON."
         report(("directing" if written is not None else "writing") if result is None else "revising")
@@ -865,7 +881,17 @@ def _from_model(
         elif language == "en" and all(hindi_lines):
             last_error = "Write the spoken beats in English."
         else:
+            problems = lint_script(parsed, language)
+            if problems and linted is None:
+                # One more pass to fix them; if the second draft is worse, the first one is kept.
+                linted, linted_count = parsed, len(problems)
+                last_error = "Fix these script problems: " + " ".join(problems[:6])
+                continue
+            if linted is not None and len(problems) > linted_count:
+                return linted.model_dump()
             return parsed.model_dump()
+    if linted is not None:
+        return linted.model_dump()
     raise AppError(f"Script generation failed: {last_error}")
 
 

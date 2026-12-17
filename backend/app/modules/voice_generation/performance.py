@@ -88,8 +88,12 @@ def plan_episode_voice(
     beats_lines: list[tuple[str, list]] = []
     speakers: set[str] = set()
     cast_ids = {c.id for c in payload.characters}
+    by_name = {" ".join(c.name.lower().split()): c.id for c in payload.characters}
     for scene in payload.scenes:
-        lines = list(scene.lines)
+        # A line whose speaker is the character's name rather than its id is still that character's line.
+        lines = [line if line.speaker in cast_ids or line.speaker == NARRATOR
+                 else line.model_copy(update={"speaker": by_name.get(" ".join(line.speaker.lower().split()), line.speaker)})
+                 for line in scene.lines]
         joined = " ".join(line.text for line in lines)
         # Use the attributed lines only while they still say what the (possibly edited) narration says.
         if lines and _normalize(joined) == _normalize(scene.narration):

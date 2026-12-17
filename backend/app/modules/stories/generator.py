@@ -6,7 +6,7 @@ import zlib
 
 from app.integrations.llm import extract_json
 
-STORY_PROMPT_VERSION = "story-v3"
+STORY_PROMPT_VERSION = "story-v4"
 
 STORY_SYSTEM = (
     "You are the story developer for an original animated YouTube channel. Given one reusable topic, write "
@@ -18,7 +18,10 @@ STORY_SYSTEM = (
     "estimated_duration_s, target_audience, suggested_production {production_style, visual_style, character_types}, "
     "content_nature (fiction|factual|mixed), engagement_estimate (0-100, your honest prediction), engagement_rationale, "
     "language (hi|en: the language in production_preferences unless this premise clearly works better in the other one, for example English wordplay or a global tech topic), language_reason (empty when you keep the default). "
-    "Rules: every story needs a different premise, cast and setting from each other and from avoid_titles. "
+    "Rules: every story needs a different take from each other and from avoid_titles. "
+    "TOPIC BRIEF: when topic_description describes a specific situation (who, what goes wrong, the joke), every story "
+    "tells exactly that situation with those people; vary the turns, jokes and payoff, never swap in a different "
+    "premise, place or main character. Only an open topic (a theme with no situation) asks for different premises. "
     "Invent 100% original characters and worlds. Never use trademarked games, franchises, brands, real celebrities, "
     "or copyrighted characters, music, or assets. Follow the production preferences, storytelling styles, character "
     "preferences, duration and audience exactly. For factual or educational topics only state well-established facts and "

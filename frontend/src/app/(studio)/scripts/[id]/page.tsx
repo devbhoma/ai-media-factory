@@ -842,6 +842,15 @@ export default function ScriptEditorPage() {
             </div>
           ) : null}
 
+          {script.lint?.length ? (
+            <div className="rounded-2xl border border-warn/30 bg-[#fff6e8] p-3 text-sm">
+              <p className="font-semibold">Check before approving</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5">
+                {script.lint.map((problem) => <li key={problem}>{problem}</li>)}
+              </ul>
+            </div>
+          ) : null}
+
           {payload.fact_claims.length ? (
             <label className="flex items-start gap-2 rounded-2xl border border-warn/30 bg-[#fff6e8] p-3 text-sm">
               <input type="checkbox" disabled={locked} checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />

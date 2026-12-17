@@ -55,6 +55,7 @@ const CHECK_LABELS: Record<string, string> = {
   drawable: "Uses only what the animation can draw",
   on_cast: "Uses the series cast",
   original: "Original idea",
+  on_brief: "Tells the story the topic asked for",
 };
 
 export default function StoryDetailPage() {

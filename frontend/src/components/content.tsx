@@ -486,6 +486,7 @@ export function flagLabel(flag: string) {
   if (flag === "review:drawable") return "Needs things the animation can't draw";
   if (flag === "review:on_cast") return "Doesn't use the series cast";
   if (flag === "review:original") return "Reviewer: too close to a known story";
+  if (flag === "review:on_brief") return "Drifted away from what the topic asked for";
   if (flag.startsWith("language:")) return `Words in the wrong script (fixed when the script is written): ${flag.slice("language:".length)}`;
   if (flag.startsWith("off_cast:")) return `Extra characters outside the cast: ${flag.slice("off_cast:".length)}`;
   if (flag.startsWith("kids:")) return `Not suitable for a kids channel: ${flag.slice("kids:".length)}`;

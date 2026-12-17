@@ -95,6 +95,15 @@ def topic_out(topic: TopicIdea) -> dict:
     }
 
 
+def _lint(payload: dict | None) -> list[str]:
+    from app.modules.script_generation.lint import lint_script
+
+    try:
+        return lint_script(payload or {})
+    except Exception:  # an older or hand-edited payload that no longer validates has nothing to lint
+        return []
+
+
 def script_out(script: Script, episode: Episode | None = None) -> dict:
     return {
         "id": str(script.id),
@@ -108,6 +117,7 @@ def script_out(script: Script, episode: Episode | None = None) -> dict:
         "render_config": getattr(script, "render_config", None) or {},
         "facts_acknowledged": script.facts_acknowledged,
         "payload": script.payload,
+        "lint": _lint(script.payload),
         "episode_id": str(episode.id) if episode else None,
         "episode_state": episode.state if episode else None,
         "created_at": iso(script.created_at),
