@@ -1,6 +1,6 @@
 """Phase 2: the Toon explainer template's characters, captions, transitions and voices."""
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 from app.core.config import get_settings
 from app.modules.video_rendering.captions import BeatTiming, word_chunks
@@ -28,7 +28,8 @@ def test_toon_design_is_stable_and_follows_the_spec():
     assert girl.height < dadi.height
     # A form of address is not part of the name: "Sharma ji" is not read as a woman's name.
     assert toon_rig.design_for(CharacterSpec(id="s", name="Sharma ji", rig_type="human")).gender == "male"
-    assert not toon_rig.supports(CharacterSpec(id="b", name="Bholu", rig_type="bear"))
+    assert toon_rig.supports(CharacterSpec(id="b", name="Bholu", rig_type="bear"))  # animals are toons too
+    assert not toon_rig.supports(CharacterSpec(id="r", name="Botu", rig_type="robot"))
 
 
 def test_toon_draws_every_pose_and_mirrors():
@@ -281,3 +282,58 @@ def test_long_callouts_fit_inside_the_frame(tmp_path):
     sprites = word_captions.render_sprites(get_settings().resolved_ffmpeg, word_captions._jobs(plan), fonts, tmp_path)
     box = word_captions.CaptionPainter(plan, sprites, 540, 960)._callout(label)
     assert box.width <= 540 * 0.9
+
+
+def test_animal_cast_is_drawn_as_toons():
+    from app.modules.video_rendering.engines import toon_animals
+
+    owl = CharacterSpec(id="c-e46e13", name="उल्लू दादी", rig_type="owl", skin_color="#F2C9A5", outfit_color="#6B7280",
+                        accessory="glasses", appearance_prompt="wise grey owl with round glasses")
+    design = toon_animals.animal_design(owl)
+    assert design.fur == (107, 114, 128) and design.glasses and design.elder  # grey, not the human skin default
+    monkey = CharacterSpec(id="m", name="चीकू", rig_type="monkey", skin_color="#8B5A2B", outfit_color="#DC2626", accessory="scarf")
+    assert toon_animals.animal_design(monkey).clothing == "scarf"
+    assert toon_animals.animal_design(monkey) == toon_animals.animal_design(monkey)
+    for species in toon_animals.SPECIES:
+        for facing in ("right", "left"):
+            stage = Image.new("RGB", (540, 960), (200, 200, 200))
+            toon_rig.draw_toon(stage, 270, 600, 1.4, CharacterSpec(id=species, name=species, rig_type=species), "talk",
+                               "excited", facing, 0.5, True, 0.6)
+            box = ImageChops.difference(stage, Image.new("RGB", stage.size, (200, 200, 200))).getbbox()
+            assert box is not None and box[0] < 270 < box[2], (species, facing)  # drawn around its x
+
+
+def test_toons_stay_fast_enough_for_long_videos():
+    """A 45 s Short has 1350 frames per actor; the faster shrink keeps a toon well under 20 ms."""
+    import time
+
+    stage = Image.new("RGB", (1458, 2592), (200, 200, 200))
+    for spec in (_girl(), CharacterSpec(id="e", name="हाथी", rig_type="elephant")):
+        start = time.perf_counter()
+        for i in range(20):
+            toon_rig.draw_toon(stage, 700, 1700, 1.92, spec, "talk", "happy", "left", i / 30, True, 0.5)
+        assert (time.perf_counter() - start) / 20 < 0.04, spec.rig_type
+
+
+def test_toon_poses_are_reused_within_an_animation_tick():
+    """Poses change 12 times a second; frames within one tick reuse the drawing but still move."""
+    toon_rig._SPRITES.clear()
+    spec = CharacterSpec(id="b", name="Bholu", rig_type="bear")
+    first, second = Image.new("RGB", (540, 960), (200, 200, 200)), Image.new("RGB", (540, 960), (200, 200, 200))
+    toon_rig.draw_toon(first, 270, 600, 1.0, spec, "walk", "happy", "right", 0 / 30, False)
+    toon_rig.draw_toon(second, 280, 600, 1.0, spec, "walk", "happy", "right", 2 / 30, False)  # same tick, moved 10 px
+    assert len(toon_rig._SPRITES) == 1
+    assert ImageChops.difference(first.crop((0, 0, 530, 960)), second.crop((10, 0, 540, 960))).getbbox() is None
+    toon_rig.draw_toon(second, 280, 600, 1.0, spec, "walk", "happy", "right", 3 / 30, False)  # next tick: new pose
+    assert len(toon_rig._SPRITES) == 2
+
+
+def test_camera_view_matches_pillow_scaling():
+    from app.modules.video_rendering.engines.puppet_2d import camera_view
+
+    stage = Image.radial_gradient("L").resize((600, 1000)).convert("RGB")
+    for box in ((20, 40, 520, 929), (0, 0, 300, 533), (10, 10, 370, 650)):
+        view = camera_view(stage, box, (360, 640))
+        assert view.size == (360, 640) and view.mode == "RGB"
+        reference = stage.resize((360, 640), Image.Resampling.BILINEAR, box=box)
+        assert max(hi for _lo, hi in ImageChops.difference(view, reference).getextrema()) < 24

@@ -7,13 +7,15 @@ CharacterSpec (and a stable hash of its id), so the same character is identical 
 every episode while different characters look different.
 
 Each character is drawn on its own transparent layer at 2x and scaled down (smooth edges), always facing
-right; facing left mirrors the layer. Animals, robots and other non-human rigs keep the classic drawing.
+right; facing left mirrors the layer. Animals are drawn in the same style by toon_animals.py; robots and
+other rigs keep the classic drawing. Poses change at ANIM_FPS and each drawing is reused within its tick.
 """
 
 from __future__ import annotations
 
 import math
 import zlib
+from collections import OrderedDict
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -28,7 +30,9 @@ SS = 2  # supersampling factor
 
 
 def supports(spec: CharacterSpec) -> bool:
-    return spec.rig_type in HUMAN_RIGS
+    from app.modules.video_rendering.engines.toon_animals import ANIMAL_RIGS
+
+    return spec.rig_type in HUMAN_RIGS or spec.rig_type in ANIMAL_RIGS
 
 
 def _rgb(value: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -172,19 +176,71 @@ def _limb(origin, upper: float, fore: float, a1: float, a2: float, facing_sign: 
 
 
 @lru_cache(maxsize=64)
-def _shadow(width: int, height: int) -> Image.Image:
+@lru_cache(maxsize=64)
+def _shadow(width: int, height: int) -> Image.Image:  # cached: the blur is costly; callers only paste it
     layer = Image.new("RGBA", (width * 2, height * 4), (0, 0, 0, 0))
     ImageDraw.Draw(layer).ellipse((width // 2, height * 3 // 2, width * 3 // 2, height * 5 // 2), fill=(10, 8, 12, 110))
     return layer.filter(ImageFilter.GaussianBlur(max(2, height // 2)))
 
 
+ANIM_FPS = 12  # poses change 12 times a second ("on twos", like hand-drawn cartoons); positions move every frame
+_SPRITES: OrderedDict = OrderedDict()
+_SPRITES_MAX = 96
+
+
+@dataclass(frozen=True)
+class Sprite:
+    """One drawn pose of a character, already shrunk and mirrored, ready to paste at any position."""
+
+    image: Image.Image | None
+    ox: int  # offset of `image` inside its box
+    oy: int
+    box_w: int
+    lift: float  # box top sits `lift` px above the feet
+    feet: float  # feet sit `feet` px below the given y
+    shadow: Image.Image
+
+
 def draw_toon(stage: Image.Image, cx: float, cy: float, scale: float, spec: CharacterSpec, pose: str,
               expression: str, facing: str, t: float, talking: bool, mouth_open: float = 0.0,
               heads: tuple[str, ...] = ("bean", "round", "pill")) -> None:
-    """Draw one toon character standing with its feet near (cx, cy + 1.2 unit) on `stage` (RGB or RGBA)."""
+    """Draw one toon character standing with its feet near (cx, cy + 1.2 unit) on `stage` (RGB or RGBA).
 
+    The drawing is reused while nothing about the pose changes within one animation tick, so a character
+    costs one draw per tick instead of one per frame."""
+
+    tick = math.floor(t * ANIM_FPS + 1e-6) / ANIM_FPS
+    mouth = round(mouth_open * 4) / 4 if talking else 0.0
+    key = (repr(spec), heads, stage.size, round(scale, 4), pose, expression, facing, tick, talking, mouth)
+    sprite = _SPRITES.get(key)
+    if sprite is None:
+        sprite = toon_sprite(stage.size, scale, spec, pose, expression, facing, tick, talking, mouth, heads)
+        _SPRITES[key] = sprite
+        if len(_SPRITES) > _SPRITES_MAX:
+            _SPRITES.popitem(last=False)
+    paste_sprite(stage, sprite, cx, cy)
+
+
+def paste_sprite(stage: Image.Image, sprite: Sprite, cx: float, cy: float) -> None:
+    feet_y = cy + sprite.feet
+    sx, sy = sprite.shadow.size
+    stage.paste(sprite.shadow, (int(cx - sx / 2), int(feet_y - sy / 2)), sprite.shadow)
+    if sprite.image is not None:
+        left, top = int(cx - sprite.box_w / 2), int(feet_y - sprite.lift)
+        stage.paste(sprite.image, (left + sprite.ox, top + sprite.oy), sprite.image)
+
+
+def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: str, expression: str, facing: str,
+                t: float, talking: bool, mouth_open: float = 0.0,
+                heads: tuple[str, ...] = ("bean", "round", "pill")) -> Sprite:
+    """Draw one pose of a character for a stage of `size`."""
+
+    if spec.rig_type not in HUMAN_RIGS:  # animals: same style and skeleton, their own ears, muzzle and tail
+        from app.modules.video_rendering.engines.toon_animals import animal_sprite
+
+        return animal_sprite(size, scale, spec, pose, expression, facing, t, talking, mouth_open)
     design = design_for(spec, heads)
-    unit = min(stage.size) * 0.112 * scale * design.height
+    unit = min(size) * 0.112 * scale * design.height
     box_w, box_h = int(unit * 3.4), int(unit * 3.6)
     U = unit * SS
     layer = Image.new("RGBA", (box_w * SS, box_h * SS), (0, 0, 0, 0))
@@ -417,13 +473,23 @@ def draw_toon(stage: Image.Image, cx: float, cy: float, scale: float, spec: Char
     hr_ = U * 0.085
     d.ellipse((hx - hr_, hy - hr_, hx + hr_, hy + hr_), fill=skin, outline=INK, width=int(ow * 0.8))
 
-    # Smooth down, mirror for left, and place with feet on (cx, ground)
-    small = layer.resize((box_w, box_h), Image.Resampling.LANCZOS)
-    if facing == "left":
+    return make_sprite(layer, box_w, box_h, unit, shadow, facing == "left")
+
+
+def make_sprite(layer: Image.Image, box_w: int, box_h: int, unit: float, shadow: Image.Image, mirror: bool) -> Sprite:
+    """Shrink the supersampled drawing (mirrored when facing left) into a sprite whose feet are at the box floor.
+
+    Only the drawn area is shrunk, with a 2x box average: the same smooth edges as a Lanczos resize of the
+    whole box, at a fraction of the cost (the resize was most of a toon's frame time)."""
+
+    lift, feet = box_h - unit * 0.25, unit * 1.2
+    bbox = layer.getbbox()  # an RGBA image's box is where it is not transparent
+    if bbox is None:
+        return Sprite(None, 0, 0, box_w, lift, feet, shadow)
+    x0, y0, x1, y1 = (bbox[0] // SS) * SS, (bbox[1] // SS) * SS, -(-bbox[2] // SS) * SS, -(-bbox[3] // SS) * SS
+    small = layer.crop((x0, y0, x1, y1)).reduce(SS)
+    ox, oy = x0 // SS, y0 // SS
+    if mirror:
         small = ImageOps.mirror(small)
-    feet_y = cy + unit * 1.2
-    left = int(cx - box_w / 2)
-    top_y = int(feet_y - (box_h - unit * 0.25))
-    sx, sy = shadow.size
-    stage.paste(shadow, (int(cx - sx / 2), int(feet_y - sy / 2)), shadow)
-    stage.paste(small, (left, top_y), small)
+        ox = box_w - ox - small.width
+    return Sprite(small, ox, oy, box_w, lift, feet, shadow)
