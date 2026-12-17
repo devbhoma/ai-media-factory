@@ -392,3 +392,20 @@ def test_comedy_sound_effects_are_understood_and_synthesised():
     for name in ("boing", "slide_whistle", "rimshot", "record_scratch", "sad_trombone", "crickets", "honk"):
         samples = sfx._synth_sfx(name)
         assert 0.2 < len(samples) / SAMPLE_RATE < 3 and 0.2 < max(abs(v) for v in samples) <= 1.0, name
+
+
+def test_props_follow_their_actor_when_the_cast_is_staged_large():
+    from app.modules.video_types.scene_director import _FEET_UNITS, _UNIT, foreground_staging, stage_in_foreground
+
+    data = {"template": {"spec": {"characters": {"source": "procedural_rig"}, "places": {"source": "flat_stage"}}}}
+    assert foreground_staging(data)
+    scene = {"actors": [{"character_id": "a", "x": 0.3, "y": 0.7, "pose": "sit"}, {"character_id": "b", "x": 0.7, "y": 0.7}],
+             "props": [{"kind": "desk", "from_x": 0.4, "from_y": 0.64, "to_x": 0.4, "to_y": 0.64},
+                       {"kind": "cup", "from_x": 0.72, "from_y": 0.3, "to_x": 0.72, "to_y": 0.3}]}
+    stage_in_foreground(scene, data)
+    a, b = sorted(scene["actors"], key=lambda x: x["x"])
+    desk, cup = scene["props"]
+    unit = _UNIT * (9 / 16) * a["scale"]
+    assert desk["scale"] > 1.5 and cup["scale"] > 1.5  # grown with the cast
+    assert abs(desk["from_y"] + 64 / 1450 * (9 / 16) * desk["scale"] - (a["y"] + _FEET_UNITS * unit)) < 0.01  # legs on the floor
+    assert b["y"] - 0.6 * unit - 1e-3 <= cup["from_y"] <= b["y"] + 0.6 * unit + 1e-3  # in reach, not above the head

@@ -87,7 +87,7 @@ def design_for(spec: CharacterSpec, heads: tuple[str, ...] = ("bean", "round", "
     gender = _gender(spec)
     words = _look_words(spec)
     said = bool(words.strip())
-    skin = _rgb(spec.skin_color, (198, 134, 66))
+    skin = natural_skin(_rgb(spec.skin_color, (198, 134, 66)))
     top = _rgb(spec.outfit_color or spec.color, (59, 130, 246))
     accent = _rgb(spec.accent, (230, 92, 50))
     costume = spec.costume
@@ -203,6 +203,17 @@ _COLOURS = {
     "पीला": (234, 179, 8), "नीला": (37, 99, 235), "नीली": (37, 99, 235), "हरा": (22, 163, 74), "हरी": (22, 163, 74),
     "गुलाबी": (236, 72, 153), "सफ़ेद": (246, 246, 242), "सफेद": (246, 246, 242),
 }
+
+
+_SKIN_TONES = ((255, 226, 204), (246, 208, 177), (234, 190, 150), (224, 172, 120), (198, 134, 66), (160, 102, 56),
+               (120, 76, 44), (88, 56, 36))
+
+
+def natural_skin(rgb: tuple[int, int, int]) -> tuple[int, int, int]:
+    """A person's skin in a natural tone: a script's "#FCD34D" (yellow) becomes the nearest real skin tone."""
+
+    nearest = min(_SKIN_TONES, key=lambda tone: sum((a - b) ** 2 for a, b in zip(tone, rgb)))
+    return tuple(rgb) if sum((a - b) ** 2 for a, b in zip(nearest, rgb)) <= 30 ** 2 else nearest
 
 
 def _look_words(spec: CharacterSpec) -> str:

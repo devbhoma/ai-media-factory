@@ -262,7 +262,9 @@ class CaptionPainter:
                 if alpha < 0.999:
                     box = box.copy()
                     box.putalpha(box.getchannel("A").point(lambda a, k=alpha: int(a * k)))
-                y = int(self.h * (0.22 if self.plan.y > 0.4 else 0.8))
+                # Callouts keep clear of the captions: high up for bottom/middle captions, above top captions
+                # (the bottom of a frame is where large characters stand)
+                y = int(self.h * (0.22 if self.plan.y > 0.4 else 0.085))
                 frame.paste(box, (self.w // 2 - box.width // 2, y - box.height // 2), box)
         event = None
         for k in range(len(self.events)):

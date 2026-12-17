@@ -1,5 +1,5 @@
 slug: doodle_comedy
-version: 1
+version: 2
 name: "Doodle sketch comedy"
 description: "Everyday sitcom moments in pencil doodles: a near-empty pastel set, big googly-eyed reactions, quick dialogue and a punchline with a comedy sound. Fast to render, no pictures needed."
 tags: [comedy, hand-drawn, dialogue, fast]
@@ -37,7 +37,7 @@ spec:
     effects: [sweat_drop, speed_lines]
   text:
     captions: word_pop
-    caption_position: bottom
+    caption_position: top
     callouts: [label_pill]
   audio:
     narration: true

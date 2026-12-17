@@ -1136,7 +1136,7 @@ def draw_prop(draw: ImageDraw.ImageDraw, prop: PropBeat, sw: int, sh: int, pct: 
     x = (prop.from_x + (prop.to_x - prop.from_x) * local) * sw
     y = (prop.from_y + (prop.to_y - prop.from_y) * local) * sh + arc_y
     ink = (24, 26, 32)
-    s = min(sw, sh) / 1450.0  # crisp resolution-adaptive scale
+    s = min(sw, sh) / 1450.0 * prop.scale  # crisp resolution-adaptive scale; staging grows props with the cast
 
     if prop.kind == "stethoscope":
         # Curved dark tube + metallic silver chestpiece

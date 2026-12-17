@@ -321,7 +321,7 @@ def foreground_staging(data: dict[str, Any]) -> bool:
     so characters stand large on the near floor instead of small somewhere mid-picture."""
     spec = (data.get("template") or {}).get("spec") or {}
     return ((spec.get("characters") or {}).get("source") == "procedural_rig"
-            and (spec.get("places") or {}).get("source") == "generated_plate")
+            and (spec.get("places") or {}).get("source") in {"generated_plate", "flat_stage"})
 
 
 _CHAR_HEIGHT_UNITS = 3.3  # a standing character is ~3.3 units tall (see engines/toon_rig.py)
@@ -345,6 +345,7 @@ def stage_in_foreground(scene: dict[str, Any], data: dict[str, Any], *, height_f
     scale = _clamp(max(1.0, height_frac / (_CHAR_HEIGHT_UNITS * _UNIT * ratio)) * crowd, 0.35, 2.2)
     feet_offset = _FEET_UNITS * _UNIT * ratio * scale
     ordered = sorted(actors, key=lambda a: float(a.get("x", 0.5)))
+    before = {id(a): (float(a.get("x", 0.5)), float(a.get("y", 0.72))) for a in ordered}
     for index, actor in enumerate(ordered):
         feet = floor - (0.025 if index % 2 else 0.0)  # a little depth between neighbours
         airborne = actor.get("pose") in {"fly", "jump", "climb"}
@@ -367,6 +368,37 @@ def stage_in_foreground(scene: dict[str, Any], data: dict[str, Any], *, height_f
     walkers = [a for a in ordered if str(a.get("character_id")) not in riders]
     _clear_of_vehicles(walkers, scene.get("props") or [], [a for a in ordered if a not in walkers])
     _keep_apart_and_in_frame(sorted(walkers, key=lambda a: float(a.get("x", 0.5))), scale)
+    for prop in scene.get("props") or []:
+        if isinstance(prop, dict) and prop.get("kind") not in ENTITY_BY_KIND:
+            _follow_staged_actor(prop, ordered, before, scale, ratio)
+
+
+_FURNITURE_LEGS = {"desk": 64, "chair": 50}
+_HELD = frozenset({"phone", "cup", "book", "apple", "food", "key", "bottle", "paper", "pencil", "clipboard", "carrot",
+                   "medicine", "bag", "ball", "box", "gift", "coin", "flower", "laptop", "basket", "umbrella", "bandage"})  # leg length in the prop drawing's units (1/1450 of the stage's short side)
+
+
+def _follow_staged_actor(prop: dict[str, Any], actors: list[dict[str, Any]], before: dict, scale: float,
+                         ratio: float) -> None:
+    """A hand-held or furniture prop (phone, book, desk) was placed next to an actor at its old size: keep it
+    beside the same actor after staging, grown by the same factor, so it is not left floating at face height.
+    Furniture stands on that actor's floor."""
+    grow = min(scale, 1.8)
+    legs = _FURNITURE_LEGS.get(str(prop.get("kind")))
+    for end in ("from", "to"):
+        px, py = float(prop.get(f"{end}_x", 0.5)), float(prop.get(f"{end}_y", 0.62))
+        actor = min(actors, key=lambda a: abs(before[id(a)][0] - px))
+        ox, oy = before[id(actor)]
+        nx, ny = float(actor.get("x", ox)), float(actor.get("y", oy))
+        prop[f"{end}_x"] = round(_clamp(nx + (px - ox) * grow, 0.04, 0.96), 3)
+        prop[f"{end}_y"] = round(_clamp(ny + (py - oy) * grow, 0.05, 0.95), 3)
+        unit = _UNIT * ratio * scale
+        if legs:
+            feet = ny + _FEET_UNITS * unit
+            prop[f"{end}_y"] = round(_clamp(feet - legs / 1450 * ratio * grow, 0.05, 0.95), 3)
+        elif str(prop.get("kind")) in _HELD:  # in reach of the hands: between the chest and the hips
+            prop[f"{end}_y"] = round(_clamp(float(prop[f"{end}_y"]), ny - 0.6 * unit, ny + 0.6 * unit), 3)
+    prop["scale"] = round(_clamp(float(prop.get("scale") or 1.0) * grow, 0.3, 3.0), 3)
 
 
 def _clear_of_vehicles(actors: list[dict[str, Any]], props: list, riders: list[dict[str, Any]] | None = None) -> None:

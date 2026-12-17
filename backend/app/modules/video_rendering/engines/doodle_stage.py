@@ -68,9 +68,9 @@ def doodle_stage(bg: StageBackground | None, width: int, height: int, look: dict
     rng = random.Random(zlib.crc32(f"{bg.id}|{bg.theme}".encode()))
     wall, floor = _palette(look, bg.id)
     night = bg.time_of_day in {"night", "evening"} or any(w in theme for w in _NIGHT)
-    if night:
-        wall = tuple(int(c * 0.62) for c in wall)
-        floor = tuple(int(c * 0.7) for c in floor)
+    if night:  # dusk blue, still pastel: a night set should not turn muddy grey
+        wall = tuple(int(c * 0.55 + d * 0.45) for c, d in zip(wall, (92, 104, 156)))
+        floor = tuple(int(c * 0.6 + d * 0.4) for c, d in zip(floor, (110, 112, 150)))
     indoor = any(w in theme for w in _INDOOR)
     img = Image.new("RGB", (width, height), wall)
     d = ImageDraw.Draw(img)
