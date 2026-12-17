@@ -735,6 +735,9 @@ class ScriptPayload(BaseModel):
     render_config: RenderConfig | None = None
     # The video template pinned when the script was drafted: {id, slug, name, version, engine, level, reason, spec}.
     template: dict | None = None
+    # This video's palette and light inside the template (templates/director.py), pinned once chosen so the
+    # storyboard and the render paint the same places.
+    look: dict | None = None
     visual_style: str = Field(default="", max_length=240)
     music_mood: str = Field(default="upbeat_curious", max_length=60)
     story_arc: StoryArc | None = None

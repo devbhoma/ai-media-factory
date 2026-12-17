@@ -1,5 +1,6 @@
 """Phase B: autopilot loop, release gate, publish slots, fact check, inbox and one-step actions."""
 
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -193,3 +194,19 @@ def test_schedule_endpoint(client, db, tmp_path, fake_publish):
     schedule = client.get("/api/schedule", headers=headers).json()
     assert schedule["entries"][0]["episode_id"] == str(episode.id) and schedule["entries"][0]["scheduled"]
     assert schedule["free_slots"] and schedule["free_slots"][0] != schedule["entries"][0]["when"]
+
+
+def test_scripts_waiting_for_review_come_with_a_storyboard(db):
+    from app.modules.video_rendering.storyboard import read_storyboard
+
+    channel = current_channel(db)
+    ensure_topic_catalog(db, channel)
+    _autopilot(db, channel, max_topics_per_run=6, max_scripts_per_run=1, max_renders_per_run=0,
+               auto_approve_min_score=0, auto_produce=False)
+    run, _ = automation.start_run(db, channel)
+    run = automation.execute_run(db, run.id, llm=None, research=False)
+    assert run.status == "completed", run.error
+    drafted = run.summary["scripts_drafted"]
+    assert drafted and run.summary["storyboards_built"] == drafted
+    board = read_storyboard(db, uuid.UUID(drafted[0]))
+    assert board["scenes"] and any(shot["picture"] for scene in board["scenes"] for shot in scene["shots"])

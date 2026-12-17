@@ -118,3 +118,32 @@ export function Storyboard({ scriptId, version }: { scriptId: string; version: s
     </section>
   );
 }
+
+/** One picture per scene, small: what a reviewer sees before approving a script (nothing until a storyboard exists). */
+export function StoryboardStrip({ scriptId, limit = 6 }: { scriptId: string; limit?: number }) {
+  const [board, setBoard] = useState<Board | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api<Board>(`/api/scripts/${scriptId}/storyboard`)
+      .then((next) => { if (alive) setBoard(next); })
+      .catch(() => { if (alive) setBoard(null); });
+    return () => { alive = false; };
+  }, [scriptId]);
+
+  const frames = (board?.scenes || [])
+    .map((scene) => ({ scene, shot: scene.shots.find((shot) => shot.picture) }))
+    .filter((item) => item.shot)
+    .slice(0, limit);
+  if (!frames.length) return null;
+  return (
+    <div className="mt-3 flex gap-1.5 overflow-x-auto pb-1" aria-label="Storyboard">
+      {frames.map(({ scene, shot }) => (
+        <div key={scene.index} className="w-16 shrink-0" title={scene.lines.map((line) => line.text).join(" ")}>
+          <AuthedImage path={`/api/scripts/${scriptId}/storyboard/${shot!.picture}`} alt={`Scene ${scene.index + 1}`}
+            version={board?.built_at} className="aspect-[9/16] w-full rounded-md border border-line object-cover" />
+        </div>
+      ))}
+    </div>
+  );
+}

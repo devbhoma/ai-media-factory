@@ -31,3 +31,19 @@ def choose_look(spec: dict, seed_text: str, recent: list[dict], *, locked: dict 
     return {"style": "template", "style_text": style_text,
             "palette": free_palettes[seed % len(free_palettes)],
             "lighting": free_light[(seed // 7) % len(free_light)], "seed": seed}
+
+
+def toon_heads(template: dict | None) -> tuple[str, ...] | None:
+    """Head shapes when the pinned template draws its people with the toon rig, else None."""
+    chars = ((template or {}).get("spec") or {}).get("characters") or {}
+    if chars.get("source") != "procedural_rig":
+        return None
+    return tuple((chars.get("grammar") or {}).get("heads") or ("bean", "round", "pill"))
+
+
+def place_style(template: dict | None, look: dict | None) -> dict:
+    """painted_background's style arguments: the template's place style and this video's look."""
+    spec = (template or {}).get("spec")
+    if not spec:
+        return {}
+    return {"style": ((spec.get("places") or {}).get("style")) or None, "look": look}

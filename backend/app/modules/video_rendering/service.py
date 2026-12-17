@@ -392,21 +392,21 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
 
         def place_style() -> dict:
             """The template's place style and this video's palette and light, for painted places."""
+            from app.modules.templates import director
+
             spec = (parsed.template or {}).get("spec")
             if not spec:
                 return {}
             if "look" not in cine_state:
-                from app.modules.templates.director import choose_look
-
-                cine_state["look"] = choose_look(spec, str(episode.script_id), _recent_bibles(db, channel.id, episode.id))
-            return {"style": ((spec.get("places") or {}).get("style")) or None, "look": cine_state["look"]}
+                # The look pinned by the storyboard, so the render paints (and reuses) the same places.
+                cine_state["look"] = parsed.look or director.choose_look(
+                    spec, str(episode.script_id), _recent_bibles(db, channel.id, episode.id))
+            return director.place_style(parsed.template, cine_state["look"])
 
         def toon_heads() -> tuple[str, ...] | None:
-            """Head shapes when the template draws its people with the toon rig."""
-            chars = ((parsed.template or {}).get("spec") or {}).get("characters") or {}
-            if chars.get("source") != "procedural_rig":
-                return None
-            return tuple((chars.get("grammar") or {}).get("heads") or ("bean", "round", "pill"))
+            from app.modules.templates.director import toon_heads as heads_of
+
+            return heads_of(parsed.template)
 
         def cinematic_scene(scene_obj, scene_index: int, frames: int, bg_obj, clip_path: Path, start_s: float):
             """Cinematic format: per-video look and characters, a new picture every ~2.5 s. Returns (cost, first picture)."""

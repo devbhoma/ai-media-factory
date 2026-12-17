@@ -20,6 +20,8 @@ from app.core.time import iso, utcnow
 from app.models import Script
 from app.modules.channels.service import current_channel
 from app.modules.video_types import default_render_config, resolve_scene_engine
+from app.modules.templates.director import choose_look, place_style, toon_heads
+from app.modules.video_types.scene_director import build_story_blueprint
 from app.modules.video_types.story_planner import plan_story_assets
 from app.schemas.script import ScriptPayload, StageBackground
 
@@ -40,6 +42,22 @@ def _script(db, script_id: uuid.UUID) -> Script:
     return script
 
 
+def _pin_look(db, script: Script, parsed: ScriptPayload, channel) -> dict | None:
+    """This video's palette and light, chosen once and kept on the script: the render paints the same places."""
+    spec = (parsed.template or {}).get("spec")
+    if not spec:
+        return None
+    if parsed.look:
+        return parsed.look
+    from app.modules.video_rendering.service import _recent_bibles
+
+    look = choose_look(spec, str(script.id), _recent_bibles(db, channel.id, None))
+    script.payload = {**(script.payload or {}), "look": look}
+    db.commit()
+    parsed.look = look
+    return look
+
+
 def build_storyboard(db, script_id: uuid.UUID) -> dict:
     from app.modules.image_generation.service import image_provider_for
     from app.modules.image_generation.storybook import painted_background
@@ -51,6 +69,8 @@ def build_storyboard(db, script_id: uuid.UUID) -> dict:
     channel = current_channel(db)
     video_type = script.video_type or "2d_animated"
     parsed = plan_story_assets(ScriptPayload.model_validate(script.payload), video_type)
+    parsed, _blueprint = build_story_blueprint(parsed, video_type)  # same staging as the render
+    look = _pin_look(db, script, parsed, channel)
     full = default_render_config(script.render_config or {}, video_type=video_type)
     thumb = full.model_copy(update={"width": THUMB_W, "height": THUMB_H, "show_subtitles": False, "show_title": False,
                                     "show_on_screen_text": False})
@@ -90,7 +110,7 @@ def build_storyboard(db, script_id: uuid.UUID) -> dict:
                 if place.id not in painted:
                     # Same size, prompt and seed as the render, so the render reuses this picture.
                     painted[place.id] = painted_background(provider, place, folder, width=full.width, height=full.height,
-                                                           seed_key=str(channel.id))
+                                                           seed_key=str(channel.id), **place_style(parsed.template, look))
                 background = painted[place.id]
             stage = build_stage_background(THUMB_W, THUMB_H, bg, custom_image=background)
             moments = [min(frames - 1, (shot.start + shot.end) // 2) for shot in shots]
@@ -98,6 +118,7 @@ def build_storyboard(db, script_id: uuid.UUID) -> dict:
                 ffmpeg="", out_path=folder / "unused.mp4", scene=scene, scene_index=index, frames=frames, config=thumb,
                 cast=cast, stage_bg=stage, bg_spec=bg, cartoon_mode=(engine == "cartoon_2d"),
                 background_image=background, capture=moments, sprites=sprites,
+                toon_heads=toon_heads(parsed.template),
             ) or []
             for number, (shot, picture) in enumerate(zip(shots, pictures)):
                 name = f"s{index}-{number}.jpg"

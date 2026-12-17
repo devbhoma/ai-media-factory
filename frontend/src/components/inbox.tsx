@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ConfirmOptions } from "@/components/ConfirmDialog";
 import { GhostButton, PrimaryButton, StatusBadge } from "@/components/Shell";
 import { flagLabel } from "@/components/content";
+import { StoryboardStrip } from "@/components/storyboard";
 import {
   api,
   approveScript,
@@ -410,6 +411,7 @@ function ApproveScriptCard({ item, actions }: { item: ItemOf<"approve_script">; 
   return (
     <CardShell item={item}>
       <p className="mt-1 text-sm text-muted">{item.detail}</p>
+      {scriptId ? <StoryboardStrip scriptId={scriptId} /> : null}
       {claims.length ? (
         <div className="mt-3 rounded-2xl border border-line bg-black/[0.02] p-3 text-sm">
           <ul className="list-disc space-y-1 pl-5">

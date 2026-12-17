@@ -386,6 +386,7 @@ def _execute(db, channel: Channel, *, llm="auto", research: bool | None = None) 
     approved = _auto_approve(db, channel, settings, created, current["selected"])
     scripted = [] if budget_stop else _auto_script(db, channel, settings, current["selected"], llm=llm)
     produced, held = ([], []) if budget_stop else _auto_produce(db, channel, settings, scripted, llm=llm)
+    boards = _review_storyboards(db, scripted) if scripted and not settings.auto_produce else []
     if settings.auto_publish:
         publishing = "Auto-publish is on: videos that pass QC and fact checks go to the next publish slot."
     else:
@@ -403,6 +404,7 @@ def _execute(db, channel: Channel, *, llm="auto", research: bool | None = None) 
         "scripts_drafted": [item["script_id"] for item in scripted],
         "renders_started": produced,
         "scripts_held": held,
+        "storyboards_built": boards,
         "cost_usd": round(cost, 6),
         "publishing": publishing,
     }
@@ -455,6 +457,23 @@ def _auto_script(db, channel, settings, selected: list[dict], *, llm="auto") -> 
         if script is not None:
             drafted.append({"story_id": str(story.id), "script_id": str(script.id)})
     return drafted
+
+
+def _review_storyboards(db, drafted: list[dict]) -> list[str]:
+    """Scripts that wait for review get their storyboard now, so the Inbox shows pictures, not just text.
+    For painted places this also paints them: the render later reuses those pictures."""
+
+    from app.modules.video_rendering.storyboard import build_storyboard
+
+    built = []
+    for item in drafted:
+        try:
+            build_storyboard(db, uuid.UUID(item["script_id"]))
+            built.append(item["script_id"])
+        except Exception:  # a storyboard is a help for the reviewer, never a reason to fail the run
+            db.rollback()
+            logger.warning("Storyboard for script %s could not be made", item["script_id"], exc_info=True)
+    return built
 
 
 def _auto_produce(db, channel, settings, drafted: list[dict], *, llm="auto") -> tuple[list[str], list[dict]]:
