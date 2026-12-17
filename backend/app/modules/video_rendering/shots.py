@@ -133,47 +133,71 @@ def _two_shot(a: ActorBeat, b: ActorBeat, pct: float, out_w: int, out_h: int) ->
     return Cam((ax + bx) / 2, (ay + by) / 2 + 0.1 * unit_y, _zoom_for_height(height, out_w, out_h))
 
 
-def _half_width(actor: ActorBeat, out_w: int, out_h: int) -> float:
-    """Half a character's drawn width (arms out) in normalised stage width."""
+# How far a toon reaches from its centre, in character units, measured on the rig (engines/toon_rig.py):
+# the back of the body, and the front for poses with an arm out. Listeners only change their faces (acting.py),
+# so a bystander's arm is out only when their own pose puts it out.
+BODY_REACH = 0.6
+TIGHTEN_MAX = 1.2  # a shot may go this much closer to leave a bystander out; more would crop heads
+# Measured to the outline, plus a margin for the soft edge and the hand's swing.
+FRONT_REACH = {"talk": 1.0, "point": 1.2, "examine": 1.08, "hand_over": 1.2, "reach": 1.2, "throw": 1.2,
+               "run": 1.04, "walk": 0.8}
+
+
+def _reach(actor: ActorBeat, out_w: int, out_h: int, *, arms: bool) -> tuple[float, float]:
+    """(left, right) extent of the drawn character from its centre, in normalised stage width."""
 
     stage_w, stage_h = out_w * STAGE_FACTOR, out_h * STAGE_FACTOR
-    return 0.72 * min(stage_w, stage_h) * UNIT * actor.scale / stage_w
+    unit = min(stage_w, stage_h) * UNIT * actor.scale / stage_w
+    front = (FRONT_REACH.get(actor.pose, BODY_REACH) if arms else BODY_REACH) * unit
+    back = BODY_REACH * unit
+    return (back, front) if actor.facing == "right" else (front, back)
 
 
 def clean_edges(cam: Cam, keep: set[str], actors: list[ActorBeat], pct: float, out_w: int, out_h: int) -> Cam:
-    """Never leave a character half in the frame: slide the camera so each bystander is fully in or fully
-    out, as long as the shot's own subjects stay fully in. A sliver of a body at the edge reads as a mistake."""
+    """Never leave a character partly in the frame: each bystander, arms included, is fully in or fully out,
+    and the shot's own subjects are fully in. A sliver at the edge reads as a mistake.
 
-    hw = VIEW_FACTOR / STAGE_FACTOR / cam.zoom / 2
-    spans = {a.character_id: (_actor_at(a, pct)[0], _half_width(a, out_w, out_h)) for a in actors}
+    Searches the camera positions that line the view up with someone's edge: first at the shot's own zoom,
+    then a little closer (up to TIGHTEN_MAX), then wider step by step; the nearest clean position wins."""
 
-    def keeps(cx: float) -> bool:
-        return all(spans[k][0] - spans[k][1] >= cx - hw - 1e-6 and spans[k][0] + spans[k][1] <= cx + hw + 1e-6
-                   for k in keep if k in spans)
+    centre = {a.character_id: _actor_at(a, pct)[0] for a in actors}
+    body = {a.character_id: _reach(a, out_w, out_h, arms=False) for a in actors}
+    reach = {a.character_id: _reach(a, out_w, out_h, arms=True) for a in actors}
 
-    x = cam.x
-    for cid, (ax, half) in sorted(spans.items(), key=lambda item: abs(item[1][0] - cam.x)):
-        if cid in keep:
+    def span(cid: str, table: dict) -> tuple[float, float]:
+        left, right = table[cid]
+        return centre[cid] - left, centre[cid] + right
+
+    subjects = [span(k, body) for k in keep if k in centre]
+    others = [span(c, reach) for c in centre if c not in keep]
+
+    def ok(cx: float, half: float) -> bool:
+        lo_v, hi_v = cx - half - 1e-6, cx + half + 1e-6
+        if any(lo < lo_v or hi > hi_v for lo, hi in subjects):
+            return False
+        for lo, hi in others:
+            fully_out = hi <= lo_v + 2e-6 or lo >= hi_v - 2e-6
+            fully_in = lo >= lo_v and hi <= hi_v
+            if not (fully_out or fully_in):
+                return False
+        return True
+
+    def fit(cx: float, half: float) -> float:
+        return _clamp(cx, half, 1 - half) if half < 0.5 else 0.5
+
+    zooms = [cam.zoom] + [cam.zoom * f for f in (1.05, 1.1, 1.15) if cam.zoom * f <= cam.zoom * TIGHTEN_MAX] \
+        + [cam.zoom * TIGHTEN_MAX] + [cam.zoom / f for f in (1.1, 1.2, 1.35, 1.5, 1.75, 2.0, 2.5, 3.0)] + [MIN_ZOOM]
+    edges = [e for lo, hi in subjects + others for e in (lo, hi)]
+    for zoom in zooms:
+        if not MIN_ZOOM - 1e-9 <= zoom <= MAX_ZOOM:
             continue
-        seen = max(0.0, min(ax + half, x + hw) - max(ax - half, x - hw)) / (2 * half)
-        if seen <= 0.12 or seen >= 0.88:
-            continue
-        left = ax < x
-        out_x = ax + half + hw if left else ax - half - hw   # the bystander just leaves the frame
-        in_x = ax - half + hw if left else ax + half - hw    # the bystander just fits
-        for candidate in sorted((out_x, in_x), key=lambda c: abs(c - x)):
-            if keeps(candidate):
-                x = candidate
-                break
-        else:
-            # Standing too close to slide past: widen the shot to take the bystander in whole.
-            group = [spans[k] for k in keep if k in spans] + [(ax, half)]
-            lo, hi = min(c - h for c, h in group), max(c + h for c, h in group)
-            zoom = VIEW_FACTOR / STAGE_FACTOR / ((hi - lo) / 2 + 0.01) / 2
-            if zoom >= MIN_ZOOM:
-                cam, hw, x = Cam((lo + hi) / 2, cam.y, zoom), VIEW_FACTOR / STAGE_FACTOR / zoom / 2, (lo + hi) / 2
-    x = _clamp(x, hw, 1 - hw) if hw < 0.5 else 0.5
-    return cam if abs(x - cam.x) < 1e-6 else Cam(x, cam.y, cam.zoom)
+        half = VIEW_FACTOR / STAGE_FACTOR / zoom / 2
+        candidates = {fit(cam.x, half)} | {fit(e + d, half) for e in edges for d in (half, -half)}
+        clean = [c for c in candidates if ok(c, half)]
+        if clean:
+            best = min(clean, key=lambda c: abs(c - cam.x))
+            return Cam(best, cam.y, zoom)
+    return Cam(fit(cam.x, VIEW_FACTOR / STAGE_FACTOR / cam.zoom / 2), cam.y, cam.zoom)
 
 
 def has_moving_vehicle(scene: Scene) -> bool:

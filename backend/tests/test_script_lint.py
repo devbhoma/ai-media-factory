@@ -57,22 +57,32 @@ def test_comic_timing_gaps():
     assert line_gap(answer, line("bunty", "चलो"), story_beat="intro", punch=True) < REPLY_GAP_S
 
 
-def test_close_shots_never_cut_a_bystander_in_half():
-    from app.modules.video_rendering.shots import Cam, VIEW_FACTOR, STAGE_FACTOR, _half_width, clean_edges
+def _in_or_out(cam, actor, reach):
+    from app.modules.video_rendering.shots import STAGE_FACTOR, VIEW_FACTOR
+
+    hw = VIEW_FACTOR / STAGE_FACTOR / cam.zoom / 2
+    lo, hi = actor.x - reach[0], actor.x + reach[1]
+    fully_out = hi <= cam.x - hw + 1e-6 or lo >= cam.x + hw - 1e-6
+    fully_in = lo >= cam.x - hw - 1e-6 and hi <= cam.x + hw + 1e-6
+    return fully_out or fully_in
+
+
+def test_close_shots_never_cut_a_bystander_or_their_arm():
+    from app.modules.video_rendering.shots import STAGE_FACTOR, VIEW_FACTOR, Cam, _reach, clean_edges
     from app.schemas.script import ActorBeat
 
-    mummy, dadaji = ActorBeat(character_id="m", x=0.5, scale=1.7), ActorBeat(character_id="d", x=0.3, scale=1.7)
-    cam = Cam(0.5, 0.5, 2.2)  # close on Mummy; Dadaji half in at the left edge
-    fixed = clean_edges(cam, {"m"}, [mummy, dadaji], 0.5, 1080, 1920)
-    hw = VIEW_FACTOR / STAGE_FACTOR / fixed.zoom / 2
-    half = _half_width(dadaji, 1080, 1920)
-    seen = max(0.0, min(0.3 + half, fixed.x + hw) - max(0.3 - half, fixed.x - hw)) / (2 * half)
-    assert seen <= 0.12 or seen >= 0.88
-    m_half = _half_width(mummy, 1080, 1920)
-    assert fixed.x - hw <= 0.5 - m_half and 0.5 + m_half <= fixed.x + hw
-    far = ActorBeat(character_id="f", x=0.86, scale=1.0)  # far enough to slide out of the shot instead
+    mummy = ActorBeat(character_id="m", x=0.5, scale=1.7)
+    for facing in ("right", "left"):
+        dadaji = ActorBeat(character_id="d", x=0.3, scale=1.7, facing=facing, pose="point")
+        fixed = clean_edges(Cam(0.5, 0.5, 2.2), {"m"}, [mummy, dadaji], 0.5, 1080, 1920)
+        assert _in_or_out(fixed, dadaji, _reach(dadaji, 1080, 1920, arms=True)), (facing, fixed)
+        hw = VIEW_FACTOR / STAGE_FACTOR / fixed.zoom / 2
+        back, front = _reach(mummy, 1080, 1920, arms=False)
+        assert fixed.x - hw <= 0.5 - back + 1e-6 and 0.5 + front <= fixed.x + hw + 1e-6
+    far = ActorBeat(character_id="f", x=0.86, scale=1.0, facing="left", pose="point")  # points into the shot from the right
     slid = clean_edges(Cam(0.6, 0.5, 2.2), {"m"}, [mummy, far], 0.5, 1080, 1920)
     assert slid.zoom == 2.2 and slid.x != 0.6
+    assert _in_or_out(slid, far, _reach(far, 1080, 1920, arms=True))
 
 
 def test_a_described_room_stays_a_room_when_the_story_mentions_a_robot():
