@@ -41,17 +41,18 @@ def test_builtins_sync_per_channel_and_refresh_on_a_new_version(db, monkeypatch)
     assert created == len(templates.load_builtins())
     assert templates.sync_builtins(db, channel) == 0  # nothing new
     toon = templates.template_by_slug(db, channel, "toon_explainer")
-    assert toon.is_builtin and toon.engine == "toon_on_plate" and toon.version == 1
+    shipped = templates.builtin("toon_explainer")["version"]
+    assert toon.is_builtin and toon.engine == "toon_on_plate" and toon.version == shipped
     assert toon.config["aspect_ratio"] == "9:16" and toon.config["subtitles"] is True
 
-    bumped = [dict(item, version=2, spec={**item["spec"], "story": {"guidance": "new"}})
+    bumped = [dict(item, version=shipped + 1, spec={**item["spec"], "story": {"guidance": "new"}})
               if item["slug"] == "toon_explainer" else item for item in templates.load_builtins()]
     monkeypatch.setattr(templates, "load_builtins", lambda: tuple(bumped))
     assert templates.sync_builtins(db, channel) == 1
     db.refresh(toon)
-    assert toon.version == 2 and toon.spec["story"]["guidance"] == "new"
+    assert toon.version == shipped + 1 and toon.spec["story"]["guidance"] == "new"
     versions = db.scalars(select(TemplateRevision.version).where(TemplateRevision.template_id == toon.id)).all()
-    assert sorted(versions) == [1, 2]
+    assert sorted(versions) == [shipped, shipped + 1]
 
 
 def test_builtins_are_read_only_and_copies_keep_versions(db):
@@ -157,6 +158,11 @@ def test_templates_api_lists_copies_and_sets_the_default(client=None):
     assert toon["is_builtin"] and toon["is_default"] and toon["video_type"] == "storybook"
     copy = client.post(f"/api/templates/{toon['id']}/copy", json={"name": "My toon"}, headers=headers).json()
     assert copy["name"] == "My toon" and not copy["is_builtin"]
+    # Every built-in ships a preview picture; a copy shows the one of the template it came from.
+    for row in rows:
+        picture = client.get(row["preview_url"], headers=headers)
+        assert picture.status_code == 200 and picture.headers["content-type"] == "image/jpeg", row["slug"]
+    assert client.get(copy["preview_url"], headers=headers).content == client.get(toon["preview_url"], headers=headers).content
     refused = client.patch(f"/api/templates/{toon['id']}", json={"spec": {}}, headers=headers)
     assert refused.status_code == 409
     chosen = client.put("/api/channel/default-template", json={"template_id": copy["id"]}, headers=headers).json()

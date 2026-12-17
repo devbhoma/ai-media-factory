@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { defaultLabel, TemplateSelect } from "@/components/templates";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
 import {
   ActualBadge,
@@ -466,11 +467,9 @@ function ConfigurationTab({ topic, onSaved }: { topic: Topic; onSaved: (topic: T
             <input className="field mt-1" value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="comma separated" />
           </label>
           <label className="block text-sm">
-            Content profile
-            <select className="field mt-1" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-              <option value="">None</option>
-              {templates.map((row) => <option key={row.id} value={row.id}>{row.name}{row.status === "archived" ? " (archived)" : ""}</option>)}
-            </select>
+            Video template
+            <TemplateSelect value={templateId} onChange={setTemplateId} noneLabel={defaultLabel(templates)}
+              templates={templates.filter((row) => row.status === "active" || row.id === templateId)} />
           </label>
         </div>
         <div className="text-sm">

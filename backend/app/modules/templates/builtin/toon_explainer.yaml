@@ -1,5 +1,5 @@
 slug: toon_explainer
-version: 1
+version: 2
 name: "Toon explainer on 3D places"
 description: "Simple, expressive toon characters inside rich stylised-3D places. Built for \"why / how\" explainers and everyday stories."
 tags: [2D characters, 3D places, explainer, fast]
@@ -25,7 +25,7 @@ spec:
     min_new_per_video: 2
   places:
     source: generated_plate
-    style: "stylised 3D render of the place, soft global illumination, miniature-like detail, gentle depth of field, everyday Indian setting, eye-level view, no people, no animals"
+    style: "stylised 3D render of the place, soft global illumination, rich detail, gentle depth of field, everyday Indian setting, eye-level view; indoor places are full rooms with walls and a ceiling, no open sky indoors; no people, no animals"
     per_place: 1
     depth_parallax: true
   camera:

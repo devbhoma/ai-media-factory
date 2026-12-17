@@ -1,7 +1,7 @@
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
@@ -222,6 +222,19 @@ def resolve_template_for(topic_id: uuid.UUID | None = None, story_id: uuid.UUID 
 def get_template_one(template_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
     channel = current_channel(db)
     return _templates_out(db, channel, [templates.get_template(db, channel, template_id)])[0]
+
+
+@router.get("/templates/{template_id}/preview")
+def get_template_preview(template_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """The template's preview picture (built-ins ship one; copies show the template they came from)."""
+    from fastapi.responses import FileResponse
+
+    from app.modules.templates.service import preview_file
+
+    path = preview_file(db, templates.get_template(db, current_channel(db), template_id))
+    if path is None:
+        raise HTTPException(status_code=404, detail="This template has no preview picture yet")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @router.post("/templates", status_code=201)

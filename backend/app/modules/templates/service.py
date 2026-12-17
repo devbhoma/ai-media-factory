@@ -275,6 +275,23 @@ def resolve_template(db, channel: Channel, *, topic: TopicIdea | None = None, st
     return ResolvedTemplate(row, "channel_format") if _usable(row) else None
 
 
+PREVIEW_DIR = BUILTIN_DIR / "previews"
+
+
+def preview_file(db, row: ContentTemplate | None) -> Path | None:
+    """The template's preview picture: its own, else its built-in's, else the template it was copied from."""
+
+    for _ in range(6):
+        if row is None:
+            return None
+        if row.preview_path and Path(row.preview_path).is_file():
+            return Path(row.preview_path)
+        if row.slug and (PREVIEW_DIR / f"{row.slug}.jpg").is_file():
+            return PREVIEW_DIR / f"{row.slug}.jpg"
+        row = db.get(ContentTemplate, row.parent_id) if row.parent_id else None
+    return None
+
+
 def template_out(row: ContentTemplate, usage: int = 0, *, default_id=None) -> dict:
     return {
         "id": str(row.id),
@@ -295,6 +312,7 @@ def template_out(row: ContentTemplate, usage: int = 0, *, default_id=None) -> di
         "tags": row.tags or [],
         "est_render_s": row.est_render_s,
         "is_default": bool(default_id and row.id == default_id),
+        "preview_url": f"/api/templates/{row.id}/preview" if is_template(row) else None,
     }
 
 

@@ -15,6 +15,7 @@ import {
   useCategories,
   useContentOptions,
 } from "@/components/content";
+import { defaultLabel, TemplateSelect } from "@/components/templates";
 import { api, bulkTopics, ContentConfig, ContentTemplate, restoreTopic, StoryRun, Topic } from "@/lib/api";
 import { useResearchUpdates, useStoryUpdates } from "@/lib/realtime";
 
@@ -720,13 +721,9 @@ function NewTopicForm({
           {more ? (
             <div className="space-y-4 rounded-2xl border border-line p-4">
               <label className="block max-w-sm text-xs uppercase tracking-wide text-muted">
-                Content profile
-                <select className="field mt-1 text-sm normal-case" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-                  <option value="">None</option>
-                  {templates.filter((row) => row.status === "active").map((row) => (
-                    <option key={row.id} value={row.id}>{row.name}</option>
-                  ))}
-                </select>
+                Video template
+                <TemplateSelect className="field mt-1 text-sm normal-case" value={templateId} onChange={setTemplateId}
+                  templates={templates.filter((row) => row.status === "active")} noneLabel={defaultLabel(templates)} />
               </label>
               <div>
                 <p className="mb-2 text-xs uppercase tracking-wide text-muted">

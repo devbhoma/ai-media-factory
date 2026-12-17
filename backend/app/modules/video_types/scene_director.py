@@ -315,6 +315,45 @@ def template_transitions(data: dict[str, Any]) -> list[str] | None:
     return ((template.get("spec") or {}).get("camera") or {}).get("transitions") or None
 
 
+def foreground_staging(data: dict[str, Any]) -> bool:
+    """Templates that draw their own characters onto a generated place: the place has no floor line we know,
+    so characters stand large on the near floor instead of small somewhere mid-picture."""
+    spec = (data.get("template") or {}).get("spec") or {}
+    return ((spec.get("characters") or {}).get("source") == "procedural_rig"
+            and (spec.get("places") or {}).get("source") == "generated_plate")
+
+
+_CHAR_HEIGHT_UNITS = 3.3  # a standing character is ~3.3 units tall (see engines/toon_rig.py)
+_UNIT = 0.112  # unit = min(stage w, h) * _UNIT * scale
+_FEET_UNITS = 1.2  # feet sit 1.2 units below the actor's y
+
+
+def stage_in_foreground(scene: dict[str, Any], data: dict[str, Any], *, height_frac: float = 0.4,
+                        floor: float = 0.93) -> None:
+    """Scale actors so a standing character fills ~height_frac of the stage height, feet near `floor`."""
+    actors = scene.get("actors") or []
+    if not actors:
+        return
+    aspect = str(((data.get("render_config") or {}).get("aspect_ratio")) or "9:16")
+    try:
+        aw, ah = (float(v) for v in aspect.split(":"))
+    except ValueError:
+        aw, ah = 9.0, 16.0
+    ratio = min(aw, ah) / ah  # min(stage w, h) / stage h
+    crowd = {1: 1.0, 2: 1.0, 3: 0.85}.get(len(actors), 0.72)
+    scale = _clamp(max(1.0, height_frac / (_CHAR_HEIGHT_UNITS * _UNIT * ratio)) * crowd, 0.35, 2.2)
+    feet_offset = _FEET_UNITS * _UNIT * ratio * scale
+    for index, actor in enumerate(sorted(actors, key=lambda a: float(a.get("x", 0.5)))):
+        feet = floor - (0.025 if index % 2 else 0.0)  # a little depth between neighbours
+        if actor.get("pose") in {"fly", "jump", "climb"}:
+            feet -= 0.04
+        shift = (feet - feet_offset) - float(actor.get("y", 0.72))
+        actor["y"] = round(_clamp(float(actor.get("y", 0.72)) + shift, 0.05, 0.95), 3)
+        if actor.get("target_y") is not None:
+            actor["target_y"] = round(_clamp(float(actor["target_y"]) + shift, 0.05, 0.95), 3)
+        actor["scale"] = round(scale, 3)
+
+
 def reconcile_scene(
     scene: dict[str, Any],
     *,
@@ -711,6 +750,9 @@ def build_story_blueprint(
         reconciled_scenes.append(sc)
         blueprints.append(bp)
 
+    if foreground_staging(data):
+        for sc in reconciled_scenes:
+            stage_in_foreground(sc, data)
     data["scenes"] = reconciled_scenes
     return ScriptPayload.model_validate(data), blueprints
 

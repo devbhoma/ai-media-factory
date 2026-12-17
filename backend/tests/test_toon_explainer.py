@@ -110,3 +110,20 @@ def test_kokoro_hindi_cast_gives_three_speakers_three_voices():
     assert len(set(voices)) == 3
     assert casting.voice_provider_for("hi-IN-SwaraNeural", "kokoro") == "hindi"
     assert casting.voice_provider_for("hf_beta", "kokoro") == "kokoro"
+
+
+def test_toon_templates_stage_characters_large_on_the_near_floor():
+    from app.modules.video_types.scene_director import foreground_staging, stage_in_foreground
+
+    toon = {"template": {"spec": {"characters": {"source": "procedural_rig"}, "places": {"source": "generated_plate"}}}}
+    assert foreground_staging(toon) and not foreground_staging({"template": {"spec": {}}})
+    scene = {"actors": [{"character_id": "a", "x": 0.3, "y": 0.6, "scale": 1.0},
+                        {"character_id": "b", "x": 0.7, "y": 0.62, "scale": 1.0, "target_y": 0.64}]}
+    stage_in_foreground(scene, toon)
+    a, b = scene["actors"]
+    assert a["scale"] > 1.5 and a["scale"] == b["scale"]
+    assert 0.74 < a["y"] < 0.82 and a["y"] != b["y"]  # feet on the near floor, a little depth between them
+    assert b["target_y"] == round(0.64 + (b["y"] - 0.62), 3)
+    landscape = {"actors": [{"character_id": "a", "x": 0.5, "y": 0.6, "scale": 1.0}]}
+    stage_in_foreground(landscape, {**toon, "render_config": {"aspect_ratio": "16:9"}})
+    assert landscape["actors"][0]["scale"] < 1.3  # wide frames need less enlarging

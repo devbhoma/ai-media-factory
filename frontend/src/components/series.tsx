@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Banner, GhostButton, PrimaryButton, StatusBadge } from "@/components/Shell";
 import { AuthedImage } from "@/components/media";
-import { api } from "@/lib/api";
+import { defaultLabel, TemplateSelect } from "@/components/templates";
+import { api, ContentTemplate } from "@/lib/api";
 
 export type Look = {
   costume?: string;
@@ -49,6 +50,7 @@ export type Series = {
   status: "active" | "paused";
   seed_keywords: string[];
   cast_ids: string[];
+  template_id?: string | null;
 };
 type Idea = Omit<Series, "id" | "status" | "cast_ids" | "language" | "content_nature"> & { cast: Array<Partial<CastMember>> };
 type Listing = { series: Series[]; cast: CastMember[]; pillars: string[]; kinds: string[] };
@@ -323,8 +325,12 @@ function SeriesForm({ series, cast, pillars, busy, onSave, onCancel, onDelete }:
   onDelete?: () => void;
 }) {
   const [values, setValues] = useState<Partial<Series>>(series);
+  const [templates, setTemplates] = useState<ContentTemplate[]>([]);
   const set = (patch: Partial<Series>) => setValues((current) => ({ ...current, ...patch }));
   const castIds = values.cast_ids || [];
+  useEffect(() => {
+    api<ContentTemplate[]>("/api/templates?kind=template").then(setTemplates).catch(() => {});
+  }, []);
   return (
     <form className="desk-card space-y-3 p-5" onSubmit={(event) => { event.preventDefault(); onSave(values); }}>
       <h2 className="font-display text-2xl">{values.id ? "Edit series" : "New series"}</h2>
@@ -336,6 +342,10 @@ function SeriesForm({ series, cast, pillars, busy, onSave, onCancel, onDelete }:
           </select>
         </label>
       </div>
+      <label className="block text-sm">Video template (every episode of the series looks this way)
+        <TemplateSelect value={values.template_id || ""} onChange={(id) => set({ template_id: id || null })}
+          templates={templates.filter((row) => row.status === "active" || row.id === values.template_id)} noneLabel={defaultLabel(templates)} />
+      </label>
       <label className="block text-sm">Premise (the world, and what happens in every episode)
         <textarea className="field mt-1" rows={2} value={values.premise || ""} onChange={(e) => set({ premise: e.target.value })} />
       </label>

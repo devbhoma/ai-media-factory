@@ -139,6 +139,22 @@ export type Category = {
   performance: ActualPerformance | null;
 };
 
+export type TemplateEngine = "toon_on_plate" | "cinematic" | "motion_graphics" | "puppet_2d" | "cartoon_2d" | "scene_3d";
+
+/** A template's style recipe (backend app/modules/templates/spec.py). Only the parts the UI reads are typed. */
+export type TemplateSpec = {
+  look?: { art_style?: string; avoid?: string; palettes?: string[]; lighting?: string[]; line?: string };
+  characters?: { source?: string; grammar?: { description?: string; heads?: string[] }; expressions?: string[] };
+  places?: { source?: string; style?: string; cutaway_allowed?: boolean };
+  camera?: { avg_shot_s?: number; moves?: string[]; transitions?: string[] };
+  motion?: { character?: string[]; effects?: string[] };
+  text?: { captions?: "word_pop" | "karaoke" | "beat_pill" | "none"; caption_position?: "bottom" | "middle" | "top"; callouts?: string[] };
+  audio?: { narration?: boolean; emotion?: string; music_moods?: string[]; sfx_density?: string };
+  story?: { patterns?: string[]; hooks?: string[]; guidance?: string };
+  formats?: { short?: { aspect?: string; seconds?: number[] }; long?: { aspect?: string; seconds?: number[] } };
+  [key: string]: unknown;
+};
+
 export type ContentTemplate = {
   id: string;
   name: string;
@@ -147,6 +163,19 @@ export type ContentTemplate = {
   status: "active" | "archived";
   topic_count: number;
   updated_at: string | null;
+  /** "template": a full video template (engine + spec); "profile": an older preferences-only profile. */
+  kind?: "template" | "profile";
+  slug?: string | null;
+  engine?: TemplateEngine | null;
+  video_type?: string | null;
+  spec?: TemplateSpec | null;
+  version?: number;
+  is_builtin?: boolean;
+  parent_id?: string | null;
+  tags?: string[];
+  est_render_s?: number | null;
+  is_default?: boolean;
+  preview_url?: string | null;
 };
 
 export type StoryCharacter = { name: string; kind?: string; description?: string; role?: string };
