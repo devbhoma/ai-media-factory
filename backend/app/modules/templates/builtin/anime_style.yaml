@@ -1,0 +1,22 @@
+slug: anime_style
+version: 1
+name: "Anime style"
+description: "Cel-shaded anime look with painted skies and expressive characters."
+tags: [anime, 2D]
+engine: cinematic
+est_render_s: 1140
+spec:
+  look:
+    art_style: "cel-shaded anime illustration, clean line art, vivid colours, painted skies"
+    palettes: ["summer blues and whites", "sunset pinks and purples", "night city neon"]
+    lighting: ["bright summer light", "sunset glow", "night lights"]
+    line: thin
+  characters:
+    source: reference_sheet
+    grammar:
+      description: "original anime-style characters with large expressive eyes and distinctive hair; never an existing character"
+  places:
+    source: generated_per_shot
+    style: "detailed painted anime background"
+  story:
+    patterns: [slice_of_life, determination, friendship]

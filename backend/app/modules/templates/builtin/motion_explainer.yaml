@@ -1,0 +1,21 @@
+slug: motion_explainer
+version: 1
+name: "Motion-graphics explainer"
+description: "Clean kinetic shapes, icons and numbers. No characters, fastest to render."
+tags: [motion graphics, facts, fast]
+engine: motion_graphics
+est_render_s: 120
+spec:
+  look:
+    art_style: "clean modern motion graphics, bold flat shapes, icons"
+    palettes: ["deep navy with electric accents", "warm cream with coral and teal"]
+    line: none
+  characters: {source: none}
+  places: {source: procedural, depth_parallax: false}
+  text:
+    captions: word_pop
+    callouts: [number_counter, label_pill, arrow]
+  audio: {emotion: calm, music_moods: [curious, upbeat], sfx_density: low}
+  story:
+    patterns: [top_facts, myth_vs_fact, how_it_works]
+    guidance: "One verified fact per scene, each with a number or comparison that can be drawn."

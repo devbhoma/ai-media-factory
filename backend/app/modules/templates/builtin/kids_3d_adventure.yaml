@@ -1,0 +1,29 @@
+slug: kids_3d_adventure
+version: 1
+name: "Kids 3D adventure"
+description: "Polished stylised-3D adventure with expressive original characters."
+tags: [3D, kids, adventure]
+engine: cinematic
+est_render_s: 1140
+spec:
+  look:
+    art_style: "polished stylised 3D animation look, soft global illumination, expressive rounded characters, rich materials"
+    palettes: ["rich jewel tones", "soft pastel spring colours", "golden-hour ambers", "moonlit indigo and silver"]
+    lighting: ["soft morning light", "golden hour backlight", "warm lamplight", "dappled sunlight through leaves"]
+    line: none
+  characters:
+    source: reference_sheet
+    grammar:
+      heads: [round]
+      face_set: big_expressive_eyes
+      limbs: normal
+      description: "rounded stylised 3D characters with big expressive eyes and simple clothing"
+  places:
+    source: generated_per_shot
+    style: "lush stylised 3D world, depth and atmosphere"
+  story:
+    patterns: [quest, friendship, problem_solving]
+    hooks: [visual_contrast, question]
+    guidance: "A small adventure with a clear goal, one obstacle and a warm ending."
+  formats:
+    short: {aspect: "9:16", seconds: [30, 55]}

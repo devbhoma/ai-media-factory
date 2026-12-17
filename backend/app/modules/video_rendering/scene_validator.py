@@ -29,6 +29,7 @@ from app.modules.video_types.scene_director import (
     reconcile_backgrounds,
     reconcile_characters,
     reconcile_scene,
+    template_transitions,
     story_entity_registry,
 )
 from app.modules.video_types.semantics import (
@@ -225,6 +226,7 @@ def repair_scene_for_regeneration(
         backgrounds=data["stage_backgrounds"],
         video_type=video_type,
         entities=registry,
+        transitions=template_transitions(data),
     )
     data["scenes"][scene_index] = repaired_scene
     return ScriptPayload.model_validate(data), blueprint

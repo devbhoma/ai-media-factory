@@ -106,6 +106,8 @@ class Channel(Base):
     # Extra names this channel must never use (added to the built-in franchise list).
     blocked_terms: Mapped[list | None] = mapped_column(JSON, nullable=True, default=list)
     default_video_type: Mapped[str] = mapped_column(String(32), default="2d_animated")
+    # The channel's house template (content_templates.id); None = derived from default_video_type.
+    default_template_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     render_config: Mapped[dict] = mapped_column(JSON, default=dict)
     automation: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -150,8 +152,35 @@ class ContentTemplate(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     config: Mapped[dict] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(16), default="active")
+    # Video templates (docs/video-templates-plan.md). A row with an engine and a spec is a full template;
+    # a row without them is an older content profile (preferences only), still usable as a settings layer.
+    slug: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    engine: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    spec: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
+    is_builtin: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    tags: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    est_render_s: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    preview_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class TemplateRevision(Base):
+    """Every saved version of a template's spec; a script pins (template, version), so old videos stay reproducible."""
+
+    __tablename__ = "template_revisions"
+    __table_args__ = (UniqueConstraint("template_id", "version", name="uq_template_revision"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    template_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("content_templates.id", ondelete="CASCADE"), index=True
+    )
+    version: Mapped[int] = mapped_column(Integer)
+    engine: Mapped[str] = mapped_column(String(32))
+    spec: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ContentProfile(Base):
@@ -596,6 +625,11 @@ class Character(Base):
     reference_sheet_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Painted cutout variants made from the reference picture (see image_generation/sprites.py).
     sprite_set: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Other ways scripts write this cast member's name ("Ravi bhaiya", "रवि"); matched when locking the cast.
+    name_variants: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # The voice this cast member always speaks with, per "provider:language" (e.g. "kokoro:hi"):
+    # {"voice": "hm_omega", "pitch": 4, "style": "", "locked_at": iso}. Set on first render, or by the owner.
+    voice_locks: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Cast members are defined by the owner (the character bible) and never overwritten by a script.
     is_cast: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false())
     kind: Mapped[str] = mapped_column(String(24), default="custom", server_default="custom")
@@ -626,6 +660,8 @@ class Series(Base):
     language: Mapped[str] = mapped_column(String(8), default="")
     content_nature: Mapped[str] = mapped_column(String(16), default="fiction")
     cast_ids: Mapped[list] = mapped_column(JSON, default=list)
+    # The series' locked template (content_templates.id); None = the channel default.
+    template_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     seed_keywords: Mapped[list] = mapped_column(JSON, default=list)
     status: Mapped[str] = mapped_column(String(16), default="active", index=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0)

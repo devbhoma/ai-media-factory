@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     script_two_step: bool = True
     gemini_image_model: str = "gemini-2.5-flash-image"
     hindi_voice: str = "hi-IN-SwaraNeural"
+    caption_font: str = ""  # font file for burned-in word captions; empty = first installed Devanagari font
     azure_speech_key: str = ""
     azure_speech_region: str = ""
     azure_speech_en_voice: str = "en-IN-NeerjaNeural"

@@ -17,7 +17,9 @@ from app.modules.categories import service as categories
 from app.modules.channels.service import current_channel
 from app.modules.content_config.options import all_options
 from app.modules.content_config.schema import ChannelAutomation
-from app.modules.content_config.service import channel_automation, resolve_config, save_template, template_out
+from app.modules.content_config.service import channel_automation, resolve_config, save_template
+from app.modules.templates import service as templates
+from app.modules.templates.service import template_out
 from app.modules.content_planning.service import enrich_topics, topic_history, update_topic
 from app.modules.script_generation.jobs import start_draft
 from app.modules.stories import service as stories
@@ -160,29 +162,105 @@ class TemplateBody(BaseModel):
     description: str | None = Field(default=None, max_length=1000)
     config: dict | None = None
     status: Literal["active", "archived"] | None = None
+    engine: str | None = Field(default=None, max_length=32)
+    spec: dict | None = None
 
 
-@router.get("/templates")
-def list_templates(include_archived: bool = False, db=Depends(get_db), _user: str = Depends(get_current_user)):
-    channel = current_channel(db)
-    statement = select(ContentTemplate).where(ContentTemplate.channel_id == channel.id)
-    if not include_archived:
-        statement = statement.where(ContentTemplate.status == "active")
+class CopyBody(BaseModel):
+    name: str | None = Field(default=None, max_length=120)
+
+
+class DefaultTemplateBody(BaseModel):
+    template_id: uuid.UUID | None = None
+
+
+def _templates_out(db, channel, rows) -> list[dict]:
     usage = dict(db.execute(
         select(TopicIdea.template_id, func.count()).where(TopicIdea.channel_id == channel.id, TopicIdea.template_id.is_not(None))
         .group_by(TopicIdea.template_id)
     ).all())
-    return [template_out(row, usage.get(row.id, 0)) for row in db.scalars(statement.order_by(ContentTemplate.name)).all()]
+    default = templates.resolve_template(db, channel)
+    default_id = default.row.id if default else None
+    return [template_out(row, usage.get(row.id, 0), default_id=default_id) for row in rows]
+
+
+@router.get("/templates")
+def list_templates(include_archived: bool = False, kind: Literal["all", "template", "profile"] = "all",
+                   db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    templates.sync_builtins(db, channel)
+    statement = select(ContentTemplate).where(ContentTemplate.channel_id == channel.id)
+    if not include_archived:
+        statement = statement.where(ContentTemplate.status == "active")
+    rows = db.scalars(statement.order_by(ContentTemplate.is_builtin.desc(), ContentTemplate.name)).all()
+    if kind != "all":
+        rows = [row for row in rows if (templates.is_template(row)) == (kind == "template")]
+    return _templates_out(db, channel, rows)
+
+
+@router.get("/templates/resolve")
+def resolve_template_for(topic_id: uuid.UUID | None = None, story_id: uuid.UUID | None = None,
+                         db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """Which template a topic or story would use, and why (the "from ..." chip in the UI)."""
+
+    from app.models import Story
+
+    channel = current_channel(db)
+    story = db.get(Story, story_id) if story_id else None
+    if story is not None and story.channel_id != channel.id:
+        raise AppError("Story not found", 404)
+    topic = db.get(TopicIdea, topic_id or (story.topic_id if story else None)) if (topic_id or story) else None
+    if topic is not None and topic.channel_id != channel.id:
+        raise AppError("Topic not found", 404)
+    resolved = templates.resolve_template(db, channel, topic=topic, story=story)
+    if resolved is None:
+        return {"template": None, "level": None, "reason": "No template"}
+    return {"template": template_out(resolved.row), "level": resolved.level, "reason": resolved.reason}
+
+
+@router.get("/templates/{template_id}")
+def get_template_one(template_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    return _templates_out(db, channel, [templates.get_template(db, channel, template_id)])[0]
 
 
 @router.post("/templates", status_code=201)
 def post_template(body: TemplateBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
-    return template_out(save_template(db, current_channel(db), body.model_dump(exclude_unset=True)))
+    channel = current_channel(db)
+    data = body.model_dump(exclude_unset=True)
+    row = save_template(db, channel, {k: v for k, v in data.items() if k not in {"engine", "spec"}})
+    if data.get("engine") or data.get("spec") is not None:
+        row = templates.update_template(db, channel, row.id, {"engine": data.get("engine") or "toon_on_plate",
+                                                             "spec": data.get("spec") or {}})
+    return template_out(row)
 
 
 @router.patch("/templates/{template_id}")
 def patch_template(template_id: uuid.UUID, body: TemplateBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
-    return template_out(save_template(db, current_channel(db), body.model_dump(exclude_unset=True), template_id))
+    channel = current_channel(db)
+    data = body.model_dump(exclude_unset=True)
+    row = templates.get_template(db, channel, template_id)
+    if templates.is_template(row) or data.get("engine") or data.get("spec") is not None:
+        return template_out(templates.update_template(db, channel, template_id, data))
+    return template_out(save_template(db, channel, data, template_id))
+
+
+@router.post("/templates/{template_id}/copy", status_code=201)
+def copy_template(template_id: uuid.UUID, body: CopyBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    return template_out(templates.copy_template(db, current_channel(db), template_id, body.name))
+
+
+@router.put("/channel/default-template")
+def put_default_template(body: DefaultTemplateBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    channel = current_channel(db)
+    if body.template_id is not None:
+        row = templates.get_template(db, channel, body.template_id)
+        if not templates.is_template(row) or row.status != "active":
+            raise AppError("Only an active template can be the channel default", 409)
+    channel.default_template_id = body.template_id
+    db.commit()
+    resolved = templates.resolve_template(db, channel)
+    return {"template": template_out(resolved.row) if resolved else None, "level": resolved.level if resolved else None}
 
 
 # ---------------------------------------------------------------- topics (Phase 2 additions)

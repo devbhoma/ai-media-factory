@@ -1,0 +1,22 @@
+slug: clay_paper
+version: 1
+name: "Clay and paper craft"
+description: "Handmade stop-motion look: clay figures and layered paper sets."
+tags: [clay, craft, kids]
+engine: cinematic
+est_render_s: 1140
+spec:
+  look:
+    art_style: "stop-motion clay animation look, handmade clay figures, layered paper-cut set pieces, soft studio light"
+    palettes: ["warm craft-paper tones", "bright primary clay colours", "pastel paper layers"]
+    lighting: ["soft studio light", "warm lamp light"]
+    line: none
+  characters:
+    source: reference_sheet
+    grammar:
+      description: "small handmade clay figures with visible fingerprints and simple bead eyes"
+  places:
+    source: generated_per_shot
+    style: "miniature handmade set of clay and layered paper"
+  story:
+    patterns: [moral_story, how_it_works, friendship]

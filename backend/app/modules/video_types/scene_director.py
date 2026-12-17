@@ -305,6 +305,16 @@ def _place_prop_for_scene(
     return PropBeat(kind=kind, from_x=hx, from_y=hy, to_x=hx, to_y=_clamp(hy - 0.02, 0.46, 0.75), trigger_at_pct=0.10).model_dump()  # type: ignore[arg-type]
 
 
+# Template camera.transitions names -> scene transition kinds
+_TEMPLATE_TRANSITIONS = {"whip": "whip_pan", "zoom_punch": "zoom_punch", "cut": "cut", "fade": "fade", "dissolve": "fade"}
+
+
+def template_transitions(data: dict[str, Any]) -> list[str] | None:
+    """The transitions the script's pinned template allows, if any."""
+    template = data.get("template") or {}
+    return ((template.get("spec") or {}).get("camera") or {}).get("transitions") or None
+
+
 def reconcile_scene(
     scene: dict[str, Any],
     *,
@@ -314,6 +324,7 @@ def reconcile_scene(
     backgrounds: list[dict[str, Any]],
     video_type: RenderableVideoType,
     entities: dict[str, dict[str, Any]] | None = None,
+    transitions: list[str] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Reconcile a single scene against its narration, characters, actions, props, and environment.
 
@@ -563,7 +574,11 @@ def reconcile_scene(
     # 6. Transitions & beat-synced SFX
     if scene_index > 0 and sc.get("transition_in", "cut") == "cut":
         beat = sc.get("story_beat") or "rising"
-        sc["transition_in"] = "zoom_punch" if beat == "climax" else ("whip_pan" if scene_index % 2 == 1 else "fade")
+        pick = "zoom_punch" if beat == "climax" else ("whip_pan" if scene_index % 2 == 1 else "fade")
+        allowed = {_TEMPLATE_TRANSITIONS.get(t, t) for t in (transitions or [])}
+        if allowed and pick not in allowed:
+            pick = "whip_pan" if "whip_pan" in allowed and scene_index % 2 == 1 else "cut"
+        sc["transition_in"] = pick
     if not sc.get("sfx"):
         beat = sc.get("story_beat") or "rising"
         cue = "whoosh" if scene_index == 0 else ("ding" if beat == "climax" else ("success" if beat == "resolution" else "pop"))
@@ -691,6 +706,7 @@ def build_story_blueprint(
             backgrounds=data["stage_backgrounds"],
             video_type=resolved,
             entities=registry,
+            transitions=template_transitions(data),
         )
         reconciled_scenes.append(sc)
         blueprints.append(bp)

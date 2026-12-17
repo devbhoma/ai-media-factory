@@ -1430,13 +1430,17 @@ def render_puppet_scene(
     background_image: Path | None = None,
     capture: list[int] | None = None,
     sprites=None,
+    toon_heads: tuple[str, ...] | None = None,
 ) -> list[Image.Image] | None:
     """Render one articulated 2D or Cartoon animated scene directly into an H.264 clip.
 
     background_image: a painted place (storybook format) used instead of the drawn stage; the drawn
     sky, clouds and other procedural scenery are then left out.
     capture: frame numbers to return as pictures instead of encoding a clip (storyboard thumbnails).
-    sprites: a SpriteBook; cast members with a painted sprite set are drawn from it (cutout animation)."""
+    sprites: a SpriteBook; cast members with a painted sprite set are drawn from it (cutout animation).
+    toon_heads: the template draws people with the toon rig (engines/toon_rig.py), using these head shapes."""
+    from app.modules.video_rendering.engines import toon_rig
+
     w, h, fps = config.width, config.height, config.fps
     sw, sh = stage_bg.size
     actors = _default_actors(scene, scene_index, cast)
@@ -1514,6 +1518,10 @@ def render_puppet_scene(
                         stage, sprites, actor.character_id, ax * sw, ay * sh, actor.scale,
                         actor.pose, actor.expression, actor.facing, t, actor.talking, lip.openness,
                     )
+                    continue
+                if toon_heads and toon_rig.supports(spec):
+                    toon_rig.draw_toon(stage, ax * sw, ay * sh, actor.scale, spec, actor.pose, actor.expression,
+                                       actor.facing, t, actor.talking, lip.openness, heads=toon_heads)
                     continue
                 draw_character(
                     draw, ax * sw, ay * sh, actor.scale, spec,

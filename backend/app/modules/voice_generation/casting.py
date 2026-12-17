@@ -111,12 +111,66 @@ def _pools(provider: str, language: str) -> dict[tuple[str, str], list[str]] | N
     return None  # espeak / piper: a single voice, only pitch can vary
 
 
+def borrow_kokoro(provider: str, language: str) -> bool:
+    """Hindi on Edge: characters may also use Kokoro's Hindi voices when Kokoro is installed."""
+    if provider != "hindi" or not language.lower().startswith("hi"):
+        return False
+    from app.modules.voice_generation.service import kokoro_available
+
+    return kokoro_available()
+
+
+def voice_provider_for(voice_id: str, provider: str) -> str:
+    """The provider that renders this voice: a borrowed Kokoro voice is rendered by Kokoro."""
+    if provider != "kokoro" and voice_id and _fits_provider(voice_id, "kokoro"):
+        return "kokoro"
+    if provider == "kokoro" and voice_id.startswith("hi-IN-") and _fits_provider(voice_id, "hindi"):
+        return "hindi"
+    return provider
+
+
+def _usable(voice_id: str, provider: str, language: str) -> bool:
+    if _fits_provider(voice_id, provider):
+        return True
+    if provider == "kokoro":
+        return voice_id.startswith("hi-IN-") and language.lower().startswith("hi")
+    return _fits_provider(voice_id, "kokoro") and borrow_kokoro(provider, language)
+
+
 def _fits_provider(voice_id: str, provider: str) -> bool:
     if provider == "kokoro":
         return bool(re.fullmatch(r"[a-z]{2}_[a-z]+", voice_id))
     if provider in {"azure", "edge", "hindi"}:
         return voice_id.endswith("Neural")
     return False
+
+
+def lock_key(provider: str, language: str) -> str:
+    return f"{provider}:{'hi' if language.lower().startswith('hi') else 'en'}"
+
+
+def voice_lock(spec: CharacterSpec, provider: str, language: str) -> dict | None:
+    """The cast member's locked voice for this provider and language, when it is usable there."""
+
+    lock = (spec.voice_locks or {}).get(lock_key(provider, language))
+    if not isinstance(lock, dict) or not lock.get("voice"):
+        return None
+    return lock if _usable(str(lock["voice"]), provider, language) else None
+
+
+def new_voice_locks(characters: list[CharacterSpec], cast: dict[str, CastVoice], *, provider: str,
+                    language: str) -> dict[str, dict]:
+    """{cast_id: lock} for cast members who spoke without a lock for this provider: what to save."""
+
+    out: dict[str, dict] = {}
+    for spec in characters:
+        voice = cast.get(spec.id)
+        if not spec.cast_id or voice is None or voice.speaker == NARRATOR or voice_lock(spec, provider, language):
+            continue
+        if not _usable(voice.voice_name, provider, language):
+            continue
+        out[spec.cast_id] = {"voice": voice.voice_name, "pitch": voice.pitch_pct, "style": voice.style}
+    return out
 
 
 def narrator_voice(provider: str, language: str, settings) -> str:
@@ -137,10 +191,26 @@ def cast_voices(
     narrator = narrator_voice(provider, language, settings)
     cast: dict[str, CastVoice] = {NARRATOR: CastVoice(NARRATOR, narrator)}
     pools = _pools(provider, language)
+    if pools and borrow_kokoro(provider, language):
+        # Edge has one Hindi voice per gender: more characters borrow Kokoro's native Hindi voices
+        # (rendered by Kokoro, see voice_provider_for) instead of all sharing one timbre.
+        kokoro = _KOKORO_POOLS["hi"]
+        pools = {key: voices + [v for v in kokoro.get(key, []) if v not in voices] for key, voices in pools.items()}
+    elif pools and provider == "kokoro" and language.lower().startswith("hi"):
+        # Kokoro has two Hindi voices per gender: a third character borrows Edge's native Hindi voice.
+        edge = _MS_POOLS["hi"]
+        pools = {key: voices + [v for v in edge.get(key, []) if v not in voices] for key, voices in pools.items()}
     used: dict[str, int] = {narrator: 1} if narrator else {}
+    # Cast members with a locked voice for this provider keep it in every episode; they are cast first so
+    # nobody else in the video is given that voice.
+    for spec in characters:
+        lock = voice_lock(spec, provider, language)
+        if spec.id in speakers and lock:
+            cast[spec.id] = CastVoice(spec.id, lock["voice"], int(lock.get("pitch") or 0), str(lock.get("style") or ""))
+            used[lock["voice"]] = used.get(lock["voice"], 0) + 1
     alternate = ["female", "male"]
     for index, spec in enumerate(characters):
-        if spec.id not in speakers:
+        if spec.id not in speakers or spec.id in cast:
             continue
         gender = infer_gender(spec)
         if gender not in {"female", "male"}:
@@ -152,7 +222,7 @@ def cast_voices(
         pitch = max(-15, min(15, pitch))
         style = spec.voice.style if spec.voice else ""
         explicit = spec.voice.voice_id if spec.voice else ""
-        if explicit and _fits_provider(explicit, provider):
+        if explicit and _usable(explicit, provider, language):
             name = explicit
         elif pools:
             pool = pools.get((gender, "adult" if age == "young" else age)) or pools[(gender, "adult")]

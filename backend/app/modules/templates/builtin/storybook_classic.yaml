@@ -1,0 +1,24 @@
+slug: storybook_classic
+version: 1
+name: "Storybook"
+description: "The series cast animated over hand-painted places, like a picture book that moves."
+tags: [2D, kids, series, painted]
+engine: toon_on_plate
+est_render_s: 420
+spec:
+  look:
+    art_style: "2D cartoon for a kids' animated show: flat colours, clean bold outlines, soft shading, bright friendly palette, simple shapes"
+    palettes: ["bright friendly primaries", "soft pastel spring colours", "warm sunset oranges"]
+    line: thick_black
+  characters:
+    source: procedural_rig
+    grammar:
+      description: "friendly cartoon characters with simple shapes and bold outlines"
+  places:
+    source: generated_plate
+    style: "2D cartoon background art for a kids' animated show: flat colours, clean bold outlines, soft shading, bright friendly palette, simple shapes"
+  text:
+    captions: beat_pill
+  story:
+    patterns: [moral_story, friendship, good_habits]
+    guidance: "Gentle story with one lesson, told through the cast's dialogue."

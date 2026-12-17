@@ -246,7 +246,20 @@ def _kokoro(text: str, out_path: Path, settings, language: str, voice_name: str 
         handle.setsampwidth(2)
         handle.setframerate(sample_rate)
         handle.writeframes(pcm.tobytes())
+    if prosody and prosody.pitch_pct:
+        _shift_pitch(out_path, prosody.pitch_pct, sample_rate, settings)
     return f"kokoro:{name}"
+
+
+def _shift_pitch(path: Path, pitch_pct: int, sample_rate: int, settings) -> None:
+    """Kokoro has no pitch control: raise or lower the voice by `pitch_pct` %, keeping its length."""
+    factor = 1 + max(-20, min(20, pitch_pct)) / 100
+    shifted = path.with_name(path.stem + "-pitch.wav")
+    command = [settings.resolved_ffmpeg, "-y", "-v", "error", "-i", str(path), "-af",
+               f"asetrate={int(sample_rate * factor)},aresample={sample_rate},atempo={1 / factor:.4f}", str(shifted)]
+    done = subprocess.run(command, capture_output=True, timeout=60, check=False)
+    if done.returncode == 0 and shifted.is_file():
+        shifted.replace(path)
 
 
 def _espeak(text: str, out_path: Path, binary: str, rate: str, settings, language: str) -> None:

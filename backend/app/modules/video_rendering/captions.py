@@ -80,3 +80,36 @@ def build_word_srt(beat_words: list[list[dict]], timeline: list[BeatTiming], *, 
     for index, (start, end, text) in enumerate(cues, start=1):
         blocks.append(f"{index}\n{format_timestamp(start)} --> {format_timestamp(end)}\n{text}\n")
     return "\n".join(blocks)
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Burned-in captions (templates' text.captions) group words into short phrases; word_captions.py draws them.
+
+
+def word_chunks(beat_words: list[list[dict]], timeline: list[BeatTiming], *, max_words: int = 3,
+                max_chars: int = 18, max_gap: float = 0.35) -> list[list[dict]]:
+    """Words grouped into short on-screen phrases, with absolute times: [[{"word","start","end"}, ...], ...]."""
+    chunks: list[list[dict]] = []
+    for words, beat in zip(beat_words, timeline, strict=True):
+        offset = beat.start_frame / FPS
+        beat_end = offset + beat.frames / FPS
+        chunk: list[dict] = []
+
+        def flush() -> None:
+            if chunk:
+                chunks.append(list(chunk))
+                chunk.clear()
+
+        for word in words:
+            text = clean_caption(str(word.get("word") or ""))
+            if not text:
+                continue
+            item = {"word": text, "start": offset + float(word["start"]), "end": min(beat_end, offset + float(word["end"]))}
+            length = sum(len(w["word"]) + 1 for w in chunk) + len(text)
+            if chunk and (len(chunk) >= max_words or length > max_chars or item["start"] - chunk[-1]["end"] > max_gap):
+                flush()
+            chunk.append(item)
+            if text.endswith((".", "!", "?", ",", ";", ":", "।", "—")):
+                flush()
+        flush()
+    return chunks

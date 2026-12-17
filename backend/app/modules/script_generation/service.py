@@ -143,6 +143,23 @@ def _format_choice(db, channel, requested: str | None, *, explicit, configured, 
     return choose_video_type(db, channel, series=series, title=title, seed=seed)
 
 
+# How specific each settings level is (lower wins): a topic's own format beats a channel template,
+# a series template beats a category preference (docs/video-templates-ux-flow.md section 3).
+_LEVEL_RANK = {"request": 0, "story": 1, "topic": 2, "series": 3, "category": 4, "template": 5, "channel": 5,
+               "channel_format": 6}
+
+
+def _setting_beats_template(sources: dict, configured_type: str | None, template_level: str) -> bool:
+    """True when a format set on a more specific level than the template's should win."""
+
+    if not configured_type:
+        return False
+    kind = (sources.get("production_style") or {}).get("kind", "channel")
+    if kind == "template":
+        return False  # the format came from the template itself
+    return _LEVEL_RANK.get(kind, 5) < _LEVEL_RANK.get(template_level, 5)
+
+
 def _pattern_detail(kind: str, payload: dict) -> str:
     """The concrete evidence behind a recommendation, so the model sees the winning hook itself."""
 
@@ -243,8 +260,10 @@ def generate_script(
     video_type: str | None = None,
     render_config: dict | None = None,
     story_id: uuid.UUID | None = None,
+    template_id: uuid.UUID | None = None,
 ) -> Script:
     from app.modules.content_config.service import prompt_brief, render_config_for, resolve_config
+    from app.modules.templates.service import resolve_template, template_brief
 
     channel = current_channel(db)
     topic, story = draft_target(db, channel.id, topic_id, story_id)
@@ -280,11 +299,17 @@ def generate_script(
         or getattr(channel, "default_video_type", "2d_animated")
     )
     subject = story.title if story else topic.title
-    format_choice = _format_choice(
-        db, channel, requested_type, explicit=video_type or (render_config or {}).get("video_type"),
-        configured=configured_type, sources=resolve_config(db, channel, topic=topic, story=story)["sources"],
-        series=topic.series or "", title=subject or "", seed=str(story.id if story else topic.id),
-    )
+    sources = resolve_config(db, channel, topic=topic, story=story)["sources"]
+    template = resolve_template(db, channel, topic=topic, story=story, explicit_id=template_id)
+    explicit_type = video_type or (render_config or {}).get("video_type")
+    if template is not None and not explicit_type and not _setting_beats_template(sources, configured_type, template.level):
+        format_choice = {"video_type": template.video_type, "basis": "template", "reason": template.reason}
+    else:
+        format_choice = _format_choice(
+            db, channel, requested_type, explicit=explicit_type,
+            configured=configured_type, sources=sources,
+            series=topic.series or "", title=subject or "", seed=str(story.id if story else topic.id),
+        )
     resolved_video_type = format_choice["video_type"]
     content_config = {**content_config, "format_choice": format_choice}
     merged_rc = {**render_config_for(db, channel, content_config), **(render_config or {})}
@@ -309,12 +334,12 @@ def generate_script(
             payload = _from_model(
                 db, channel.id, topic, audience, model, pattern_brief(db, channel.id),
                 language=language,
-                visual_style=profile.visual_style if profile else "",
+                visual_style=(template.spec.look.art_style if template else "") or (profile.visual_style if profile else ""),
                 voice_style=content_config.get("voice_style") or (profile.voice_style if profile else ""),
                 video_type=resolved_video_type,
                 report=report,
                 story=_story_brief(story) if story else None,
-                preferences=prompt_brief(content_config),
+                preferences={**prompt_brief(content_config), **({"template": template_brief(template)} if template else {})},
                 enhanced=(getattr(channel, "pipeline_version", None) or "v1") == "v2",
                 writer=writer,
                 made_for_kids=bool(channel.made_for_kids),
@@ -335,6 +360,7 @@ def generate_script(
             "language": language,
             "video_type": resolved_video_type,
             "render_config": resolved_render_config,
+            "template": template.snapshot() if template else None,
         }
     )
     parsed = plan_story_assets(parsed, resolved_video_type)

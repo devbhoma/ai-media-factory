@@ -1,0 +1,49 @@
+slug: cutaway_3d
+version: 1
+name: "3D cutaway explainer"
+description: "Soft clay-like 3D cross-sections that reveal how things work, layer by layer, with labels and measurements."
+tags: [3D, explainer, engineering, cutaway]
+engine: cinematic
+est_render_s: 1080
+spec:
+  look:
+    art_style: "soft stylised 3D render, clay-like matte materials, cross-section cutaway view, clean studio lighting, simple rounded figures"
+    avoid: "photographic people, text, letters, numbers, watermark, logo"
+    palettes: ["sandy earth tones with sky blue", "cool concrete greys with safety yellow", "terracotta and leaf green", "deep water blues and stone"]
+    lighting: ["soft studio light", "warm sunlight from the side", "bright even daylight"]
+    line: none
+  characters:
+    source: reference_sheet
+    grammar:
+      heads: [round]
+      face_set: minimal
+      limbs: simple
+      identity_from: [outfit, headwear, skin_tone]
+      description: "small simple rounded figures with minimal faces, matte clay finish, bright single-colour clothes"
+    expressions: [neutral, surprised, happy, thinking]
+    min_new_per_video: 1
+  places:
+    source: generated_per_shot
+    style: "cross-section cutaway of the structure showing the inside and the layers of ground, clean background"
+    cutaway_allowed: true
+  camera:
+    shot_mix: {wide: 0.4, medium: 0.3, close: 0.1, detail: 0.2}
+    avg_shot_s: 2.8
+    moves: [push_in, tilt_up, pan_left, pan_right, drift]
+    transitions: [cut, match]
+  text:
+    captions: word_pop
+    callouts: [label_pill, ruler, arrow, number_counter]
+  audio:
+    emotion: calm
+    music_moods: [curious, calm]
+    sfx_density: low
+  story:
+    patterns: [how_it_works, layer_by_layer_reveal, then_vs_now]
+    hooks: [surprising_number, question]
+    guidance: "Explain one mechanism step by step, revealing one layer per scene. Every scene states one measurable fact (a size, depth, weight or time). End on the surprising consequence."
+  formats:
+    short: {aspect: "9:16", seconds: [35, 55]}
+  quality:
+    style_match_min: 70
+    max_pictures: 30

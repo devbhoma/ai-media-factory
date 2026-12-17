@@ -80,10 +80,15 @@ def resolve_config(
         for category in index.ancestors(topic.category_id):
             if category.preferences:
                 layers.append(("category", category.name, dict(category.preferences)))
-        if topic.template_id:
-            template = db.get(ContentTemplate, topic.template_id)
-            if template is not None:
-                layers.append(("template", template.name, dict(template.config or {})))
+        from app.modules.templates.service import is_template, resolve_template
+
+        resolved_template = resolve_template(db, channel, topic=topic, story=story)
+        # An older preferences-only profile on the topic still counts as a layer.
+        profile = db.get(ContentTemplate, topic.template_id) if topic.template_id else None
+        if resolved_template is not None and resolved_template.row.config:
+            layers.append(("template", resolved_template.row.name, dict(resolved_template.row.config)))
+        if profile is not None and not is_template(profile) and profile.config:
+            layers.append(("template", profile.name, dict(profile.config)))
         if topic.config:
             layers.append(("topic", "This topic", dict(topic.config)))
     if story is not None and story.config_overrides:
@@ -213,12 +218,12 @@ STARTER_TEMPLATES = [
 
 
 def ensure_starter_templates(db, channel: Channel) -> int:
-    if db.scalar(select(ContentTemplate.id).where(ContentTemplate.channel_id == channel.id).limit(1)):
-        return 0
-    for item in STARTER_TEMPLATES:
-        db.add(ContentTemplate(channel_id=channel.id, name=item["name"], description=item["description"], config=item["config"]))
-    db.commit()
-    return len(STARTER_TEMPLATES)
+    """The built-in video templates for this channel (docs/video-templates-plan.md); older starter
+    profiles already in the database stay as user profiles."""
+
+    from app.modules.templates.service import sync_builtins
+
+    return sync_builtins(db, channel)
 
 
 def template_out(row: ContentTemplate, usage: int = 0) -> dict:

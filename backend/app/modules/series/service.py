@@ -58,6 +58,7 @@ def cast_spec(character: Character) -> CharacterSpec:
         "rig_type": character.rig_type or "human", "personality": (character.personality or "")[:160],
         "appearance_prompt": (character.appearance_prompt or character.description or "")[:400],
         "voice": character.voice_profile or None, "locked": True,
+        "cast_id": str(character.id), "voice_locks": character.voice_locks or {},
         **{key: palette[key] for key in LOOK_FIELDS if palette.get(key)},
     })
 
@@ -79,6 +80,24 @@ def _apply_cast_fields(character: Character, data: dict) -> None:
     for field, limit in (("role", 60), ("personality", 400), ("description", 600), ("appearance_prompt", 400)):
         if field in data:
             setattr(character, field, str(data[field] or "")[:limit])
+    if "name_variants" in data:
+        variants = data["name_variants"] if isinstance(data["name_variants"], list) else []
+        cleaned: list[str] = []
+        for item in variants:
+            text = " ".join(str(item or "").split())[:80]
+            if text and text.lower() != character.name.lower() and text not in cleaned:
+                cleaned.append(text)
+        character.name_variants = cleaned[:12]
+    if "voice_locks" in data:
+        locks = data["voice_locks"] if isinstance(data["voice_locks"], dict) else {}
+        clean: dict[str, dict] = {}
+        for key, lock in locks.items():
+            if not re.fullmatch(r"[a-z]+:(hi|en)", str(key)) or not isinstance(lock, dict) or not lock.get("voice"):
+                continue
+            clean[key] = {"voice": str(lock["voice"])[:64], "pitch": max(-15, min(15, int(lock.get("pitch") or 0))),
+                          "style": str(lock.get("style") or "")[:60], "locked_at": utcnow().isoformat(),
+                          "source": "owner"}
+        character.voice_locks = clean
     if "look" in data and isinstance(data["look"], dict):
         character.palette = {**(character.palette or {}), **{k: v for k, v in data["look"].items() if k in LOOK_FIELDS}}
     if "voice" in data:
@@ -194,6 +213,16 @@ def _apply_series_fields(db, channel: Channel, series: Series, data: dict) -> No
         series.status = data["status"]
     if "seed_keywords" in data:
         series.seed_keywords = [str(k).strip()[:60] for k in (data["seed_keywords"] or []) if str(k).strip()][:12]
+    if "template_id" in data:
+        from app.modules.templates.service import get_template, is_template
+
+        if data["template_id"]:
+            row = get_template(db, channel, data["template_id"])
+            if not is_template(row):
+                raise AppError("Choose a video template for the series (not an older profile)", 422)
+            series.template_id = row.id
+        else:
+            series.template_id = None
     if "cast_ids" in data:
         wanted = [str(cid) for cid in data["cast_ids"] or []]
         if len(wanted) > MAX_CAST:
@@ -422,16 +451,22 @@ def generate_topics(db, channel: Channel, series_id: uuid.UUID, count: int = 6, 
 # ---------------------------------------------------------------- the bible in scripts
 
 def lock_cast(payload: dict, cast: list[Character]) -> dict:
-    """Make every script character that is a cast member look exactly like the bible says."""
+    """Make every script character that is a cast member look and sound exactly like the bible says.
 
-    by_name = {c.name.strip().lower(): c for c in cast}
+    Characters are matched by the cast id the writer echoed, then by name however it was spelled
+    ("Ravi bhaiya", "रवि"): see names.match_cast. The bible's name replaces the writer's spelling."""
+
+    from app.modules.series.names import match_cast
+
     for character in payload.get("characters") or []:
-        member = by_name.get(str(character.get("name") or "").strip().lower())
+        member = match_cast(str(character.get("name") or ""), cast,
+                            character_id=str(character.get("cast_id") or character.get("id") or ""))
         if member is None:
             continue
         spec = cast_spec(member).model_dump()
-        for key in ("rig_type", "personality", "appearance_prompt", "voice", *LOOK_FIELDS):
-            if spec.get(key) not in (None, ""):
+        for key in ("rig_type", "personality", "appearance_prompt", "voice", "cast_id", "voice_locks", *LOOK_FIELDS):
+            if spec.get(key) not in (None, "", {}):
                 character[key] = spec[key]
+        character["name"] = member.name
         character["locked"] = True
     return payload

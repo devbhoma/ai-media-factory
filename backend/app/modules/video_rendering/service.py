@@ -304,6 +304,17 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         video_type=resolved_type,
     )
     pipeline_spec = get_pipeline_spec(resolved_type)
+    # Templates with word captions burn them in with libass after assembly (proper Hindi shaping), so the
+    # scenes leave their drawn subtitle strip out.
+    caption_mode = str((((parsed.template or {}).get("spec") or {}).get("text") or {}).get("captions") or "")
+    caption_position = str((((parsed.template or {}).get("spec") or {}).get("text") or {}).get("caption_position") or "bottom")
+    burn_font = None
+    if caption_mode in {"word_pop", "karaoke", "beat_pill"} and enhanced and beat_words and config.show_subtitles:
+        from app.modules.video_rendering.word_captions import caption_fonts
+
+        burn_font = caption_fonts(getattr(settings, "caption_font", "") or "")
+        if burn_font:  # callouts come with the captions too, so the drawn on-screen text stays off
+            config = config.model_copy(update={"show_subtitles": False, "show_on_screen_text": False})
     # Build structured story-level & scene-level mapping guaranteeing original characters,
     # accurate species/colors, grounded staging, matching environments, and story-bound props
     parsed = plan_story_assets(parsed, resolved_type)
@@ -379,12 +390,31 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                              detail={"scene": scene_index, "shot": shot.kind})
             return result.as_dict()
 
+        def place_style() -> dict:
+            """The template's place style and this video's palette and light, for painted places."""
+            spec = (parsed.template or {}).get("spec")
+            if not spec:
+                return {}
+            if "look" not in cine_state:
+                from app.modules.templates.director import choose_look
+
+                cine_state["look"] = choose_look(spec, str(episode.script_id), _recent_bibles(db, channel.id, episode.id))
+            return {"style": ((spec.get("places") or {}).get("style")) or None, "look": cine_state["look"]}
+
+        def toon_heads() -> tuple[str, ...] | None:
+            """Head shapes when the template draws its people with the toon rig."""
+            chars = ((parsed.template or {}).get("spec") or {}).get("characters") or {}
+            if chars.get("source") != "procedural_rig":
+                return None
+            return tuple((chars.get("grammar") or {}).get("heads") or ("bean", "round", "pill"))
+
         def cinematic_scene(scene_obj, scene_index: int, frames: int, bg_obj, clip_path: Path, start_s: float):
             """Cinematic format: per-video look and characters, a new picture every ~2.5 s. Returns (cost, first picture)."""
             from app.modules.video_rendering import cinematic as cine
 
             if "bible" not in cine_state:
-                cine_state["bible"] = cine.choose_bible(str(episode.script_id), _recent_bibles(db, channel.id, episode.id))
+                cine_state["bible"] = cine.choose_bible(str(episode.script_id), _recent_bibles(db, channel.id, episode.id),
+                                                        template_spec=(parsed.template or {}).get("spec"))
                 cine_state["sheets"] = {}
             bible, sheets = cine_state["bible"], cine_state["sheets"]
             spent = 0.0
@@ -529,7 +559,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         title_text=title_display,
                         episode_start_s=beat_start_s,
                         cartoon_mode=(engine == "cartoon_2d"),
-                        sprites=sprites,
+                        sprites=sprites, toon_heads=toon_heads(),
                     )
                     if first_picture is None:
                         thumb_src = image_dir / "stage-bg.png"
@@ -542,6 +572,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         painted_places[place_id] = painted_background(
                             provider, bg_spec or StageBackground(id="default", theme="park"), image_dir,
                             width=config.width, height=config.height, seed_key=str(channel.id),
+                            **place_style(),
                         )
                         record_usage(
                             db, channel_id=channel.id, episode_id=episode.id, provider=provider.name, operation="image",
@@ -556,7 +587,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         ffmpeg=ffmpeg, out_path=clip, scene=scene, scene_index=index, frames=beat.frames, config=config,
                         cast=cast, stage_bg=stage_bg_cache[key], bg_spec=bg_spec, voice_path=beat_voice,
                         title_text=title_display, episode_start_s=beat_start_s, background_image=painted,
-                        sprites=sprites,
+                        sprites=sprites, toon_heads=toon_heads(),
                     )
                     # Picture check; a failing painted place is repainted with a new seed and the scene drawn again.
                     check = check_clip(scene, bg_spec, clip, beat.frames)
@@ -569,6 +600,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         painted = painted_background(
                             provider, bg_spec or StageBackground(id="default", theme="park"), image_dir,
                             width=config.width, height=config.height, seed_key=f"{channel.id}:repaint{repaints}",
+                            **place_style(),
                         )
                         painted_places[place_id] = painted
                         stage_bg_cache[key] = build_stage_background(config.width, config.height, bg_spec, custom_image=painted)
@@ -581,7 +613,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                             ffmpeg=ffmpeg, out_path=clip, scene=scene, scene_index=index, frames=beat.frames,
                             config=config, cast=cast, stage_bg=stage_bg_cache[key], bg_spec=bg_spec,
                             voice_path=beat_voice, title_text=title_display, episode_start_s=beat_start_s,
-                            background_image=painted, sprites=sprites,
+                            background_image=painted, sprites=sprites, toon_heads=toon_heads(),
                         )
                         check = check_clip(scene, bg_spec, clip, beat.frames)
                     if check is not None:
@@ -801,6 +833,15 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         manifest.write_text("".join(f"file {name}\n" for name in clips), encoding="utf-8")
         picture = work / "picture.mp4"
         _run(concat_command(ffmpeg, str(manifest), str(picture)))
+        if burn_font:
+            _report(db, episode, "assembly", activity="captions")
+            callouts = []
+            if (((parsed.template or {}).get("spec") or {}).get("text") or {}).get("callouts"):
+                for scene, beat in zip(parsed.scenes, timeline):
+                    start = beat.start_frame / FPS
+                    callouts.append((start + 0.35, start + beat.frames / FPS - 0.1, scene.on_screen_text or ""))
+            picture = _burn_word_captions(ffmpeg, work, picture, beat_words, timeline, config, burn_font,
+                                          caption_mode, caption_position, callouts)
         bed = _music_bed(settings)
         music_choice = "default_bed" if bed else "none"
         if enhanced:
@@ -897,6 +938,8 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             f"The online narrator was down for {len(fallback)} line(s); the offline voice was used instead. "
             "Listen before publishing: the narrator may change mid-video."
         )
+    if cine_state.get("bible") is None and "look" in cine_state:
+        report["visual_bible"] = {key: value for key, value in cine_state["look"].items() if key != "style_text"}
     if cine_state.get("bible") is not None:
         report["visual_bible"] = cine_state["bible"].as_dict()
         report["cinematic"] = {"shots": cine_state["shots"], "pictures": cine_state["pictures"],
@@ -922,7 +965,8 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         report["voice"] = voice_report
         report["cache"] = {"scene_clips_reused": scene_cache_hits, "voice_lines_reused": (voice_report or {}).get("cache_hits", 0)}
     report["overlays"] = {
-        "show_subtitles": config.show_subtitles,
+        "show_subtitles": config.show_subtitles or bool(burn_font),
+        "captions": caption_mode if burn_font else ("strip" if config.show_subtitles else "none"),
         "show_title": config.show_title,
         "show_on_screen_text": config.show_on_screen_text,
     }
@@ -1007,15 +1051,63 @@ class _CachedImages:
 MAX_FIT_RATE_PCT = 15  # never speed narration up more than this to fit the Shorts limit
 
 
+def refresh_cast_voice_locks(db, channel_id, parsed) -> None:
+    """Use the cast's current voice locks, not the copy saved in the script when it was drafted."""
+
+    from app.models import Character
+
+    for spec in parsed.characters:
+        if not spec.cast_id:
+            continue
+        try:
+            character = db.get(Character, uuid.UUID(spec.cast_id))
+        except ValueError:
+            continue
+        if character is not None and character.channel_id == channel_id:
+            spec.voice_locks = dict(character.voice_locks or {})
+
+
+def remember_cast_voices(db, channel_id, parsed, voice_cast: dict, *, provider: str, language: str) -> list[str]:
+    """Lock the voice each cast member spoke with, the first time they speak with this provider.
+
+    From then on the character sounds the same in every episode (casting reads the lock first).
+    Returns the names of the cast members that got a new lock."""
+
+    from app.models import Character
+    from app.modules.voice_generation.casting import lock_key, new_voice_locks
+
+    fresh = new_voice_locks(parsed.characters, voice_cast, provider=provider, language=language)
+    named = []
+    for cast_id, lock in fresh.items():
+        try:
+            character = db.get(Character, uuid.UUID(cast_id))
+        except ValueError:
+            continue
+        if character is None or character.channel_id != channel_id or not character.is_cast:
+            continue
+        locks = dict(character.voice_locks or {})
+        if locks.get(lock_key(provider, language)):
+            continue  # set meanwhile (another render, or the owner)
+        locks[lock_key(provider, language)] = {**lock, "locked_at": iso(utcnow()), "source": "first_render"}
+        character.voice_locks = locks
+        named.append(character.name)
+    if named:
+        db.commit()
+    return named
+
+
 def _enhanced_narration(db, episode, channel, parsed, work: Path, cache: ArtifactCache, settings, voice_choice: str, language: str):
     """Multi-voice, emotion-directed narration. Speeds delivery up (within clarity limits) if the Short runs long."""
     ffmpeg, ffprobe = settings.resolved_ffmpeg, settings.resolved_ffprobe
     provider = resolve_provider(voice_choice, language, settings)
+    refresh_cast_voice_locks(db, channel.id, parsed)
     total = len(parsed.scenes)
     planned = [scene.duration_seconds for scene in parsed.scenes]
     extra_rate = 0
     for attempt in range(2):
-        plans = plan_episode_voice(parsed, provider=provider, language=language, settings=settings, extra_rate_pct=extra_rate)
+        voice_cast: dict = {}
+        plans = plan_episode_voice(parsed, provider=provider, language=language, settings=settings,
+                                   extra_rate_pct=extra_rate, cast_out=voice_cast)
         clips: list[str] = []
         durations: list[float] = []
         beat_words: list[list[dict]] = []
@@ -1062,9 +1154,11 @@ def _enhanced_narration(db, episode, channel, parsed, work: Path, cache: Artifac
         if needed > MAX_FIT_RATE_PCT:
             break  # faster than this hurts clarity: report the overrun instead
         extra_rate = needed
+    locked = remember_cast_voices(db, channel.id, parsed, voice_cast, provider=provider, language=language)
     report = {
         "pipeline": "v2",
         "provider": provider,
+        "voices_locked": locked,
         "speakers": sorted({seg["speaker"] for beat in beats for seg in beat["segments"]}),
         "voices": sorted({seg["voice"] for beat in beats for seg in beat["segments"]}),
         "fit_rate_boost_pct": extra_rate,
@@ -1128,6 +1222,17 @@ def _music_bed(settings) -> Path | None:
     if default.is_file():
         return default
     return None
+
+
+def _burn_word_captions(ffmpeg: str, work: Path, picture: Path, beat_words, timeline, config, fonts: dict[str, str],
+                        mode: str, position: str, callouts: list | None = None) -> Path:
+    """The assembled picture with the template's word captions and callouts drawn in."""
+    from app.modules.video_rendering import word_captions
+
+    plan = word_captions.plan_captions(beat_words, timeline, width=config.width, height=config.height, mode=mode,
+                                       position=position, callouts=callouts)
+    return word_captions.burn(ffmpeg, work, picture, plan, fonts, config.width, config.height,
+                              h264_args(ffmpeg, config.ffmpeg_preset, config.ffmpeg_crf))
 
 
 def _run(command: list[str]) -> None:

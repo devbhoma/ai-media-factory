@@ -1,0 +1,26 @@
+slug: object_hero
+version: 1
+name: "Object hero cartoon"
+description: "Everyday objects and machines as the characters, in a clean vector cartoon world with punchy effects."
+tags: [cartoon, vector, objects, no-language friendly]
+engine: cinematic
+est_render_s: 840
+spec:
+  look:
+    art_style: "clean vector cartoon illustration with bold dark outlines and smooth gradients, anthropomorphic machines and objects with expressive eyes"
+    palettes: ["sunset oranges and purples", "bright sky blue and grass green", "steel greys with warm highlights"]
+    lighting: ["warm sunset", "bright daylight"]
+    line: thick_black
+  characters:
+    source: reference_sheet
+    grammar:
+      description: "machines, vehicles or objects as characters, with one or two big cartoon eyes built into the body, no human arms unless needed"
+  places:
+    source: generated_per_shot
+    style: "simple painted vector backdrop, open ground, wide sky"
+  motion: {effects: [smoke, fire, sparkle, speed_lines, impact_star]}
+  audio: {emotion: dramatic, music_moods: [epic, playful], sfx_density: high}
+  story:
+    patterns: [upgrade, rivalry, transformation, underdog]
+    hooks: [visual_contrast]
+    guidance: "A short visual story an object hero wins through a clever upgrade; readable without words."

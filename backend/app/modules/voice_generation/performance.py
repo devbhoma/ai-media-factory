@@ -23,7 +23,7 @@ from app.schemas.script import ScriptPayload
 
 logger = logging.getLogger(__name__)
 
-VOICE_CACHE_VERSION = "1"
+VOICE_CACHE_VERSION = "2"  # 2: Kokoro lines honour pitch
 SPEAKER_GAP_S = 0.18  # pause when the speaker changes
 SAME_SPEAKER_GAP_S = 0.08
 
@@ -82,7 +82,8 @@ def _fallback_provider(provider: str, language: str) -> str | None:
 
 
 def plan_episode_voice(
-    payload: ScriptPayload, *, provider: str, language: str, settings, extra_rate_pct: int = 0
+    payload: ScriptPayload, *, provider: str, language: str, settings, extra_rate_pct: int = 0,
+    cast_out: dict | None = None,
 ) -> list[BeatVoicePlan]:
     beats_lines: list[tuple[str, list]] = []
     speakers: set[str] = set()
@@ -102,6 +103,8 @@ def plan_episode_voice(
         beats_lines.append((source, lines))
 
     cast = cast_voices(payload.characters, speakers, provider=provider, language=language, settings=settings)
+    if cast_out is not None:
+        cast_out.update(cast)
     base_rate = base_rate_pct(payload.voice.speed, settings.narration_pace)
     default_emotion = payload.voice.emotion or ""
     plans: list[BeatVoicePlan] = []
@@ -164,9 +167,11 @@ def render_beat_voice(
             used = line.voice_name or plan.provider
         else:
             try:
+                from app.modules.voice_generation.casting import voice_provider_for
+
                 used, line_cost = voice_service.synthesize(
-                    line.text, clip, None, provider=plan.provider, language=plan.language,
-                    voice_name=line.voice_name or None, prosody=line.prosody,
+                    line.text, clip, None, provider=voice_provider_for(line.voice_name, plan.provider),
+                    language=plan.language, voice_name=line.voice_name or None, prosody=line.prosody,
                 )
             except Exception as exc:
                 fallback = _fallback_provider(plan.provider, plan.language)

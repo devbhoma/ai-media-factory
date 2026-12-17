@@ -68,13 +68,22 @@ class VisualBible:
     palette: str
     lighting: str
     seed: int
+    style_text: str = ""  # a template's own art style (style == "template")
+    avoid: str = ""  # what the template says never to draw
+
+    @property
+    def style_words(self) -> str:
+        return self.style_text or STYLES.get(self.style, self.style)
 
     @property
     def text(self) -> str:
-        return f"{STYLES[self.style]}, {self.palette}, {self.lighting}"
+        return f"{self.style_words}, {self.palette}, {self.lighting}"
 
     def as_dict(self) -> dict:
-        return {"style": self.style, "palette": self.palette, "lighting": self.lighting, "seed": self.seed}
+        out = {"style": self.style, "palette": self.palette, "lighting": self.lighting, "seed": self.seed}
+        if self.style_text:
+            out["style_text"] = self.style_text
+        return out
 
 
 @dataclass
@@ -89,9 +98,19 @@ class ShotPlan:
     moment: str = ""  # what this shot shows, in plain English (set by english_moments)
 
 
-def choose_bible(seed_text: str, recent: list[dict], *, locked: dict | None = None, avoid: int = 4) -> VisualBible:
-    """A look for this video that the last `avoid` videos did not use (a series keeps its locked look)."""
+def choose_bible(seed_text: str, recent: list[dict], *, locked: dict | None = None, avoid: int = 4,
+                 template_spec: dict | None = None) -> VisualBible:
+    """A look for this video that the last `avoid` videos did not use (a series keeps its locked look).
 
+    With a template, the art style is the template's and only palette and light vary (inside the
+    template's own lists). Without one (old scripts), a style is picked from the global pool."""
+
+    if template_spec:
+        from app.modules.templates.director import choose_look
+
+        look = choose_look(template_spec, seed_text, recent, locked=locked, avoid=avoid)
+        return VisualBible("template", look["palette"], look["lighting"], look["seed"], style_text=look["style_text"],
+                           avoid=str(((template_spec.get("look") or {}).get("avoid")) or ""))
     seed = zlib.crc32(seed_text.encode())
     if locked and locked.get("style") in STYLES:
         return VisualBible(locked["style"], locked.get("palette") or PALETTES[0], locked.get("lighting") or LIGHTING[0], seed)
@@ -161,7 +180,8 @@ def character_description(spec) -> str:
 def sheet_prompt(spec, bible: VisualBible) -> str:
     return (f"Character design reference of one original character: {character_description(spec)}. "
             "One view of the whole character exactly as described (a vehicle or creature stays one), three-quarter "
-            f"front angle, friendly expression, all of it visible, plain light grey studio background, even lighting. Style: {STYLES[bible.style]}.")
+            f"front angle, friendly expression, all of it visible, plain light grey studio background, even lighting. Style: {bible.style_words}."
+            + (f" Avoid: {bible.avoid}." if bible.avoid else ""))
 
 
 def _speaker_timeline(scene) -> list[tuple[float, float, str, str]]:
@@ -303,7 +323,9 @@ def shot_prompt(scene, shot: ShotPlan, bible: VisualBible, names: dict[str, str]
              f"This exact moment: {moment[:180]}" if moment else ""]
     if not shot.subjects and shot.kind != "detail":
         parts.append("No people in frame")
-    parts.append(f"Style: {STYLES[bible.style]}. The place and light use {bible.palette} and {bible.lighting}; "
+    if bible.avoid:
+        parts.append(f"Avoid: {bible.avoid}")
+    parts.append(f"Style: {bible.style_words}. The place and light use {bible.palette} and {bible.lighting}; "
                  "the characters keep exactly the colours of their reference pictures")
     parts.append("Original characters drawn exactly like the reference pictures, vertical 9:16 cinematic composition")
     return ". ".join(p for p in parts if p) + "."

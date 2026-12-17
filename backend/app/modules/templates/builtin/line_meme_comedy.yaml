@@ -1,0 +1,29 @@
+slug: line_meme_comedy
+version: 1
+name: "Line-art meme comedy"
+description: "Loose hand-drawn line art, big exaggerated expressions, everyday situations with a punchline."
+tags: [comedy, hand-drawn, memes]
+engine: cinematic
+est_render_s: 660
+spec:
+  look:
+    art_style: "loose hand-drawn line art cartoon, thin black ink lines, muted pastel flat colours, very simple background"
+    palettes: ["muted sage green and beige", "pale cream and soft grey", "dusty blue and sand"]
+    lighting: ["flat even light"]
+    line: thin
+  characters:
+    source: reference_sheet
+    grammar:
+      description: "lanky simple cartoon people with oversized heads, huge eyes and very exaggerated expressions, thin limbs"
+  places:
+    source: generated_per_shot
+    style: "almost empty flat pastel background with one prop that sets the scene"
+  camera: {avg_shot_s: 2.0, moves: [push_in, drift], transitions: [cut]}
+  text: {captions: none, callouts: []}
+  audio: {narration: false, emotion: expressive, music_moods: [playful], sfx_density: high}
+  story:
+    patterns: [relatable_situation, expectation_vs_reality, then_vs_now]
+    hooks: [visual_contrast]
+    guidance: "A 10-20 second everyday situation with one punchline, told by pictures, timing and sound effects; at most one short on-screen tag."
+  formats:
+    short: {aspect: "9:16", seconds: [15, 30]}

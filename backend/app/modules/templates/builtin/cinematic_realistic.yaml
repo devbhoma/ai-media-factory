@@ -1,0 +1,25 @@
+slug: cinematic_realistic
+version: 1
+name: "Cinematic realistic"
+description: "Film-like realistic stills with dramatic light and camera motion, for history and true stories."
+tags: [realistic, cinematic, history]
+engine: cinematic
+est_render_s: 1260
+spec:
+  look:
+    art_style: "photorealistic cinematic film still, natural textures, 35mm lens, shallow depth of field"
+    avoid: "real famous people, text, watermark, logo, gore"
+    palettes: ["teal and orange film grade", "desaturated earthy tones", "warm candlelit tones"]
+    lighting: ["dramatic rim light", "golden hour", "overcast diffuse light", "warm lamplight"]
+    line: none
+  characters:
+    source: reference_sheet
+    grammar:
+      description: "realistic invented adults with natural faces and period-accurate clothing; never a real person"
+  places:
+    source: generated_per_shot
+    style: "realistic location with atmosphere"
+  audio: {emotion: dramatic, music_moods: [mysterious, epic], sfx_density: medium}
+  story:
+    patterns: [true_story, mystery, unsung_hero]
+    guidance: "A true story told with tension: a cold open at the most dramatic moment, then how it happened."

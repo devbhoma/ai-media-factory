@@ -353,6 +353,10 @@ class CharacterSpec(BaseModel):
     voice: CharacterVoice | None = None
     # A cast member from the channel's character bible: its look is fixed and never re-inferred from text.
     locked: bool = False
+    # The cast member's id in the character bible, and the voices it always speaks with
+    # ({"provider:language": {"voice": ..., "pitch": int, "style": ...}}).
+    cast_id: str = Field(default="", max_length=40)
+    voice_locks: dict[str, dict] = Field(default_factory=dict)
 
     @model_validator(mode="before")
     @classmethod
@@ -729,6 +733,8 @@ class ScriptPayload(BaseModel):
     format: Literal["short", "long"]
     video_type: VideoType = "2d_animated"
     render_config: RenderConfig | None = None
+    # The video template pinned when the script was drafted: {id, slug, name, version, engine, level, reason, spec}.
+    template: dict | None = None
     visual_style: str = Field(default="", max_length=240)
     music_mood: str = Field(default="upbeat_curious", max_length=60)
     story_arc: StoryArc | None = None

@@ -32,12 +32,17 @@ def series_seed(*parts: str) -> int:
     return zlib.crc32("|".join(parts).encode("utf-8"))
 
 
-def background_prompt(bg: StageBackground) -> str:
+def background_prompt(bg: StageBackground, *, style: str | None = None, look: dict | None = None) -> str:
+    """The painting prompt for one place. `style` is the template's place style; `look` this video's
+    palette and light (templates/director.py). Without them: the classic kids' storybook style."""
+
     place = (bg.description or bg.prompt or bg.theme.replace("_", " ")).strip()
     details = ", ".join(bg.elements[:6]) if bg.elements else ""
     weather = "" if bg.weather in ("clear",) else f", {bg.weather} weather"
+    mood = f"Colours: {look['palette']}; light: {look['lighting']}." if look and look.get("palette") else ""
     return " ".join(part for part in (
-        f"{STYLE}.",
+        f"{(style or STYLE).rstrip('.')}.",
+        mood,
         f"Place: {bg.theme.replace('_', ' ')}, {bg.time_of_day}{weather}. {place[:300]}.",
         f"Include: {details}." if details else "",
         GROUND,
@@ -45,13 +50,15 @@ def background_prompt(bg: StageBackground) -> str:
     ) if part)
 
 
-def painted_background(provider, bg: StageBackground, out_dir: Path, *, width: int, height: int, seed_key: str) -> Path:
+def painted_background(provider, bg: StageBackground, out_dir: Path, *, width: int, height: int, seed_key: str,
+                       style: str | None = None, look: dict | None = None) -> Path:
     """Paint (or reuse from the image cache) one place. Returns the picture path."""
 
     out = out_dir / f"place-{bg.id}.png"
     if out.is_file():
         return out
-    provider.generate(background_prompt(bg), out, (width, height), seed=series_seed(seed_key, bg.theme, bg.description or ""))
+    provider.generate(background_prompt(bg, style=style, look=look), out, (width, height),
+                      seed=series_seed(seed_key, bg.theme, bg.description or ""))
     return out
 
 

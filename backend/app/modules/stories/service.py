@@ -402,9 +402,15 @@ def generate_for_topic(
 
     shapes = meaning.recent_shapes(db, channel.id, series.id if series else None)
     previous = _previous_episodes(db, channel.id, series.id) if series else []
+    from app.modules.templates.service import resolve_template, template_brief
+
+    template = resolve_template(db, channel, topic=topic)
     video_type = str(resolved.get("video_type") or "auto")
+    if template is not None and video_type == "auto":
+        video_type = template.video_type
     effective_type = video_type if video_type != "auto" else (channel.default_video_type or "2d_animated")
     rule = vocabulary_rule(effective_type)
+    config_brief = {**prompt_brief(resolved), **({"template": template_brief(template)} if template else {})}
     model = maybe_llm("story") if llm == "auto" else llm
     accepted: list[dict] = []
     skipped = 0
@@ -428,7 +434,7 @@ def generate_for_topic(
                     keywords=list(topic.keywords or []),
                     category_path=index.path_names(topic.category_id),
                     content_nature=nature,
-                    config_brief=prompt_brief(resolved),
+                    config_brief=config_brief,
                     avoid_titles=[k.title for k in known],
                     count=min(MAX_BATCH + 2, needed + 1 + attempt),
                     performance_notes=notes,
@@ -604,10 +610,11 @@ def _series_and_cast(db, topic: TopicIdea):
 def apply_cast(brief: dict, cast: list) -> dict:
     """Cast members keep the bible's description; more than one character outside the cast is flagged."""
 
-    by_name = {c.name.strip().lower(): c for c in cast}
+    from app.modules.series.names import match_cast
+
     extras = []
     for character in brief.get("characters") or []:
-        member = by_name.get(character["name"].strip().lower())
+        member = match_cast(character["name"], cast)
         if member is None:
             extras.append(character["name"])
             continue

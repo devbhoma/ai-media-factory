@@ -1,0 +1,58 @@
+slug: toon_explainer
+version: 1
+name: "Toon explainer on 3D places"
+description: "Simple, expressive toon characters inside rich stylised-3D places. Built for \"why / how\" explainers and everyday stories."
+tags: [2D characters, 3D places, explainer, fast]
+engine: toon_on_plate
+est_render_s: 480
+spec:
+  look:
+    art_style: "flat 2D toon characters with thick dark outlines, composited into stylised 3D-rendered places"
+    avoid: "photographic people, text, letters, signboards with writing, watermark, logo"
+    palettes: ["warm afternoon sun with sandy oranges", "monsoon greys and fresh greens", "festival brights: marigold, magenta, teal",
+               "cool morning blues and soft whites", "golden-hour ambers and long shadows", "dusty pastel market colours"]
+    lighting: ["soft daylight", "golden hour", "overcast diffuse light", "bright midday sun"]
+    line: thick_black
+  characters:
+    source: procedural_rig
+    grammar:
+      heads: [bean, round, pill]
+      face_set: dot_eyes_bold_brows
+      limbs: tube
+      identity_from: [outfit, headwear, hair, accessory, skin_tone, moustache]
+      description: "bean-shaped heads in natural skin tones, dot eyes with bold expressive brows, simple mouths, tube limbs, mitten hands, thick dark outline"
+    expressions: [neutral, happy, surprised, worried, smug, laughing, angry, thinking]
+    min_new_per_video: 2
+  places:
+    source: generated_plate
+    style: "stylised 3D render of the place, soft global illumination, miniature-like detail, gentle depth of field, everyday Indian setting, eye-level view, no people, no animals"
+    per_place: 1
+    depth_parallax: true
+  camera:
+    shot_mix: {wide: 0.3, medium: 0.4, close: 0.2, detail: 0.1}
+    avg_shot_s: 2.5
+    moves: [push_in, pull_out, pan_left, pan_right, drift]
+    transitions: [cut, whip, zoom_punch]
+    first_change_by_s: 1.5
+  motion:
+    character: [idle_breathe, talk, gesture, walk, react_jump, point]
+    effects: [dust, sweat_drop, sparkle, speed_lines]
+  text:
+    captions: word_pop
+    caption_position: bottom
+    callouts: [label_pill, arrow, number_counter]
+  audio:
+    narration: true
+    emotion: expressive
+    music_moods: [curious, playful, upbeat]
+    sfx_density: medium
+  story:
+    patterns: [why_question, how_it_works, unsung_hero, myth_vs_fact, before_after]
+    hooks: [question, surprising_number, visual_contrast]
+    guidance: "Open with a curiosity question about something viewers see every day. Answer it through a small cast who react with humour. Use one clear number or fact per scene. Keep places few (2-3) and reuse them."
+  formats:
+    short: {aspect: "9:16", seconds: [30, 55]}
+    long: {aspect: "16:9", seconds: [180, 480]}
+  quality:
+    style_match_min: 70
+    max_pictures: 8

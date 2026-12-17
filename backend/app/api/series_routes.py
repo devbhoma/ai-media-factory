@@ -42,6 +42,8 @@ class CastBody(BaseModel):
     appearance_prompt: str | None = Field(default=None, max_length=400)
     look: Look | None = None
     voice: Voice | None = None
+    name_variants: list[str] | None = Field(default=None, max_length=12)
+    voice_locks: dict[str, dict] | None = None
 
 
 class SeriesBody(BaseModel):
@@ -57,6 +59,7 @@ class SeriesBody(BaseModel):
     seed_keywords: list[str] | None = Field(default=None, max_length=12)
     cast_ids: list[uuid.UUID] | None = Field(default=None, max_length=6)
     cast: list[CastBody] | None = Field(default=None, max_length=6)
+    template_id: uuid.UUID | None = None
 
 
 class CountBody(BaseModel):
@@ -82,6 +85,7 @@ def cast_out(character: Character) -> dict:
         "id": str(character.id), "name": character.name, "kind": character.kind, "rig_type": character.rig_type,
         "role": character.role, "personality": character.personality, "description": character.description,
         "appearance_prompt": character.appearance_prompt, "voice": character.voice_profile or {},
+        "name_variants": character.name_variants or [], "voice_locks": character.voice_locks or {},
         "look": {key: getattr(spec, key) for key in service.LOOK_FIELDS},
         "reference_image": f"/api/cast/{character.id}/reference" if character.reference_sheet_path else None,
         "sprites": sprites_out(character),
@@ -94,7 +98,8 @@ def series_out(series: Series) -> dict:
         "id": str(series.id), "name": series.name, "pillar": series.pillar, "premise": series.premise,
         "lesson_focus": series.lesson_focus, "audience": series.audience, "language": series.language,
         "content_nature": series.content_nature, "status": series.status, "seed_keywords": series.seed_keywords or [],
-        "cast_ids": series.cast_ids or [], "updated_at": iso(series.updated_at),
+        "cast_ids": series.cast_ids or [], "template_id": str(series.template_id) if series.template_id else None,
+        "updated_at": iso(series.updated_at),
     }
 
 
