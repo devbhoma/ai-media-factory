@@ -1127,6 +1127,31 @@ def draw_character(
             draw.line([(x1, y1), (x2, y2)], fill=(250, 198, 42), width=max(3, outline_w))
 
 
+HOLD_REACH = 0.25  # a still prop this close (share of the stage width) to a character is in their hand
+
+
+def held_in_hand(prop: PropBeat, hands: dict[str, tuple[float, float]], placed: dict[str, float],
+                 sw: int, sh: int) -> PropBeat:
+    """A phone or cup that stays put is drawn in its holder's front hand, wherever the pose puts the hand,
+    instead of hanging in the air where the writer guessed the hand would be. The holder is the character
+    the director named (attach_to), else the nearest one. Props that travel (handed over, thrown) keep their
+    own path."""
+
+    from app.modules.video_types.scene_director import _HELD
+
+    if prop.kind not in _HELD or not hands or math.hypot(prop.to_x - prop.from_x, prop.to_y - prop.from_y) > 0.04:
+        return prop
+    if prop.attach_to in hands:
+        holder = prop.attach_to  # the director named who holds it
+    else:
+        holder = min(placed, key=lambda cid: abs(placed[cid] - prop.from_x))
+        if holder not in hands or abs(placed[holder] - prop.from_x) > HOLD_REACH:
+            return prop
+    hx, hy = hands[holder]
+    x, y = hx / sw, (hy - min(sw, sh) * 0.012) / sh
+    return prop.model_copy(update={"from_x": x, "to_x": x, "from_y": y, "to_y": y})
+
+
 def draw_prop(draw: ImageDraw.ImageDraw, prop: PropBeat, sw: int, sh: int, pct: float, t: float) -> None:
     if pct < prop.trigger_at_pct:
         return
@@ -1525,6 +1550,8 @@ def render_puppet_scene(
             draw_entities_behind(draw, scene.props, sw, sh, pct, t)
 
             # 2. Grounded furniture behind seated characters + Articulated characters (sorted back-to-front by y)
+            hands: dict[str, tuple[float, float]] = {}
+            placed: dict[str, float] = {}
             for actor in sorted(actors, key=lambda a: a.y):
                 if actor.character_id in riders:
                     continue  # drawn inside their vehicle below
@@ -1540,8 +1567,12 @@ def render_puppet_scene(
                     )
                     continue
                 if toon_heads and toon_rig.supports(spec):
-                    toon_rig.draw_toon(stage, ax * sw, ay * sh, actor.scale, spec, actor.pose, actor.expression,
-                                       actor.facing, t, actor.talking, lip.openness, heads=toon_heads, style=toon_style)
+                    sprite = toon_rig.draw_toon(stage, ax * sw, ay * sh, actor.scale, spec, actor.pose, actor.expression,
+                                                actor.facing, t, actor.talking, lip.openness, heads=toon_heads,
+                                                style=toon_style)
+                    placed[actor.character_id] = ax
+                    if sprite is not None and sprite.hand is not None:
+                        hands[actor.character_id] = (ax * sw + sprite.hand[0], ay * sh + sprite.hand[1])
                     continue
                 draw_character(
                     draw, ax * sw, ay * sh, actor.scale, spec,
@@ -1551,7 +1582,7 @@ def render_puppet_scene(
 
             # 3. Animated story props (drawn in foreground so hand-held/passed props stay clearly visible!)
             for prop in legacy_props:
-                draw_prop(draw, prop, sw, sh, pct, t)
+                draw_prop(draw, held_in_hand(prop, hands, placed, sw, sh), sw, sh, pct, t)
 
             # 3b. Story entities: vehicles (with their riders), objects and effects that follow them
             def draw_rider(cid: str, rx: float, ry: float, runit: float, facing: str, _lip=lip, _t=t) -> None:

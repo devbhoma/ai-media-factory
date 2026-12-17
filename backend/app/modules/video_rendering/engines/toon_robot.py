@@ -204,7 +204,7 @@ def robot_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose:
     _gripper(d, front[-1], U, ow, trim)
 
     comedy_marks(layer, expression, head_cx, head_top, head_w, head_h, fx, eye_y, gap, ow, t)
-    return make_sprite(layer, box_w, box_h, unit, shadow, facing == "left", style, t)
+    return make_sprite(layer, box_w, box_h, unit, shadow, facing == "left", style, t, hand=front[-1])
 
 
 def _gripper(d, point, U, ow, colour) -> None:

@@ -226,8 +226,13 @@ def _place_prop_for_scene(
     actors: list[dict[str, Any]],
     cast_map: dict[str, dict[str, Any]],
     scene_text: str,
+    near_x: float | None = None,
+    holder: str | None = None,
 ) -> dict[str, Any]:
-    """Anchor a story prop spatially to the character(s) interacting with it."""
+    """Anchor a story prop spatially to the character(s) interacting with it.
+
+    near_x: where the writer put the prop. The character standing there owns it (Bunty's phone stays with
+    Bunty even when Mummy speaks first); without it the scene's first actor does."""
     if not actors:
         return PropBeat(kind=kind, from_x=0.44, from_y=0.64, to_x=0.56, to_y=0.60, trigger_at_pct=0.12).model_dump()  # type: ignore[arg-type]
 
@@ -237,6 +242,18 @@ def _place_prop_for_scene(
     # Find specific owner for story props (e.g., doctor holds stethoscope/prescription; rabbit holds carrot)
     owner = primary
     receiver = secondary
+    named = next((a for a in actors if holder and a["character_id"] == holder), None)
+    if named is not None:  # an earlier pass (or the writer) already said who holds it
+        owner = named
+        receiver = next((a for a in actors if a is not named), None)
+    elif near_x is not None:
+        def _ax(a: dict[str, Any]) -> float:
+            return float(a.get("target_x") if a.get("target_x") is not None else a.get("x", 0.5))
+
+        closest = min(actors, key=lambda a: abs(_ax(a) - near_x))
+        if abs(_ax(closest) - near_x) <= 0.25:
+            owner = closest
+            receiver = next((a for a in actors if a is not closest), None)
     if kind in {"stethoscope", "prescription", "clipboard", "medicine"}:
         for a in actors:
             spec = cast_map.get(a["character_id"], {})
@@ -303,7 +320,8 @@ def _place_prop_for_scene(
     if kind == "pencil" and ("magic" in lower or "जादु" in scene_text):
         return PropBeat(kind="pencil", label="magic pencil", from_x=hx, from_y=hy, to_x=hx, to_y=_clamp(hy - 0.02, 0.46, 0.75),
                         trigger_at_pct=0.10).model_dump()
-    return PropBeat(kind=kind, from_x=hx, from_y=hy, to_x=hx, to_y=_clamp(hy - 0.02, 0.46, 0.75), trigger_at_pct=0.10).model_dump()  # type: ignore[arg-type]
+    return PropBeat(kind=kind, from_x=hx, from_y=hy, to_x=hx, to_y=_clamp(hy - 0.02, 0.46, 0.75), trigger_at_pct=0.10,
+                    attach_to=str(owner["character_id"])[:40] if kind in _HELD else None).model_dump()  # type: ignore[arg-type]
 
 
 # Template camera.transitions names -> scene transition kinds
@@ -385,9 +403,11 @@ def _follow_staged_actor(prop: dict[str, Any], actors: list[dict[str, Any]], bef
     Furniture stands on that actor's floor."""
     grow = min(scale, 1.8)
     legs = _FURNITURE_LEGS.get(str(prop.get("kind")))
+    holder = next((a for a in actors if prop.get("kind") in _HELD
+                   and str(a.get("character_id")) == str(prop.get("attach_to") or "")), None)
     for end in ("from", "to"):
         px, py = float(prop.get(f"{end}_x", 0.5)), float(prop.get(f"{end}_y", 0.62))
-        actor = min(actors, key=lambda a: abs(before[id(a)][0] - px))
+        actor = holder or min(actors, key=lambda a: abs(before[id(a)][0] - px))
         ox, oy = before[id(actor)]
         nx, ny = float(actor.get("x", ox)), float(actor.get("y", oy))
         prop[f"{end}_x"] = round(_clamp(nx + (px - ox) * grow, 0.04, 0.96), 3)
@@ -657,7 +677,12 @@ def reconcile_scene(
         # Drop props that don't relate to the scene text when story-specific props exist
         if story_prop_kinds and kind not in story_prop_kinds and kind not in scene_text.lower():
             continue
-        placed = _place_prop_for_scene(kind, sc["actors"], cast_map, scene_text)
+        try:
+            near = float(raw_p["from_x"]) if raw_p.get("from_x") is not None else None
+        except (TypeError, ValueError):
+            near = None
+        placed = _place_prop_for_scene(kind, sc["actors"], cast_map, scene_text, near_x=near,
+                                       holder=str(raw_p.get("attach_to") or "") or None)
         kept_props.append(placed)
         kept_kinds.add(kind)
 
@@ -901,6 +926,18 @@ def _is_land_vehicle(kind: str, action: str) -> bool:
     return kind in VEHICLE_KINDS and kind != "boat" and kind not in AIR_VEHICLES and action != "fly"
 
 
+# Structures that stand outdoors. "घर का ड्रॉइंग रूम" mentions a house, but the scene is inside it.
+_OUTDOOR_STRUCTURES = {"house", "bridge", "tent", "finish_flag", "ramp"}
+
+
+def outdoor_structure_indoors(kind: str, theme: str) -> bool:
+    """A house, bridge or tent named in an indoor scene's text: the scene is inside it, nothing to draw."""
+
+    from app.modules.script_generation.lint import INDOOR_THEMES
+
+    return kind in _OUTDOOR_STRUCTURES and theme in INDOOR_THEMES
+
+
 def _vehicle_misplaced(kind: str, action: str, theme: str, scene_kinds: list[str]) -> bool:
     """A vehicle that cannot be drawn on this background without breaking physics."""
 
@@ -1047,6 +1084,8 @@ def _reconcile_entity_props(
             "scale": 1.0,
         }
         group = entity_group(kind)
+        if outdoor_structure_indoors(kind, theme) and kind not in by_kind:
+            continue  # only mentioned in the text: the scene takes place inside it
         if group == "vehicle":
             misplaced = _vehicle_misplaced(kind, action, theme, ordered_kinds)
             if misplaced:
@@ -1086,11 +1125,23 @@ def _reconcile_entity_props(
                 base["trigger_at_pct"] = 0.2
         else:  # objects
             if kind in _HANDHELD and actors and not (vehicle_prop and vehicle_prop.get("rider") == actors[0]["character_id"]):
-                owner = actors[0]
-                ox = actor_x[0]
+                index = 0
+                named = [i for i, a in enumerate(actors) if raw.get("attach_to") and a["character_id"] == raw.get("attach_to")]
+                if named:
+                    index = named[0]
+                elif raw.get("from_x") is not None:
+                    # The writer put it next to someone: that character holds it, not whoever is listed first.
+                    near = float(raw["from_x"])
+                    index = min(range(len(actors)), key=lambda i: abs(actor_x[i] - near))
+                    if abs(actor_x[index] - near) > 0.25:
+                        index = 0
+                owner = actors[index]
+                ox = actor_x[index]
                 sign = 1.0 if owner.get("facing", "right") == "right" else -1.0
                 hy = _clamp(float(owner.get("y", GROUND_Y_DEFAULT)) - 0.02, 0.5, 0.76)
                 base.update(from_x=_clamp(ox + sign * 0.08, 0.12, 0.88), from_y=hy, to_x=_clamp(ox + sign * 0.08, 0.12, 0.88), to_y=hy - 0.02)
+                if kind in _HELD and not base.get("attach_to"):
+                    base["attach_to"] = str(owner["character_id"])[:40]
                 base["trigger_at_pct"] = 0.1
             else:
                 x = 0.70 if not actor_x or actor_x[0] < 0.55 else 0.30

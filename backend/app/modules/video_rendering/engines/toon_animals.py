@@ -272,7 +272,7 @@ def animal_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose
     _arm(d, front, limb_w, fur, ow, U, winged)
 
     comedy_marks(layer, expression, head_cx, head_top, head_w, head_h, fx, eye_y, gap, ow, t)
-    return make_sprite(layer, box_w, box_h, unit, shadow, facing == "left", style, t)
+    return make_sprite(layer, box_w, box_h, unit, shadow, facing == "left", style, t, hand=front[-1])
 
 
 def _arm(d, pts, width, colour, ow, U, winged: bool) -> None:

@@ -133,6 +133,49 @@ def _two_shot(a: ActorBeat, b: ActorBeat, pct: float, out_w: int, out_h: int) ->
     return Cam((ax + bx) / 2, (ay + by) / 2 + 0.1 * unit_y, _zoom_for_height(height, out_w, out_h))
 
 
+def _half_width(actor: ActorBeat, out_w: int, out_h: int) -> float:
+    """Half a character's drawn width (arms out) in normalised stage width."""
+
+    stage_w, stage_h = out_w * STAGE_FACTOR, out_h * STAGE_FACTOR
+    return 0.72 * min(stage_w, stage_h) * UNIT * actor.scale / stage_w
+
+
+def clean_edges(cam: Cam, keep: set[str], actors: list[ActorBeat], pct: float, out_w: int, out_h: int) -> Cam:
+    """Never leave a character half in the frame: slide the camera so each bystander is fully in or fully
+    out, as long as the shot's own subjects stay fully in. A sliver of a body at the edge reads as a mistake."""
+
+    hw = VIEW_FACTOR / STAGE_FACTOR / cam.zoom / 2
+    spans = {a.character_id: (_actor_at(a, pct)[0], _half_width(a, out_w, out_h)) for a in actors}
+
+    def keeps(cx: float) -> bool:
+        return all(spans[k][0] - spans[k][1] >= cx - hw - 1e-6 and spans[k][0] + spans[k][1] <= cx + hw + 1e-6
+                   for k in keep if k in spans)
+
+    x = cam.x
+    for cid, (ax, half) in sorted(spans.items(), key=lambda item: abs(item[1][0] - cam.x)):
+        if cid in keep:
+            continue
+        seen = max(0.0, min(ax + half, x + hw) - max(ax - half, x - hw)) / (2 * half)
+        if seen <= 0.12 or seen >= 0.88:
+            continue
+        left = ax < x
+        out_x = ax + half + hw if left else ax - half - hw   # the bystander just leaves the frame
+        in_x = ax - half + hw if left else ax + half - hw    # the bystander just fits
+        for candidate in sorted((out_x, in_x), key=lambda c: abs(c - x)):
+            if keeps(candidate):
+                x = candidate
+                break
+        else:
+            # Standing too close to slide past: widen the shot to take the bystander in whole.
+            group = [spans[k] for k in keep if k in spans] + [(ax, half)]
+            lo, hi = min(c - h for c, h in group), max(c + h for c, h in group)
+            zoom = VIEW_FACTOR / STAGE_FACTOR / ((hi - lo) / 2 + 0.01) / 2
+            if zoom >= MIN_ZOOM:
+                cam, hw, x = Cam((lo + hi) / 2, cam.y, zoom), VIEW_FACTOR / STAGE_FACTOR / zoom / 2, (lo + hi) / 2
+    x = _clamp(x, hw, 1 - hw) if hw < 0.5 else 0.5
+    return cam if abs(x - cam.x) < 1e-6 else Cam(x, cam.y, cam.zoom)
+
+
 def has_moving_vehicle(scene: Scene) -> bool:
     return any(p.kind in VEHICLE_KINDS and p.action in MOVING_VEHICLE_ACTIONS for p in scene.props)
 
@@ -219,8 +262,14 @@ def plan_shots(
             cam = _frame_on(subject, mid, kind, out_w, out_h)
         # A slow push-in so no shot is a frozen frame; drift toward where the subject is heading.
         drift = 0.012 if subject.facing == "right" else -0.012
-        shots.append(Shot(start, end, kind, cam, Cam(cam.x + drift, cam.y, min(MAX_ZOOM, cam.zoom * 1.05)),
-                          subject.character_id))
+        finish = Cam(cam.x + drift, cam.y, min(MAX_ZOOM, cam.zoom * 1.05))
+        if kind != "wide":
+            keep = {subject.character_id}
+            if kind == "two_shot":
+                keep.add(other.character_id)
+            cam = clean_edges(cam, keep, actors, mid, out_w, out_h)
+            finish = clean_edges(Cam(cam.x + drift, finish.y, finish.zoom), keep, actors, mid, out_w, out_h)
+        shots.append(Shot(start, end, kind, cam, finish, subject.character_id))
     return shots
 
 

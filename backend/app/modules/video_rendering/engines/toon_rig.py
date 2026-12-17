@@ -321,11 +321,12 @@ class Sprite:
     lift: float  # box top sits `lift` px above the feet
     feet: float  # feet sit `feet` px below the given y
     shadow: Image.Image
+    hand: tuple[float, float] | None = None  # front hand, in px from the (cx, cy) the sprite is pasted at
 
 
 def draw_toon(stage: Image.Image, cx: float, cy: float, scale: float, spec: CharacterSpec, pose: str,
               expression: str, facing: str, t: float, talking: bool, mouth_open: float = 0.0,
-              heads: tuple[str, ...] = ("bean", "round", "pill"), style: str = "toon") -> None:
+              heads: tuple[str, ...] = ("bean", "round", "pill"), style: str = "toon") -> "Sprite":
     """Draw one toon character standing with its feet near (cx, cy + 1.2 unit) on `stage` (RGB or RGBA).
 
     style: "toon" (thick outlines, dot eyes) or "doodle" (thin boiling pencil lines, muted pastel colours,
@@ -344,6 +345,7 @@ def draw_toon(stage: Image.Image, cx: float, cy: float, scale: float, spec: Char
         if len(_SPRITES) > _SPRITES_MAX:
             _SPRITES.popitem(last=False)
     paste_sprite(stage, sprite, cx, cy)
+    return sprite
 
 
 def paste_sprite(stage: Image.Image, sprite: Sprite, cx: float, cy: float) -> None:
@@ -681,20 +683,24 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
     d.ellipse((hx - hr_, hy - hr_, hx + hr_, hy + hr_), fill=skin, outline=INK, width=int(ow * 0.8))
 
     comedy_marks(layer, expression, head_cx, head_top, head_w, head_h, fx, eye_y, gap, ow, t)
-    return make_sprite(layer, box_w, box_h, unit, shadow, facing == "left", style, t)
+    return make_sprite(layer, box_w, box_h, unit, shadow, facing == "left", style, t, hand=(hx, hy))
 
 
 def make_sprite(layer: Image.Image, box_w: int, box_h: int, unit: float, shadow: Image.Image, mirror: bool,
-                style: str = "toon", t: float = 0.0) -> Sprite:
+                style: str = "toon", t: float = 0.0, hand: tuple[float, float] | None = None) -> Sprite:
     """Shrink the supersampled drawing (mirrored when facing left) into a sprite whose feet are at the box floor.
 
     Only the drawn area is shrunk, with a 2x box average: the same smooth edges as a Lanczos resize of the
     whole box, at a fraction of the cost (the resize was most of a toon's frame time)."""
 
     lift, feet = box_h - unit * 0.25, unit * 1.2
+    held = None
+    if hand is not None:  # where a held prop goes: the front hand, relative to the paste point
+        hx = hand[0] / SS
+        held = ((box_w - hx if mirror else hx) - box_w / 2, feet - lift + hand[1] / SS)
     bbox = layer.getbbox()  # an RGBA image's box is where it is not transparent
     if bbox is None:
-        return Sprite(None, 0, 0, box_w, lift, feet, shadow)
+        return Sprite(None, 0, 0, box_w, lift, feet, shadow, held)
     x0, y0, x1, y1 = (bbox[0] // SS) * SS, (bbox[1] // SS) * SS, -(-bbox[2] // SS) * SS, -(-bbox[3] // SS) * SS
     small = layer.crop((x0, y0, x1, y1)).reduce(SS)
     ox, oy = x0 // SS, y0 // SS
@@ -703,7 +709,7 @@ def make_sprite(layer: Image.Image, box_w: int, box_h: int, unit: float, shadow:
     if mirror:
         small = ImageOps.mirror(small)
         ox = box_w - ox - small.width
-    return Sprite(small, ox, oy, box_w, lift, feet, shadow)
+    return Sprite(small, ox, oy, box_w, lift, feet, shadow, held)
 
 
 # ---- Line comedy ("doodle") look and comedy reactions -------------------------------------------------------
