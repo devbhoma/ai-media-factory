@@ -292,7 +292,7 @@ def preview_file(db, row: ContentTemplate | None) -> Path | None:
     return None
 
 
-def template_out(row: ContentTemplate, usage: int = 0, *, default_id=None) -> dict:
+def template_out(row: ContentTemplate, usage: int = 0, *, default_id=None, performance: dict | None = None) -> dict:
     return {
         "id": str(row.id),
         "name": row.name,
@@ -317,6 +317,8 @@ def template_out(row: ContentTemplate, usage: int = 0, *, default_id=None) -> di
         "own_preview": bool(row.preview_path and Path(row.preview_path).is_file()),
         "preview_current": bool(row.is_builtin or (row.preview_path and Path(row.preview_path).is_file()
                                                    and row.preview_path.endswith(f"-v{row.version}.jpg"))),
+        # Published results of videos made with this template (None until one is published and measured).
+        "performance": performance,
     }
 
 

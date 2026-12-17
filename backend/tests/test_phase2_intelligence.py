@@ -25,11 +25,13 @@ def _library(db):
     return channel, CategoryIndex.load(db, channel.id)
 
 
-def _publish(db, channel, topic, views: int, count: int, *, retention: float = 60.0):
+def _publish(db, channel, topic, views: int, count: int, *, retention: float = 60.0, template: dict | None = None):
     """Create `count` published episodes for a topic with a 7d analytics snapshot each."""
 
     for i in range(count):
         payload = build_template_script(topic.title, "funny_situations", "angle", "General")
+        if template:
+            payload = {**payload, "template": template}
         story = Story(channel_id=channel.id, topic_id=topic.id, title=f"{topic.title} #{i}-{views}", status="approved",
                       source="legacy", predicted_engagement=80)
         db.add(story)
@@ -76,6 +78,30 @@ def test_rollups_insights_and_performance_ratio(db):
     assert "more_stories" in kinds and kinds["more_stories"]["basis"] == "actual"
     assert "pause_topic" in kinds
     assert report["baseline"]["videos"] == 6
+
+
+def test_views_are_counted_per_template(db, client):
+    from app.modules.templates import service as templates
+
+    channel, index = _library(db)
+    templates.sync_builtins(db, channel)
+    toon = templates.template_by_slug(db, channel, "toon_explainer")
+    other = add_topic(db, title="Why Do Cats Knock Things Over", accept=True)
+    plain = add_topic(db, title="Robots Learn To Bake Bread", accept=True)
+    _publish(db, channel, other, 9000, 3, template={"id": str(toon.id), "slug": toon.slug, "name": toon.name, "version": 1})
+    _publish(db, channel, plain, 1000, 3)  # older videos with no template pinned
+    compute_rollups(db, channel)
+
+    row = rollup_map(db, channel.id, "template")[str(toon.id)]
+    assert row.sample_count == 3 and row.label == toon.name and row.metrics["avg_views"] == 9000
+
+    login(client)
+    listed = {item["id"]: item for item in client.get("/api/templates?kind=template").json()}
+    performance = listed[str(toon.id)]["performance"]
+    assert performance["videos"] == 3 and performance["vs_channel"] == 1.8
+    assert all(item["performance"] is None for key, item in listed.items() if key != str(toon.id))
+    rows = client.get("/api/analytics/rollups?dimension=template").json()["rows"]
+    assert [row["key"] for row in rows] == [str(toon.id)]
 
 
 def test_automation_plan_balances_and_runs_once_per_day(db):

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Banner, EmptyState, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
 import { ConfigSummary, ContentConfigForm, Tabs, useContentOptions } from "@/components/content";
-import { CAPTION_LABELS, engineLabel, isTemplate, renderTimeLabel, TemplateThumb } from "@/components/templates";
+import { CAPTION_LABELS, engineLabel, isTemplate, performanceLine, renderTimeLabel, TemplateThumb, versusChannel } from "@/components/templates";
 import { api, ContentConfig, ContentTemplate, TemplateSpec } from "@/lib/api";
 
 import { ChannelTabs } from "@/components/ChannelTabs";
@@ -151,6 +151,14 @@ function TemplateGallery({ templates, reload, onError, onMessage }: {
               </div>
               <h3 className="mt-2 text-sm font-semibold leading-snug">{row.name}</h3>
               <p className="mt-0.5 text-xs text-muted">{engineLabel(row.engine)}</p>
+              {row.performance?.videos ? (
+                <p className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
+                  <span>{performanceLine(row.performance)}</span>
+                  {versusChannel(row.performance) ? (
+                    <StatusBadge tone={versusChannel(row.performance)!.tone}>{versusChannel(row.performance)!.text}</StatusBadge>
+                  ) : null}
+                </p>
+              ) : null}
               {row.tags?.length ? (
                 <p className="mt-1.5 flex flex-wrap gap-1">
                   {row.tags.slice(0, 3).map((tag) => <span key={tag} className="rounded-full bg-black/5 px-2 py-0.5 text-[10px] text-muted">{tag}</span>)}
@@ -180,6 +188,24 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
     <div className="grid gap-1 border-t border-line py-2 text-sm sm:grid-cols-[150px_1fr]">
       <dt className="text-muted">{label}</dt>
       <dd>{children}</dd>
+    </div>
+  );
+}
+
+function TemplateResults({ template }: { template: ContentTemplate }) {
+  const result = template.performance;
+  if (!result?.videos) {
+    return <p className="mt-2 text-xs text-muted">No published videos with this template yet. Views appear here once YouTube reports them.</p>;
+  }
+  const versus = versusChannel(result);
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg border border-line bg-black/[0.02] px-3 py-2 text-sm">
+      <span><strong>{result.videos}</strong> published</span>
+      <span><strong>{Math.round(result.avg_views).toLocaleString("en-IN")}</strong> avg views</span>
+      <span><strong>{Math.round(result.views_total).toLocaleString("en-IN")}</strong> views in all</span>
+      {result.avg_view_percentage != null ? <span><strong>{Math.round(result.avg_view_percentage)}%</strong> watched on average</span> : null}
+      {versus ? <StatusBadge tone={versus.tone}>{versus.text}</StatusBadge> : null}
+      {!result.trusted ? <span className="text-xs text-muted">Too few videos to compare fairly yet.</span> : null}
     </div>
   );
 }
@@ -234,6 +260,7 @@ function TemplateDetail({ template, busy, onClose, onDefault, onCopy, onStatus, 
             <GhostButton className="px-3 py-1.5 text-xs" onClick={onClose}>Close</GhostButton>
           </div>
           {template.description ? <p className="mt-2 text-sm">{template.description}</p> : null}
+          <TemplateResults template={template} />
 
           <div className="mt-3 flex flex-wrap gap-2">
             {!template.is_default && template.status === "active" ? (

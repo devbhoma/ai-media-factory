@@ -179,6 +179,20 @@ export type ContentTemplate = {
   /** A copy has drawn its own preview; and it shows the current version (built-ins: always). */
   own_preview?: boolean;
   preview_current?: boolean;
+  /** Published results of videos made with this template; null until one is published and measured. */
+  performance?: TemplatePerformance | null;
+};
+
+export type TemplatePerformance = {
+  videos: number;
+  avg_views: number;
+  views_total: number;
+  avg_view_percentage?: number | null;
+  /** Average views relative to the channel average (1.0 = same). */
+  vs_channel?: number | null;
+  /** Enough videos to trust the comparison. */
+  trusted: boolean;
+  updated_at?: string | null;
 };
 
 export type StoryCharacter = { name: string; kind?: string; description?: string; role?: string };

@@ -49,6 +49,7 @@ DIMENSION_LABELS = {
     "publish_hour": "Publishing time (IST)",
     "publish_weekday": "Publishing day",
     "format": "Content format",
+    "template": "Video template",
 }
 
 
@@ -175,6 +176,9 @@ def _keys_for(fact: dict, index: CategoryIndex) -> list[tuple[str, str, str]]:
         keys.append(("publish_hour", f"{start:02d}-{start + 3:02d}", f"{start:02d}:00-{start + 3:02d}:00"))
         keys.append(("publish_weekday", local.strftime("%A"), local.strftime("%A")))
     keys.append(("format", episode.format or "short", episode.format or "short"))
+    pinned = payload.get("template")
+    if isinstance(pinned, dict) and pinned.get("id"):
+        keys.append(("template", str(pinned["id"]), str(pinned.get("name") or pinned.get("slug") or "Template")))
     return keys
 
 
@@ -263,6 +267,26 @@ def performance_ratio(db, channel_id: uuid.UUID, *, topic: TopicIdea, index: Cat
         if row and row.sample_count >= min_sample():
             return {"ratio": _num(row.metrics.get("avg_views")) / channel_avg, "basis": "category", "videos": row.sample_count}
     return {}
+
+
+def template_performance(db, channel_id: uuid.UUID) -> dict[str, dict]:
+    """Published results per template id, next to the channel average, for the templates gallery."""
+
+    channel_avg = _num(baseline(db, channel_id).get("avg_views"))
+    out = {}
+    for key, row in rollup_map(db, channel_id, "template").items():
+        metrics = row.metrics or {}
+        avg_views = _num(metrics.get("avg_views"))
+        out[key] = {
+            "videos": row.sample_count,
+            "avg_views": avg_views,
+            "views_total": _num(metrics.get("views_total")),
+            "avg_view_percentage": metrics.get("avg_view_percentage"),
+            "vs_channel": round(avg_views / channel_avg, 2) if channel_avg else None,
+            "trusted": row.sample_count >= min_sample(),
+            "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        }
+    return out
 
 
 def rollup_out(row: PerformanceRollup) -> dict:

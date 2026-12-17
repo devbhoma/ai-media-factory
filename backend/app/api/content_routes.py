@@ -11,7 +11,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models import ContentTemplate, TopicIdea
 from app.modules.analytics.insights import build_insights
-from app.modules.analytics.rollups import DIMENSION_LABELS, compute_rollups, rollup_map, rollup_out, rollups
+from app.modules.analytics.rollups import DIMENSION_LABELS, compute_rollups, rollup_map, rollup_out, rollups, template_performance
 from app.modules.automation import service as automation
 from app.modules.categories import service as categories
 from app.modules.channels.service import current_channel
@@ -181,7 +181,9 @@ def _templates_out(db, channel, rows) -> list[dict]:
     ).all())
     default = templates.resolve_template(db, channel)
     default_id = default.row.id if default else None
-    return [template_out(row, usage.get(row.id, 0), default_id=default_id) for row in rows]
+    performance = template_performance(db, channel.id)
+    return [template_out(row, usage.get(row.id, 0), default_id=default_id, performance=performance.get(str(row.id)))
+            for row in rows]
 
 
 @router.get("/templates")

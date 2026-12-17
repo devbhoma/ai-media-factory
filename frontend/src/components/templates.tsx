@@ -1,7 +1,7 @@
 "use client";
 
 import { AuthedImage } from "@/components/media";
-import type { ContentTemplate, TemplateEngine } from "@/lib/api";
+import type { ContentTemplate, TemplateEngine, TemplatePerformance } from "@/lib/api";
 
 /** What each engine makes, in plain words (the gallery's one-line "type" of a template). */
 export const ENGINE_LABELS: Record<TemplateEngine, string> = {
@@ -96,4 +96,21 @@ export function TemplateSelect({ value, onChange, templates, noneLabel = "Channe
       ) : null}
     </select>
   );
+}
+
+const compact = new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 });
+
+/** "3 videos · 9K avg views", for a template card. */
+export function performanceLine(performance?: TemplatePerformance | null) {
+  if (!performance?.videos) return "";
+  const videos = `${performance.videos} video${performance.videos === 1 ? "" : "s"}`;
+  return `${videos} · ${compact.format(performance.avg_views)} avg views`;
+}
+
+/** "1.8× the channel average", or null when there is nothing to compare. */
+export function versusChannel(performance?: TemplatePerformance | null) {
+  if (!performance?.vs_channel) return null;
+  const ratio = performance.vs_channel;
+  const tone: "good" | "bad" | "neutral" = !performance.trusted ? "neutral" : ratio >= 1.15 ? "good" : ratio <= 0.85 ? "bad" : "neutral";
+  return { text: `${ratio.toFixed(1)}× channel avg`, tone };
 }
