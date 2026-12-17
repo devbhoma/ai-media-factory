@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageDraw
 
-from app.modules.video_rendering.engines.toon_rig import INK, SS, _ARMS, _BROWS, Sprite, _limb, _shade, _shadow, _tube, make_sprite
+from app.modules.video_rendering.engines.toon_rig import DOODLE_LINE, INK, SS, _ARMS, _BROWS, Sprite, _limb, _shade, _shadow, _tube, comedy_eyes, comedy_marks, make_sprite
 from app.schemas.script import CharacterSpec
 from app.modules.video_types.semantics import color_to_rgb
 
@@ -104,7 +104,7 @@ def animal_design(spec: CharacterSpec) -> AnimalDesign:
 
 
 def animal_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: str, expression: str, facing: str,
-                  t: float, talking: bool, mouth_open: float = 0.0) -> Sprite:
+                  t: float, talking: bool, mouth_open: float = 0.0, style: str = "toon") -> Sprite:
     """Draw one pose of a toon animal (see toon_rig.toon_sprite)."""
 
     design = animal_design(spec)
@@ -115,7 +115,7 @@ def animal_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose
     U = unit * SS
     layer = Image.new("RGBA", (box_w * SS, box_h * SS), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    ow = max(2.0, U * 0.045)
+    ow = max(2.0, U * 0.045) * (DOODLE_LINE if style == "doodle" else 1.0)
     mid_x = box_w * SS / 2
     ground = box_h * SS - U * 0.25
     fur, belly = design.fur, design.belly
@@ -218,7 +218,9 @@ def animal_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose
     er = head_w * (0.085 if big else 0.058) * (1.25 if expression == "shocked" else 1.0)
     blink = (t * 1.0 + (zlib.crc32(spec.id.encode()) % 100) / 37) % 3.7 < 0.12
     brow_in, brow_out = _BROWS.get(expression, (0.0, 0.0))
-    for side in (-1, 1):
+    if style == "doodle" and not big:
+        comedy_eyes(d, fx, eye_y, gap, head_w, head_h, expression, blink, talking, ow, fur)
+    for side in (-1, 1) if not (style == "doodle" and not big) else ():
         ex = fx + side * gap
         if big:
             ring = er * 1.9
@@ -269,7 +271,8 @@ def animal_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose
     front = _limb((mid_x + torso_w * 0.38 + lean, shoulder_y + U * 0.14), upper, fore, fa1, fa2)
     _arm(d, front, limb_w, fur, ow, U, winged)
 
-    return make_sprite(layer, box_w, box_h, unit, shadow, facing == "left")
+    comedy_marks(layer, expression, head_cx, head_top, head_w, head_h, fx, eye_y, gap, ow, t)
+    return make_sprite(layer, box_w, box_h, unit, shadow, facing == "left", style, t)
 
 
 def _arm(d, pts, width, colour, ow, U, winged: bool) -> None:

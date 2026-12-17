@@ -336,6 +336,7 @@ def template_brief(resolved: ResolvedTemplate) -> dict:
         "guidance": spec.story.guidance,
         "narration": "voiceover narration" if spec.audio.narration else "no narration: tell it with pictures, timing and sound",
         "on_screen_callouts": spec.text.callouts,
+        "voices": spec.audio.voice_style,
     }
     if spec.places.cutaway_allowed:
         brief["cutaways"] = "cross-section cutaway views are welcome where they explain the idea"

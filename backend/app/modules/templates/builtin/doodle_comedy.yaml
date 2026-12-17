@@ -1,0 +1,56 @@
+slug: doodle_comedy
+version: 1
+name: "Doodle sketch comedy"
+description: "Everyday sitcom moments in pencil doodles: a near-empty pastel set, big googly-eyed reactions, quick dialogue and a punchline with a comedy sound. Fast to render, no pictures needed."
+tags: [comedy, hand-drawn, dialogue, fast]
+engine: toon_on_plate
+est_render_s: 150
+spec:
+  look:
+    art_style: "pencil-line doodle cartoon: thin wobbly lines, muted pastel colours, big googly eyes, a near-empty set"
+    palettes: ["muted sage green and beige", "pale cream and soft grey", "dusty blue and sand", "peach and cream",
+               "lavender and butter yellow", "mint and sand"]
+    lighting: ["flat even light"]
+    line: doodle
+  characters:
+    source: procedural_rig
+    grammar:
+      heads: [round, bean]
+      face_set: googly_eyes_reaction_marks
+      limbs: tube
+      identity_from: [outfit, hair, headwear, accessory, skin_tone]
+      description: "simple doodle people and animals with big white googly eyes, thin pencil outlines, muted pastel clothes; reactions shown with pop eyes, tears, sweat drops, ! and ? marks"
+    expressions: [neutral, happy, laughing, shocked, angry, sad, confused, skeptical, excited]
+    min_new_per_video: 1
+  places:
+    source: flat_stage
+    style: "near-empty flat pastel set with a pencil floor line and one hint of the place"
+    depth_parallax: false
+  camera:
+    shot_mix: {wide: 0.45, medium: 0.4, close: 0.15, detail: 0.0}
+    avg_shot_s: 2.0
+    moves: [push_in, drift]
+    transitions: [cut, zoom_punch]
+    first_change_by_s: 1.0
+  motion:
+    character: [idle_breathe, talk, gesture, react_jump, walk]
+    effects: [sweat_drop, speed_lines]
+  text:
+    captions: word_pop
+    caption_position: bottom
+    callouts: [label_pill]
+  audio:
+    narration: true
+    voice_style: "only the characters speak, each in their own voice; there is no narrator"
+    emotion: expressive
+    music_moods: [playful]
+    sfx_density: high
+  story:
+    patterns: [relatable_situation, expectation_vs_reality, misunderstanding, then_vs_now, little_lie_backfires]
+    hooks: [relatable_line, visual_contrast]
+    guidance: "A family-friendly everyday sketch (home, school, office, market) with 2-3 characters and one clear punchline. No narrator: every scene is the characters talking, short punchy lines with speakers, and the scene narration is exactly those lines. Scene 1 sets up the situation in one line; the middle builds a misunderstanding or an expectation; the last scene lands the punchline with a big reaction (shocked, laughing or angry) and one comedy sound (rimshot, sad trombone, record scratch, boing or crickets). Give the video a short meme-style tag as on-screen text in the first scene, like 'Exam se ek raat pehle'. Never mock a group of people, a body or a disability."
+  formats:
+    short: {aspect: "9:16", seconds: [20, 40]}
+  quality:
+    style_match_min: 60
+    max_pictures: 0

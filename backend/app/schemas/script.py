@@ -143,7 +143,10 @@ TimeOfDay = Literal["morning", "day", "sunset", "night"]
 WeatherKind = Literal["clear", "clouds", "rain", "snow", "windy", "stars", "bubbles", "sparks"]
 CameraAngle = Literal["wide", "medium", "close_up", "low_angle", "over_shoulder", "orbit"]
 StoryBeat = Literal["intro", "inciting", "rising", "climax", "resolution"]
-SfxCueName = Literal["whoosh", "thud", "pop", "ding", "laugh", "step", "suspense", "success"]
+SfxCueName = Literal[
+    "whoosh", "thud", "pop", "ding", "laugh", "step", "suspense", "success",
+    "boing", "slide_whistle", "rimshot", "record_scratch", "sad_trombone", "crickets", "honk",
+]
 TransitionKind = Literal["cut", "fade", "whip_pan", "zoom_punch"]
 PropKind = Literal[
     "stethoscope",
@@ -411,7 +414,10 @@ class StageBackground(BaseModel):
         return data
 
 
-_VALID_SFX_CUES = frozenset({"whoosh", "thud", "pop", "ding", "laugh", "step", "suspense", "success"})
+_VALID_SFX_CUES = frozenset({
+    "whoosh", "thud", "pop", "ding", "laugh", "step", "suspense", "success",
+    "boing", "slide_whistle", "rimshot", "record_scratch", "sad_trombone", "crickets", "honk",
+})
 _VALID_CAMERA_ANGLES = frozenset({"wide", "medium", "close_up", "low_angle", "over_shoulder", "orbit"})
 _VALID_STORY_BEATS = frozenset({"intro", "inciting", "rising", "climax", "resolution"})
 _VALID_TRANSITIONS = frozenset({"cut", "fade", "whip_pan", "zoom_punch"})
@@ -427,11 +433,26 @@ def _clamp_float(value: Any, lo: float, hi: float, default: float) -> float:
     return max(lo, min(hi, num))
 
 
+_COMEDY_SFX_WORDS = (
+    ("record_scratch", ("scratch", "record stop", "vinyl")),
+    ("sad_trombone", ("trombone", "wah wah", "womp", "sad horn", "fail horn")),
+    ("slide_whistle", ("slide whistle", "whistle")),
+    ("rimshot", ("rimshot", "rim shot", "ba dum", "badum", "drum hit", "punchline")),
+    ("crickets", ("cricket", "awkward", "silence")),
+    ("boing", ("boing", "spring", "bounce", "bonk")),
+    ("honk", ("honk", "horn", "squeak")),
+)
+
+
 def _coerce_sfx_cue(raw: Any) -> str:
     if isinstance(raw, str):
-        key = raw.strip().lower()
+        key = raw.strip().lower().replace(" ", "_").replace("-", "_")
         if key in _VALID_SFX_CUES:
             return key
+        key = key.replace("_", " ")
+        for cue, words in _COMEDY_SFX_WORDS:  # comedy cues first: "boing" is not a laugh, "scratch" not a whoosh
+            if any(w in key for w in words):
+                return cue
         if any(w in key for w in ("crash", "boom", "bang", "slam", "hit", "bonk", "fall", "drop", "impact", "thump")):
             return "thud"
         if any(w in key for w in ("swoosh", "whoosh", "wind", "zip", "dash", "slide", "swipe", "fly")):

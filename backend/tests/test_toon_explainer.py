@@ -359,3 +359,36 @@ def test_descriptions_decide_how_people_look():
     stage = Image.new("RGB", (540, 960), (200, 200, 200))
     for d in ("frock pigtails", "hoodie headphones around his neck", "chef hat apron", "racing helmet", "long hair kurta beard man"):
         toon_rig.draw_toon(stage, 270, 600, 1.2, CharacterSpec(id=d, name="x", appearance_prompt=d), "walk", "happy", "left", 0.3, True, 0.5)
+
+
+def test_doodle_comedy_draws_its_places_and_people_without_pictures(tmp_path):
+    from app.modules.image_generation.storybook import painted_background
+    from app.modules.templates import director
+    from app.modules.templates.service import builtin
+    from app.schemas.script import StageBackground
+
+    template = builtin("doodle_comedy")
+    assert director.toon_style(template) == "doodle" and director.flat_places(template)
+    assert director.toon_style(builtin("toon_explainer")) == "toon" and not director.flat_places(builtin("toon_explainer"))
+    style = director.place_style(template, {"palette": "dusty blue and sand"})
+    for place in (StageBackground(id="a", theme="classroom"), StageBackground(id="b", theme="beach", time_of_day="night")):
+        out = painted_background(None, place, tmp_path, width=270, height=480, seed_key="x", **style)  # no image model
+        picture = Image.open(out)
+        assert picture.size == (270, 480) and len(set(picture.resize((27, 48)).getdata())) > 20
+    stage = Image.new("RGB", (540, 960), (236, 226, 204))
+    for expression in ("shocked", "angry", "laughing", "confused", "sad", "excited", "skeptical"):
+        for spec in (_girl(), CharacterSpec(id="m", name="m", rig_type="monkey")):
+            toon_rig.draw_toon(stage, 270, 600, 1.2, spec, "talk", expression, "left", 0.4, True, 0.5, style="doodle")
+
+
+def test_comedy_sound_effects_are_understood_and_synthesised():
+    from app.modules.video_rendering import sfx
+    from app.modules.video_rendering.captions import SAMPLE_RATE
+    from app.schemas.script import SfxEvent
+
+    cues = [SfxEvent.model_validate({"cue": raw}).cue for raw in ("Boing!", "record scratch", "sad trombone", "ba dum tss",
+                                                                  "awkward crickets", "bike horn", "slide whistle", "door slam")]
+    assert cues == ["boing", "record_scratch", "sad_trombone", "rimshot", "crickets", "honk", "slide_whistle", "thud"]
+    for name in ("boing", "slide_whistle", "rimshot", "record_scratch", "sad_trombone", "crickets", "honk"):
+        samples = sfx._synth_sfx(name)
+        assert 0.2 < len(samples) / SAMPLE_RATE < 3 and 0.2 < max(abs(v) for v in samples) <= 1.0, name

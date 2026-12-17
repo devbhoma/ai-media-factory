@@ -37,7 +37,7 @@ class Look(_Section):
     avoid: str = Field(default="text, letters, watermark, logo", max_length=300)
     palettes: list[str] = Field(default_factory=lambda: ["warm afternoon colours", "cool blues and greens"], max_length=12)
     lighting: list[str] = Field(default_factory=lambda: ["soft daylight"], max_length=10)
-    line: Literal["thick_black", "thin", "none"] = "thin"
+    line: Literal["thick_black", "thin", "none", "doodle"] = "thin"
 
 
 class CharacterGrammar(_Section):

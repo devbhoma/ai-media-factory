@@ -51,11 +51,19 @@ def background_prompt(bg: StageBackground, *, style: str | None = None, look: di
 
 
 def painted_background(provider, bg: StageBackground, out_dir: Path, *, width: int, height: int, seed_key: str,
-                       style: str | None = None, look: dict | None = None) -> Path:
-    """Paint (or reuse from the image cache) one place. Returns the picture path."""
+                       style: str | None = None, look: dict | None = None, source: str | None = None) -> Path:
+    """Paint (or reuse from the image cache) one place. Returns the picture path.
+
+    source "flat_stage": the template's places are a near-empty pastel set drawn in pencil, with no image model."""
 
     out = out_dir / f"place-{bg.id}.png"
     if out.is_file():
+        return out
+    if source == "flat_stage":
+        from app.modules.video_rendering.engines.doodle_stage import doodle_stage
+
+        out.parent.mkdir(parents=True, exist_ok=True)
+        doodle_stage(bg, width, height, look).save(out, format="PNG")
         return out
     provider.generate(background_prompt(bg, style=style, look=look), out, (width, height),
                       seed=series_seed(seed_key, bg.theme, bg.description or ""))

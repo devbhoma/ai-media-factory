@@ -20,7 +20,7 @@ from app.core.time import iso, utcnow
 from app.models import Script
 from app.modules.channels.service import current_channel
 from app.modules.video_types import default_render_config, resolve_scene_engine
-from app.modules.templates.director import choose_look, place_style, toon_heads
+from app.modules.templates.director import choose_look, place_style, toon_heads, toon_style
 from app.modules.video_types.scene_director import build_story_blueprint
 from app.modules.video_types.story_planner import plan_story_assets
 from app.schemas.script import ScriptPayload, StageBackground
@@ -118,7 +118,7 @@ def build_storyboard(db, script_id: uuid.UUID) -> dict:
                 ffmpeg="", out_path=folder / "unused.mp4", scene=scene, scene_index=index, frames=frames, config=thumb,
                 cast=cast, stage_bg=stage, bg_spec=bg, cartoon_mode=(engine == "cartoon_2d"),
                 background_image=background, capture=moments, sprites=sprites,
-                toon_heads=toon_heads(parsed.template),
+                toon_heads=toon_heads(parsed.template), toon_style=toon_style(parsed.template),
             ) or []
             for number, (shot, picture) in enumerate(zip(shots, pictures)):
                 name = f"s{index}-{number}.jpg"

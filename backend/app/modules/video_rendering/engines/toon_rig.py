@@ -20,7 +20,7 @@ from collections import OrderedDict
 from dataclasses import dataclass
 from functools import lru_cache
 
-from PIL import Image, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
 
 from app.modules.video_types.semantics import color_to_rgb
 from app.schemas.script import CharacterSpec
@@ -313,18 +313,21 @@ class Sprite:
 
 def draw_toon(stage: Image.Image, cx: float, cy: float, scale: float, spec: CharacterSpec, pose: str,
               expression: str, facing: str, t: float, talking: bool, mouth_open: float = 0.0,
-              heads: tuple[str, ...] = ("bean", "round", "pill")) -> None:
+              heads: tuple[str, ...] = ("bean", "round", "pill"), style: str = "toon") -> None:
     """Draw one toon character standing with its feet near (cx, cy + 1.2 unit) on `stage` (RGB or RGBA).
+
+    style: "toon" (thick outlines, dot eyes) or "doodle" (thin boiling pencil lines, muted pastel colours,
+    big googly eyes: the line-comedy look).
 
     The drawing is reused while nothing about the pose changes within one animation tick, so a character
     costs one draw per tick instead of one per frame."""
 
     tick = math.floor(t * ANIM_FPS + 1e-6) / ANIM_FPS
     mouth = round(mouth_open * 4) / 4 if talking else 0.0
-    key = (repr(spec), heads, stage.size, round(scale, 4), pose, expression, facing, tick, talking, mouth)
+    key = (repr(spec), heads, style, stage.size, round(scale, 4), pose, expression, facing, tick, talking, mouth)
     sprite = _SPRITES.get(key)
     if sprite is None:
-        sprite = toon_sprite(stage.size, scale, spec, pose, expression, facing, tick, talking, mouth, heads)
+        sprite = toon_sprite(stage.size, scale, spec, pose, expression, facing, tick, talking, mouth, heads, style)
         _SPRITES[key] = sprite
         if len(_SPRITES) > _SPRITES_MAX:
             _SPRITES.popitem(last=False)
@@ -342,20 +345,20 @@ def paste_sprite(stage: Image.Image, sprite: Sprite, cx: float, cy: float) -> No
 
 def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: str, expression: str, facing: str,
                 t: float, talking: bool, mouth_open: float = 0.0,
-                heads: tuple[str, ...] = ("bean", "round", "pill")) -> Sprite:
+                heads: tuple[str, ...] = ("bean", "round", "pill"), style: str = "toon") -> Sprite:
     """Draw one pose of a character for a stage of `size`."""
 
     if spec.rig_type not in HUMAN_RIGS:  # animals: same style and skeleton, their own ears, muzzle and tail
         from app.modules.video_rendering.engines.toon_animals import animal_sprite
 
-        return animal_sprite(size, scale, spec, pose, expression, facing, t, talking, mouth_open)
+        return animal_sprite(size, scale, spec, pose, expression, facing, t, talking, mouth_open, style)
     design = design_for(spec, heads)
     unit = min(size) * 0.112 * scale * design.height
     box_w, box_h = int(unit * 3.4), int(unit * 3.6)
     U = unit * SS
     layer = Image.new("RGBA", (box_w * SS, box_h * SS), (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
-    ow = max(2.0, U * 0.045)  # outline width
+    ow = max(2.0, U * 0.045) * (DOODLE_LINE if style == "doodle" else 1.0)  # outline width
     mid_x = box_w * SS / 2
     ground = box_h * SS - U * 0.25
     # Pose dynamics
@@ -577,7 +580,9 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
     blink = (t * 1.0 + (zlib.crc32(spec.id.encode()) % 100) / 37) % 3.7 < 0.12
     brow_in, brow_out = _BROWS.get(expression, (0.0, 0.0))
     er = head_w * (0.055 if expression != "shocked" else 0.07)
-    for side in (-1, 1):
+    if style == "doodle":
+        comedy_eyes(d, fx, eye_y, gap, head_w, head_h, expression, blink, talking, ow, skin)
+    for side in (-1, 1) if style != "doodle" else ():
         ex = fx + side * gap
         if blink:
             d.line([(ex - er, eye_y), (ex + er, eye_y)], fill=INK, width=int(ow * 0.9))
@@ -659,10 +664,12 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
     hr_ = U * 0.085
     d.ellipse((hx - hr_, hy - hr_, hx + hr_, hy + hr_), fill=skin, outline=INK, width=int(ow * 0.8))
 
-    return make_sprite(layer, box_w, box_h, unit, shadow, facing == "left")
+    comedy_marks(layer, expression, head_cx, head_top, head_w, head_h, fx, eye_y, gap, ow, t)
+    return make_sprite(layer, box_w, box_h, unit, shadow, facing == "left", style, t)
 
 
-def make_sprite(layer: Image.Image, box_w: int, box_h: int, unit: float, shadow: Image.Image, mirror: bool) -> Sprite:
+def make_sprite(layer: Image.Image, box_w: int, box_h: int, unit: float, shadow: Image.Image, mirror: bool,
+                style: str = "toon", t: float = 0.0) -> Sprite:
     """Shrink the supersampled drawing (mirrored when facing left) into a sprite whose feet are at the box floor.
 
     Only the drawn area is shrunk, with a 2x box average: the same smooth edges as a Lanczos resize of the
@@ -675,7 +682,123 @@ def make_sprite(layer: Image.Image, box_w: int, box_h: int, unit: float, shadow:
     x0, y0, x1, y1 = (bbox[0] // SS) * SS, (bbox[1] // SS) * SS, -(-bbox[2] // SS) * SS, -(-bbox[3] // SS) * SS
     small = layer.crop((x0, y0, x1, y1)).reduce(SS)
     ox, oy = x0 // SS, y0 // SS
+    if style == "doodle":
+        small = _doodle_finish(small, t)
     if mirror:
         small = ImageOps.mirror(small)
         ox = box_w - ox - small.width
     return Sprite(small, ox, oy, box_w, lift, feet, shadow)
+
+
+# ---- Line comedy ("doodle") look and comedy reactions -------------------------------------------------------
+
+DOODLE_LINE = 0.72  # thinner pencil lines
+_CREAM = (250, 244, 232)
+_BOILS = ((0.0, 0.0), (0.7, 0.012), (-0.6, -0.01))  # (degrees, shear) per boil frame
+
+
+def _doodle_finish(small: Image.Image, t: float) -> Image.Image:
+    """Muted pastel colours and a hand-drawn "boil": the drawing wobbles a little, 6 times a second."""
+
+    rgb = Image.blend(small.convert("RGB"), Image.new("RGB", small.size, _CREAM), 0.2)
+    rgb.putalpha(small.getchannel("A"))
+    angle, shear = _BOILS[int(t * 6 + 1e-6) % len(_BOILS)]
+    if angle == 0.0:
+        return rgb
+    w, h = rgb.size  # rotate and shear about the feet, so they stay planted
+    a, sh = math.radians(angle), shear
+    cos, sin = math.cos(a), math.sin(a)
+    cx, cy = w / 2, h
+    # inverse map: output (x, y) -> input
+    m = (cos, sin + sh, cx - cos * cx - (sin + sh) * cy, -sin, cos, cy + sin * cx - cos * cy)
+    return rgb.transform(rgb.size, Image.Transform.AFFINE, m, resample=Image.Resampling.BILINEAR)
+
+
+def comedy_eyes(d: ImageDraw.ImageDraw, fx: float, eye_y: float, gap: float, head_w: float, head_h: float,
+                expression: str, blink: bool, talking: bool, ow: float, skin) -> None:
+    """Big white googly eyes that do most of the acting: pop when shocked, squint when angry, close when laughing."""
+
+    rx, ry = head_w * 0.12, head_h * 0.13
+    size = {"shocked": 1.45, "excited": 1.15, "confused": 1.0}.get(expression, 1.0)
+    for side in (-1, 1):
+        ex = fx + side * gap * 1.05
+        k = size * (1.25 if expression == "confused" and side > 0 else 1.0)
+        box = (ex - rx * k, eye_y - ry * k, ex + rx * k, eye_y + ry * k)
+        if blink:
+            d.line([(box[0], eye_y), (box[2], eye_y)], fill=INK, width=int(ow))
+            continue
+        if expression == "laughing" or (expression == "happy" and not talking):  # ^ ^
+            d.arc((box[0], eye_y - ry * 0.4, box[2], eye_y + ry * 1.2), 200, 340, fill=INK, width=int(ow * 1.3))
+            continue
+        d.ellipse(box, fill=(255, 255, 255, 255), outline=INK, width=int(ow))
+        pr = rx * k * (0.22 if expression == "shocked" else 0.42)
+        px = ex + (0 if expression == "shocked" else rx * k * 0.35)
+        py = eye_y + (ry * 0.15 if expression == "sad" else 0)
+        d.ellipse((px - pr, py - pr, px + pr, py + pr), fill=INK)
+        lid = {"angry": (0.55, 0.1), "skeptical": (0.45, 0.45) if side > 0 else (0.0, 0.0), "sad": (0.15, 0.5),
+               "determined": (0.3, 0.15), "proud": (0.35, 0.35)}.get(expression)
+        if lid and max(lid) > 0:  # an eyelid in skin colour over the top, slanted
+            inner, outer = lid if side > 0 else lid[::-1]
+            y_l, y_r = box[1] + (box[3] - box[1]) * inner, box[1] + (box[3] - box[1]) * outer
+            pad = ow * 1.5
+            d.polygon([(box[0] - pad, box[1] - pad), (box[2] + pad, box[1] - pad), (box[2] + pad, y_r), (box[0] - pad, y_l)],
+                      fill=(*skin[:3], 255))
+            d.line([(box[0], y_l), (box[2], y_r)], fill=INK, width=int(ow * 1.2))
+    brow_in, brow_out = _BROWS.get(expression, (0.0, 0.0))
+    for side in (-1, 1):
+        ex = fx + side * gap * 1.05
+        by = eye_y - ry * size * 1.35
+        inner, outer = (ex - side * rx * 0.2, ex + side * rx * 1.1)
+        d.line([(inner, by + brow_in * head_h * 1.5), (outer, by + brow_out * head_h * 1.5)], fill=INK, width=int(ow * 1.4))
+
+
+def comedy_marks(layer: Image.Image, expression: str, head_cx: float, head_top: float, head_w: float, head_h: float,
+                 fx: float, eye_y: float, gap: float, ow: float, t: float) -> None:
+    """Manga-style reaction marks: "!" when shocked, "?" when confused, a sweat drop, anger veins, tears, sparkles."""
+
+    d = ImageDraw.Draw(layer, "RGBA")
+    pulse = 1.0 + 0.08 * math.sin(t * 12)
+    red, blue = (226, 54, 54, 255), (96, 170, 240, 255)
+    if expression == "shocked":
+        x, y, h = head_cx + head_w * 0.55, head_top - head_h * 0.15, head_h * 0.34 * pulse
+        d.rounded_rectangle((x - h * 0.11, y - h, x + h * 0.11, y - h * 0.3), radius=h * 0.1, fill=red, outline=INK, width=int(ow * 0.6))
+        d.ellipse((x - h * 0.12, y - h * 0.2, x + h * 0.12, y + h * 0.04), fill=red, outline=INK, width=int(ow * 0.6))
+        for ang in (-60, -90, -120):  # surprise lines
+            a = math.radians(ang)
+            r0, r1 = head_w * 0.62, head_w * 0.82
+            d.line([(head_cx + math.cos(a) * r0, head_top + head_h * 0.35 + math.sin(a) * r0 * 1.1),
+                    (head_cx + math.cos(a) * r1, head_top + head_h * 0.35 + math.sin(a) * r1 * 1.1)], fill=INK, width=int(ow))
+    elif expression == "confused":
+        x, y, r = head_cx + head_w * 0.6, head_top - head_h * 0.25, head_h * 0.13 * pulse
+        d.arc((x - r, y - r, x + r, y + r), 180, 90, fill=INK, width=int(ow * 1.6))
+        d.line([(x, y + r), (x, y + r * 1.6)], fill=INK, width=int(ow * 1.6))
+        d.ellipse((x - ow, y + r * 2.0 - ow, x + ow, y + r * 2.0 + ow), fill=INK)
+    elif expression == "angry":
+        # A red flush over the face, composited so the face keeps its opacity
+        x0, y0 = int(head_cx - head_w / 2), int(head_top)
+        flush = Image.new("RGBA", (int(head_w) + 1, int(head_h) + 1), (0, 0, 0, 0))
+        ImageDraw.Draw(flush).ellipse((ow, head_h * 0.42, head_w - ow, head_h - ow), fill=(235, 40, 30, 70))
+        flush.putalpha(ImageChops.multiply(flush.getchannel("A"), layer.crop((x0, y0, x0 + flush.width, y0 + flush.height)).getchannel("A")))
+        layer.alpha_composite(flush, (max(0, x0), max(0, y0)))
+        x, y, r = head_cx - head_w * 0.12, head_top + head_h * 0.16, head_w * 0.09 * pulse
+        for dx, dy, a0 in ((-1, -1, 0), (1, -1, 90), (1, 1, 180), (-1, 1, 270)):  # the anger vein cross
+            d.arc((x + dx * r * 0.9 - r, y + dy * r * 0.9 - r, x + dx * r * 0.9 + r, y + dy * r * 0.9 + r),
+                  a0 + 90, a0 + 180, fill=red, width=int(ow * 1.1))
+    if expression in {"confused", "skeptical", "sad"} or expression == "shocked":
+        x, y = head_cx - head_w * 0.5, head_top + head_h * (0.3 + 0.05 * ((t * 1.5) % 1.0))
+        r = head_w * 0.06
+        d.polygon([(x, y - r * 2.2), (x - r, y), (x + r, y)], fill=blue)
+        d.ellipse((x - r, y - r, x + r, y + r), fill=blue, outline=INK, width=int(ow * 0.5))
+    if expression in {"laughing", "sad"}:  # tears
+        for side in ((-1, 1) if expression == "laughing" else (1,)):
+            x = fx + side * gap * 1.6
+            y = eye_y + head_h * (0.05 + (0.08 * ((t * 2) % 1.0) if expression == "sad" else 0))
+            r = head_w * 0.035
+            d.ellipse((x - r, y - r * 1.3, x + r, y + r * 1.3), fill=blue)
+    if expression == "excited":
+        for k, (dx, dy) in enumerate(((0.62, -0.05), (-0.55, 0.05), (0.45, -0.3))):
+            x, y = head_cx + head_w * dx, head_top + head_h * dy
+            r = head_w * 0.07 * (0.7 + 0.3 * math.sin(t * 9 + k * 2))
+            d.polygon([(x, y - r * 1.6), (x + r * 0.35, y - r * 0.35), (x + r * 1.6, y), (x + r * 0.35, y + r * 0.35),
+                       (x, y + r * 1.6), (x - r * 0.35, y + r * 0.35), (x - r * 1.6, y), (x - r * 0.35, y - r * 0.35)],
+                      fill=(255, 210, 60, 255))

@@ -422,6 +422,13 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
 
             return heads_of(parsed.template)
 
+        from app.modules.templates.director import flat_places as director_flat
+
+        def toon_style() -> str:
+            from app.modules.templates.director import toon_style as style_of
+
+            return style_of(parsed.template)
+
         def cinematic_scene(scene_obj, scene_index: int, frames: int, bg_obj, clip_path: Path, start_s: float):
             """Cinematic format: per-video look and characters, a new picture every ~2.5 s. Returns (cost, first picture)."""
             from app.modules.video_rendering import cinematic as cine
@@ -573,7 +580,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         title_text=title_display,
                         episode_start_s=beat_start_s,
                         cartoon_mode=(engine == "cartoon_2d"),
-                        sprites=sprites, toon_heads=toon_heads(),
+                        sprites=sprites, toon_heads=toon_heads(), toon_style=toon_style(),
                     )
                     if first_picture is None:
                         thumb_src = image_dir / "stage-bg.png"
@@ -581,6 +588,11 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         first_picture = thumb_src
                 elif engine == "storybook":
                     place_id = bg_spec.id if bg_spec else "default"
+                    if place_id not in painted_places and director_flat(parsed.template):
+                        painted_places[place_id] = painted_background(
+                            provider, bg_spec or StageBackground(id="default", theme="park"), image_dir,
+                            width=config.width, height=config.height, seed_key=str(channel.id), **place_style(),
+                        )
                     if place_id not in painted_places:
                         _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
                         painted_places[place_id] = painted_background(
@@ -601,10 +613,11 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         ffmpeg=ffmpeg, out_path=clip, scene=scene, scene_index=index, frames=beat.frames, config=config,
                         cast=cast, stage_bg=stage_bg_cache[key], bg_spec=bg_spec, voice_path=beat_voice,
                         title_text=title_display, episode_start_s=beat_start_s, background_image=painted,
-                        sprites=sprites, toon_heads=toon_heads(),
+                        sprites=sprites, toon_heads=toon_heads(), toon_style=toon_style(),
                     )
                     # Picture check; a failing painted place is repainted with a new seed and the scene drawn again.
-                    check = check_clip(scene, bg_spec, clip, beat.frames)
+                    # A drawn (flat) stage has nothing to repaint: no picture check
+                    check = None if director_flat(parsed.template) else check_clip(scene, bg_spec, clip, beat.frames)
                     repaints = 0
                     while (check and not check["passed"] and not check.get("skipped")
                            and repaints < settings.vision_qc_max_repaints):
@@ -627,7 +640,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                             ffmpeg=ffmpeg, out_path=clip, scene=scene, scene_index=index, frames=beat.frames,
                             config=config, cast=cast, stage_bg=stage_bg_cache[key], bg_spec=bg_spec,
                             voice_path=beat_voice, title_text=title_display, episode_start_s=beat_start_s,
-                            background_image=painted, sprites=sprites, toon_heads=toon_heads(),
+                            background_image=painted, sprites=sprites, toon_heads=toon_heads(), toon_style=toon_style(),
                         )
                         check = check_clip(scene, bg_spec, clip, beat.frames)
                     if check is not None:

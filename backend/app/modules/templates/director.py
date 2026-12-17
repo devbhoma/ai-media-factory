@@ -46,4 +46,16 @@ def place_style(template: dict | None, look: dict | None) -> dict:
     spec = (template or {}).get("spec")
     if not spec:
         return {}
-    return {"style": ((spec.get("places") or {}).get("style")) or None, "look": look}
+    places = spec.get("places") or {}
+    return {"style": places.get("style") or None, "look": look, "source": places.get("source") or None}
+
+
+def toon_style(template: dict | None) -> str:
+    """How the toon rig draws: "doodle" (thin boiling pencil lines, pastel, googly eyes) or "toon"."""
+    look = ((template or {}).get("spec") or {}).get("look") or {}
+    return "doodle" if look.get("line") == "doodle" else "toon"
+
+
+def flat_places(template: dict | None) -> bool:
+    """The template's places are drawn, not painted: nothing to picture-check."""
+    return (((template or {}).get("spec") or {}).get("places") or {}).get("source") == "flat_stage"

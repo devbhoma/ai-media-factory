@@ -1449,6 +1449,7 @@ def render_puppet_scene(
     capture: list[int] | None = None,
     sprites=None,
     toon_heads: tuple[str, ...] | None = None,
+    toon_style: str = "toon",
 ) -> list[Image.Image] | None:
     """Render one articulated 2D or Cartoon animated scene directly into an H.264 clip.
 
@@ -1456,7 +1457,8 @@ def render_puppet_scene(
     sky, clouds and other procedural scenery are then left out.
     capture: frame numbers to return as pictures instead of encoding a clip (storyboard thumbnails).
     sprites: a SpriteBook; cast members with a painted sprite set are drawn from it (cutout animation).
-    toon_heads: the template draws people with the toon rig (engines/toon_rig.py), using these head shapes."""
+    toon_heads: the template draws people with the toon rig (engines/toon_rig.py), using these head shapes.
+    toon_style: how the toon rig draws ("toon" or "doodle")."""
     from app.modules.video_rendering.engines import toon_rig
 
     w, h, fps = config.width, config.height, config.fps
@@ -1539,7 +1541,7 @@ def render_puppet_scene(
                     continue
                 if toon_heads and toon_rig.supports(spec):
                     toon_rig.draw_toon(stage, ax * sw, ay * sh, actor.scale, spec, actor.pose, actor.expression,
-                                       actor.facing, t, actor.talking, lip.openness, heads=toon_heads)
+                                       actor.facing, t, actor.talking, lip.openness, heads=toon_heads, style=toon_style)
                     continue
                 draw_character(
                     draw, ax * sw, ay * sh, actor.scale, spec,
@@ -1563,7 +1565,7 @@ def render_puppet_scene(
                 if toon_heads and toon_rig.supports(spec):  # the rider looks like everyone else in the episode
                     toon_rig.draw_toon(stage, rx, ry, runit / (min(sw, sh) * 0.115), spec, "sit",
                                        beat.expression if beat else "determined", facing, _t,
-                                       bool(beat and beat.talking), _lip.openness, heads=toon_heads)
+                                       bool(beat and beat.talking), _lip.openness, heads=toon_heads, style=toon_style)
                     return
                 draw_character(
                     draw, rx, ry, runit / (min(sw, sh) * 0.115), spec,

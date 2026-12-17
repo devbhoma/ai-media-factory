@@ -47,6 +47,15 @@ SAMPLES: dict[str, dict] = {
         "poses": [("wave", "happy", "right"), ("talk", "neutral", "left")],
         "caption": "एक दिन गाँव में", "active": 2,
     },
+    "doodle_comedy": {
+        "place": StageBackground(id="home", theme="living_room", description="a living room"),
+        "cast": [CharacterSpec(id="bunty", name="Bunty", rig_type="child", outfit_color="#60A5FA",
+                               appearance_prompt="boy in a blue t-shirt with messy hair"),
+                 CharacterSpec(id="mummy", name="Mummy", rig_type="human", outfit_color="#F472B6", hair_style="bun",
+                               appearance_prompt="mother in a pink saree with a bun")],
+        "poses": [("talk", "shocked", "right"), ("point", "angry", "left")],
+        "caption": "होमवर्क? कौन सा होमवर्क?", "active": 2, "callout": "परीक्षा से एक रात पहले",
+    },
     "cutaway_3d": {"subject": "a cross-section of a city water tank on a rooftop showing water flowing through pipes into a building, tiny figures checking a valve"},
     "kids_3d_adventure": {"subject": "two cheerful kid explorers with backpacks discovering a glowing cave of crystals, a small curious robot friend beside them"},
     "object_hero": {"subject": "a friendly smiling ceiling fan character with big eyes and little arms, helping a sweaty family on a hot day in a living room"},
@@ -87,11 +96,18 @@ def _captions(frame: Image.Image, spec, sample: dict, work: Path) -> None:
 
 def toon_preview(spec, sample: dict, work: Path, provider=None) -> Image.Image:
     look = {"palette": spec.look.palettes[0] if spec.look.palettes else "", "lighting": spec.look.lighting[0] if spec.look.lighting else ""}
-    frame = _paint(background_prompt(sample["place"], style=spec.places.style or None, look=look), work / "place.png", seed=23,
-                   provider=provider)
+    if spec.places.source == "flat_stage":  # drawn, not painted
+        from app.modules.video_rendering.engines.doodle_stage import doodle_stage
+
+        frame = doodle_stage(sample["place"], W, H, look)
+    else:
+        frame = _paint(background_prompt(sample["place"], style=spec.places.style or None, look=look), work / "place.png",
+                       seed=23, provider=provider)
     heads = tuple(spec.characters.grammar.heads or ("bean", "round", "pill"))
+    style = "doodle" if spec.look.line == "doodle" else "toon"
     for (pose, expression, facing), character, x in zip(sample["poses"], sample["cast"], (0.3, 0.7)):
-        toon_rig.draw_toon(frame, W * x, H * 0.58, 1.85, character, pose, expression, facing, 0.35, True, 0.5, heads=heads)
+        toon_rig.draw_toon(frame, W * x, H * 0.58, 1.85, character, pose, expression, facing, 0.35, True, 0.5, heads=heads,
+                           style=style)
     _captions(frame, spec, sample, work)
     return frame
 
