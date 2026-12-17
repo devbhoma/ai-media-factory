@@ -24,6 +24,7 @@ from app.modules.video_types.entities import (
 from app.modules.video_types.presets import RenderableVideoType, resolve_video_type
 from app.modules.video_types.semantics import (
     THEME_HINTS,
+    names_a_room,
     ANIMAL_RIGS,
     character_mentioned_in_text,
     extract_story_props,
@@ -179,7 +180,8 @@ def reconcile_backgrounds(
             described_elsewhere
             or (current_theme == "cliff_climb" and not topic_mentions_cliff)
             or (current_theme in {"laboratory", "lab"} and best_theme in {"forest_clinic", "clinic", "hospital"})
-            or (current_theme in {"modern_room", "room", "custom"} and best_theme != "modern_room")
+            or (current_theme in {"modern_room", "room", "custom"} and best_theme != "modern_room"
+                and not (current_theme != "custom" and names_a_room(own_text)))
             or (current_theme == "forest" and best_theme == "forest_clinic")
         )
         if should_upgrade:

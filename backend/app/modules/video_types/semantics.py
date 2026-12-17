@@ -371,6 +371,15 @@ THEME_HINTS: dict[str, tuple[str, ...]] = {
     "village": ("village", "farm", "cottage", "गांव", "खेत"),
 }
 
+# A home's rooms: a background described this way stays a room whatever else the story mentions (a robot, a game).
+ROOM_WORDS = ("room", "living room", "drawing room", "bedroom", "home", "house", "apartment", "flat", "sofa", "couch",
+              "घर", "कमरा", "कमरे", "रूम", "बेडरूम", "सोफ़ा", "सोफा", "बैठक")
+
+
+def names_a_room(text: str) -> bool:
+    return _matches_any(text, ROOM_WORDS)
+
+
 # Themes that can stand in for each other without the scene being wrong.
 THEME_FAMILIES: tuple[frozenset[str], ...] = (
     frozenset({"forest", "park", "garden", "village", "river", "mountain_valley", "sky_field"}),

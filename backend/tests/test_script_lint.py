@@ -73,3 +73,14 @@ def test_close_shots_never_cut_a_bystander_in_half():
     far = ActorBeat(character_id="f", x=0.86, scale=1.0)  # far enough to slide out of the shot instead
     slid = clean_edges(Cam(0.6, 0.5, 2.2), {"m"}, [mummy, far], 0.5, 1080, 1920)
     assert slid.zoom == 2.2 and slid.x != 0.6
+
+
+def test_a_described_room_stays_a_room_when_the_story_mentions_a_robot():
+    from app.modules.video_types.scene_director import reconcile_backgrounds
+
+    rooms = reconcile_backgrounds(
+        [{"id": "home", "theme": "modern_room", "description": "एक साधारण भारतीय ड्रॉइंग रूम: सोफ़ा, खिड़की और घड़ी"}],
+        topic="बोटू रोबोट और वाई-फाई", title="robot game night",
+        scenes=[{"narration": "Botu the robot plays the game", "setting_description": "robot lab gadgets"}],
+    )
+    assert rooms[0]["theme"] == "modern_room"
