@@ -313,6 +313,10 @@ def template_out(row: ContentTemplate, usage: int = 0, *, default_id=None) -> di
         "est_render_s": row.est_render_s,
         "is_default": bool(default_id and row.id == default_id),
         "preview_url": f"/api/templates/{row.id}/preview" if is_template(row) else None,
+        # A copy's own preview, and whether it shows the current version (else the parent's picture is shown).
+        "own_preview": bool(row.preview_path and Path(row.preview_path).is_file()),
+        "preview_current": bool(row.is_builtin or (row.preview_path and Path(row.preview_path).is_file()
+                                                   and row.preview_path.endswith(f"-v{row.version}.jpg"))),
     }
 
 

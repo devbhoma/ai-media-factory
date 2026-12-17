@@ -259,3 +259,45 @@ def test_a_story_can_choose_its_own_template(db):
     db.commit()
     script = generate_script(db, topic.id, llm=None, story_id=story.id)
     assert script.payload["template"]["slug"] == "anime_style" and script.payload["template"]["level"] == "story"
+
+
+def test_a_copy_can_make_its_own_preview(db, monkeypatch):
+    from fastapi.testclient import TestClient
+    from PIL import Image
+
+    from app.main import app
+    from app.modules.templates import previews
+    from tests.conftest import ADMIN_EMAIL, ADMIN_PASSWORD
+
+    drawn = []
+
+    def fake_draw(engine, spec, sample, out, *, provider=None):
+        drawn.append((engine, spec.look.art_style, sample))
+        out.parent.mkdir(parents=True, exist_ok=True)
+        Image.new("RGB", (432, 768), (10, 200, 10)).save(out, "JPEG")
+        return out
+
+    monkeypatch.setattr(previews, "draw_preview", fake_draw)
+    monkeypatch.setattr("app.modules.image_generation.service.image_provider_for", lambda channel, **_: object())
+    client = TestClient(app)
+    token = client.post("/api/auth/login", json={"identifier": ADMIN_EMAIL, "password": ADMIN_PASSWORD}).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    rows = client.get("/api/templates?kind=template", headers=headers).json()
+    toon = next(row for row in rows if row["slug"] == "toon_explainer")
+    assert client.post(f"/api/templates/{toon['id']}/preview", headers=headers).status_code == 409  # built-ins ship theirs
+    copy = client.post(f"/api/templates/{toon['id']}/copy", json={"name": "Night toon"}, headers=headers).json()
+    assert not copy["own_preview"] and not copy["preview_current"]
+
+    spec = {**copy["spec"], "look": {**copy["spec"]["look"], "art_style": "flat toon, night colours"}}
+    client.patch(f"/api/templates/{copy['id']}", json={"spec": spec}, headers=headers)
+    made = client.post(f"/api/templates/{copy['id']}/preview", headers=headers).json()
+    assert made["own_preview"] and made["preview_current"]
+    assert drawn[-1][0] == "toon_on_plate" and drawn[-1][1] == "flat toon, night colours"
+    assert "cast" in drawn[-1][2]  # the toon sample of the built-in it came from
+    picture = client.get(made["preview_url"], headers=headers).content
+    assert picture != client.get(toon["preview_url"], headers=headers).content
+
+    spec["look"]["art_style"] = "flat toon, dawn colours"
+    client.patch(f"/api/templates/{copy['id']}", json={"spec": spec}, headers=headers)
+    stale = client.get(f"/api/templates/{copy['id']}", headers=headers).json()
+    assert stale["own_preview"] and not stale["preview_current"]  # the look changed after the picture

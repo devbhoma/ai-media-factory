@@ -47,7 +47,8 @@ export function isTemplate(row: ContentTemplate) {
 export function TemplateThumb({ template, className = "" }: { template: ContentTemplate; className?: string }) {
   if (template.preview_url) {
     return (
-      <AuthedImage path={template.preview_url} alt={`Preview of ${template.name}`} version={String(template.version || 1)}
+      <AuthedImage path={template.preview_url} alt={`Preview of ${template.name}`}
+        version={`${template.version || 1}:${template.own_preview ? "own" : "parent"}:${template.updated_at || ""}`}
         className={`aspect-[9/16] w-full rounded-lg border border-line object-cover ${className}`} />
     );
   }

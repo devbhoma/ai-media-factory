@@ -97,6 +97,10 @@ function TemplateGallery({ templates, reload, onError, onMessage }: {
     () => api(`/api/templates/${row.id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
     status === "archived" ? `Archived “${row.name}”.` : `Restored “${row.name}”.`,
   );
+  const makePreview = (row: ContentTemplate) => act(
+    () => api(`/api/templates/${row.id}/preview`, { method: "POST" }),
+    `New preview of “${row.name}” ready.`,
+  );
   const saveSpec = (row: ContentTemplate, patch: { name: string; description: string; spec: TemplateSpec }) => act(
     () => api(`/api/templates/${row.id}`, { method: "PATCH", body: JSON.stringify(patch) }),
     `Saved “${patch.name}”. Videos already scripted keep the version they started with.`,
@@ -126,7 +130,7 @@ function TemplateGallery({ templates, reload, onError, onMessage }: {
       {open ? (
         <TemplateDetail key={`${open.id}:${open.version}`} template={open} busy={busy} onClose={() => setOpenId(null)}
           onDefault={() => makeDefault(open)} onCopy={(name) => copy(open, name)} onStatus={(status) => setStatus(open, status)}
-          onSave={(patch) => saveSpec(open, patch)} />
+          onSave={(patch) => saveSpec(open, patch)} onPreview={() => makePreview(open)} />
       ) : null}
 
       {shown.length === 0 ? (
@@ -180,9 +184,10 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function TemplateDetail({ template, busy, onClose, onDefault, onCopy, onStatus, onSave }: {
+function TemplateDetail({ template, busy, onClose, onDefault, onCopy, onStatus, onSave, onPreview }: {
   template: ContentTemplate;
   busy: boolean;
+  onPreview: () => void;
   onClose: () => void;
   onDefault: () => void;
   onCopy: (name: string) => void;
@@ -200,8 +205,20 @@ function TemplateDetail({ template, busy, onClose, onDefault, onCopy, onStatus, 
   return (
     <section className="desk-card p-5">
       <div className="flex flex-col gap-5 md:flex-row">
-        <div className="w-full shrink-0 md:w-56">
+        <div className="w-full shrink-0 space-y-2 md:w-56">
           <TemplateThumb template={template} />
+          {!template.is_builtin ? (
+            <>
+              {!template.preview_current ? (
+                <p className="text-xs text-muted">
+                  {template.own_preview ? "This picture shows an older version of the look." : "This picture shows the template it was copied from."}
+                </p>
+              ) : null}
+              <GhostButton className="w-full px-3 py-1.5 text-xs" disabled={busy} onClick={onPreview}>
+                {busy ? "Drawing… (about a minute)" : "Make a new preview"}
+              </GhostButton>
+            </>
+          ) : null}
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-start justify-between gap-2">

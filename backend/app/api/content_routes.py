@@ -237,6 +237,24 @@ def get_template_preview(template_id: uuid.UUID, db=Depends(get_db), _user: str 
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
+@router.post("/templates/{template_id}/preview")
+def post_template_preview(template_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """Draw a new preview of a copy as it is now (built-ins ship theirs). Takes about a minute."""
+    from app.modules.templates.previews import make_for_template
+
+    channel = current_channel(db)
+    row = templates.get_template(db, channel, template_id)
+    if row.is_builtin:
+        raise AppError("Built-in templates come with their preview", 409)
+    try:
+        make_for_template(db, channel, row)
+    except AppError:
+        raise
+    except Exception as exc:
+        raise AppError(f"The preview could not be made: {exc}", 502) from exc
+    return _templates_out(db, channel, [row])[0]
+
+
 @router.post("/templates", status_code=201)
 def post_template(body: TemplateBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
     channel = current_channel(db)

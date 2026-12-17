@@ -176,6 +176,9 @@ export type ContentTemplate = {
   est_render_s?: number | null;
   is_default?: boolean;
   preview_url?: string | null;
+  /** A copy has drawn its own preview; and it shows the current version (built-ins: always). */
+  own_preview?: boolean;
+  preview_current?: boolean;
 };
 
 export type StoryCharacter = { name: string; kind?: string; description?: string; role?: string };
