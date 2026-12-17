@@ -55,6 +55,9 @@ LISTENER_REACTION: dict[str, str] = {
     "excited": "confused", "panicked": "shocked", "shocked": "shocked", "surprised": "shocked",
     "whining": "skeptical", "laughing": "happy", "joyful": "happy",
 }
+# Gestures the script holds for a whole scene. A speaker keeps one up through their own pauses; once someone else
+# starts talking the arm comes down, or a pointing finger stays frozen through everyone else's lines.
+GESTURES = {"point", "talk"}
 REACT_DELAY_S = 0.12  # a beat after the line, as in a real "take"
 REACT_HOLD_S = 1.1  # held through the next line's opening, then the scene's own expression returns
 
@@ -85,6 +88,8 @@ def act(character_id: str, pose: str, expression: str, t: float, segments: list[
         if new_pose == "idle" and pose == "talk":
             new_pose = "talk"  # a quiet line is still said with the hands
         return Acting(new_pose, acted_expression)
+    if pose in GESTURES and lowers_gesture(character_id, t, segments):
+        pose = "idle"
     # Listening: react to the most recent line someone else said, once it has landed.
     for seg in sorted(segments, key=lambda s: float(s.get("end", 0)), reverse=True):
         end = float(seg.get("end", 0))
@@ -96,3 +101,13 @@ def act(character_id: str, pose: str, expression: str, t: float, segments: list[
                 return Acting(pose, reaction)
         break
     return Acting(pose, expression)
+
+
+def lowers_gesture(character_id: str, t: float, segments: list[dict]) -> bool:
+    """A speaking character's scripted gesture is down at t: someone else has the floor (or no one has yet)."""
+    if not any(seg.get("speaker") == character_id for seg in segments):
+        return False  # a silent character's pose is the scene's action
+    started = [seg for seg in segments if float(seg.get("start", 0)) <= t]
+    if not started:
+        return True
+    return max(started, key=lambda seg: float(seg.get("start", 0))).get("speaker") != character_id

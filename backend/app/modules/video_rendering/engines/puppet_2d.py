@@ -1443,8 +1443,11 @@ def scene_camera(scene: Scene) -> CameraKeyframes:
     )
 
 
-def scene_shots(scene: Scene, scene_index: int, frames: int, config: RenderConfig, cast: dict[str, CharacterSpec]):
-    """The shots this engine cuts a scene into (the storyboard shows the same ones)."""
+def scene_shots(scene: Scene, scene_index: int, frames: int, config: RenderConfig, cast: dict[str, CharacterSpec],
+                speech: list[dict] | None = None):
+    """The shots this engine cuts a scene into (the storyboard shows the same ones).
+
+    speech: the voice's line timings; shots then cut exactly when a new speaker starts."""
 
     from app.modules.video_rendering.shots import Cam, plan_shots
 
@@ -1452,7 +1455,7 @@ def scene_shots(scene: Scene, scene_index: int, frames: int, config: RenderConfi
     return plan_shots(
         scene, _default_actors(scene, scene_index, cast), frames, config.fps, config.width, config.height,
         establishing=(Cam(cam.start_x, cam.start_y, cam.start_zoom), Cam(cam.end_x, cam.end_y, cam.end_zoom)),
-        target_s=config.shot_seconds, mode=config.shot_pacing, opening=scene_index == 0,
+        target_s=config.shot_seconds, mode=config.shot_pacing, opening=scene_index == 0, speech=speech,
     )
 
 
@@ -1512,7 +1515,7 @@ def render_puppet_scene(
     cam = scene_camera(scene)
     from app.modules.video_rendering.shots import camera_at, supersample_for
 
-    shots = scene_shots(scene, scene_index, frames, config, cast)
+    shots = scene_shots(scene, scene_index, frames, config, cast, speech["segments"] if by_speaker else None)
     # Each shot is drawn on a stage sized for its zoom: close-ups are drawn large (sharp), wide shots stay cheap.
     # All positions are normalised, so the same scene draws identically at any stage size.
     stages: dict[float, Image.Image] = {1.0: stage_bg}

@@ -55,12 +55,34 @@ def _clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
 
-def _segments(scene: Scene, frames: int, fps: int, target_s: float) -> list[tuple[int, int, str | None]]:
+def _speech_bounds(speech: list[dict], frames: int, fps: int) -> list[tuple[int, int, str | None]]:
+    """Cuts on the voice's own line starts: a new speaker gets the shot the moment they start talking."""
+    bounds: list[tuple[int, int, str | None]] = []
+    for seg in sorted(speech, key=lambda s: float(s.get("start", 0))):
+        speaker = seg.get("speaker") or None
+        speaker = None if speaker == "narrator" else speaker
+        start = 0 if not bounds else min(frames, round(float(seg.get("start", 0)) * fps))
+        if bounds and bounds[-1][2] == speaker:
+            continue
+        if bounds and start <= bounds[-1][0]:
+            bounds[-1] = (bounds[-1][0], bounds[-1][1], speaker)
+            continue
+        if bounds:
+            bounds[-1] = (bounds[-1][0], start, bounds[-1][2])
+        bounds.append((start, frames, speaker))
+    return [b for b in bounds if b[1] > b[0]]
+
+
+def _segments(scene: Scene, frames: int, fps: int, target_s: float,
+              speech: list[dict] | None = None) -> list[tuple[int, int, str | None]]:
     """(start, end, speaker) segments: speaker changes first, then even splits of long stretches."""
 
     lines = [line for line in scene.lines if line.text.strip()]
     raw: list[tuple[float, str | None]] = []  # (weight, speaker)
-    if len(lines) > 1:
+    timed = _speech_bounds(speech, frames, fps) if speech else []
+    if len(timed) > 1:
+        raw = []
+    elif len(lines) > 1:
         for line in lines:
             speaker = None if line.speaker == "narrator" else line.speaker
             if raw and raw[-1][1] == speaker:
@@ -70,7 +92,7 @@ def _segments(scene: Scene, frames: int, fps: int, target_s: float) -> list[tupl
     else:
         raw.append((1.0, None if not lines or lines[0].speaker == "narrator" else lines[0].speaker))
     total = sum(weight for weight, _ in raw) or 1.0
-    bounds: list[tuple[int, int, str | None]] = []
+    bounds: list[tuple[int, int, str | None]] = list(timed) if len(timed) > 1 else []
     cursor = 0
     for index, (weight, speaker) in enumerate(raw):
         end = frames if index == len(raw) - 1 else min(frames, cursor + round(frames * weight / total))
@@ -153,6 +175,20 @@ def _reach(actor: ActorBeat, out_w: int, out_h: int, *, arms: bool) -> tuple[flo
     return (back, front) if actor.facing == "right" else (front, back)
 
 
+def _as_seen(actors: list[ActorBeat], keep: set[str], speech: list[dict] | None, t0: float, t1: float) -> list[ActorBeat]:
+    """Bystanders as they look during the shot: a speaker's scripted gesture is down while others talk."""
+    from app.modules.video_rendering.acting import GESTURES, lowers_gesture
+
+    if not speech:
+        return actors
+    seen = []
+    for actor in actors:
+        down = (actor.character_id not in keep and actor.pose in GESTURES
+                and all(lowers_gesture(actor.character_id, t, speech) for t in (t0 + 0.02, (t0 + t1) / 2, max(t0, t1 - 0.02))))
+        seen.append(actor.model_copy(update={"pose": "idle"}) if down else actor)
+    return seen
+
+
 def clean_edges(cam: Cam, keep: set[str], actors: list[ActorBeat], pct: float, out_w: int, out_h: int) -> Cam:
     """Never leave a character partly in the frame: each bystander, arms included, is fully in or fully out,
     and the shot's own subjects are fully in. A sliver at the edge reads as a mistake.
@@ -216,6 +252,7 @@ def plan_shots(
     target_s: float = 2.6,
     mode: str = "dynamic",
     opening: bool = False,
+    speech: list[dict] | None = None,
 ) -> list[Shot]:
     """Shots covering frames [0, frames) exactly, in order, without gaps.
 
@@ -245,7 +282,7 @@ def plan_shots(
         if frames - cut < fps:
             return [opening_shot(0, frames, None)]
         return [opening_shot(0, cut, None), Shot(cut, frames, "establishing", establishing[0], establishing[1])]
-    segments = _segments(scene, frames, fps, target_s)
+    segments = _segments(scene, frames, fps, target_s, speech)
     if len(segments) < 2:
         if not hook:
             return single
@@ -291,8 +328,9 @@ def plan_shots(
             keep = {subject.character_id}
             if kind == "two_shot":
                 keep.add(other.character_id)
-            cam = clean_edges(cam, keep, actors, mid, out_w, out_h)
-            finish = clean_edges(Cam(cam.x + drift, finish.y, finish.zoom), keep, actors, mid, out_w, out_h)
+            framed = _as_seen(actors, keep, speech, start / fps, end / fps)
+            cam = clean_edges(cam, keep, framed, mid, out_w, out_h)
+            finish = clean_edges(Cam(cam.x + drift, finish.y, finish.zoom), keep, framed, mid, out_w, out_h)
         shots.append(Shot(start, end, kind, cam, finish, subject.character_id))
     return shots
 
