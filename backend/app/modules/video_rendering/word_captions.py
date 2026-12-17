@@ -159,6 +159,8 @@ def plan_captions(beat_words, timeline: list[BeatTiming], *, width: int, height:
     )
 
 
+CALLOUT_MAX_CHARS = 60  # longer labels are cut; up to this they shrink to fit the frame
+
 def _jobs(plan: CaptionPlan) -> list[_Job]:
     border = max(4, plan.size // 8)
     jobs = []
@@ -167,7 +169,7 @@ def _jobs(plan: CaptionPlan) -> list[_Job]:
             jobs.append(_Job(word["word"], WHITE, plan.size, border))
             jobs.append(_Job(word["word"], HIGHLIGHT, plan.size, border))
     for _s, _e, text in plan.callouts:
-        jobs.append(_Job(text.strip()[:40], WHITE, int(plan.size * 1.05), max(2, plan.size // 30)))
+        jobs.append(_Job(text.strip()[:CALLOUT_MAX_CHARS], WHITE, int(plan.size * 1.05), max(2, plan.size // 30)))
     return jobs
 
 
@@ -234,7 +236,7 @@ class CaptionPainter:
     def _callout(self, text: str) -> Image.Image:
         if text not in self.callout_cache:
             size = int(self.plan.size * 1.05)
-            sprite = self.sprites[_Job(text.strip()[:40], WHITE, size, max(2, self.plan.size // 30))]
+            sprite = self.sprites[_Job(text.strip()[:CALLOUT_MAX_CHARS], WHITE, size, max(2, self.plan.size // 30))]
             pad = size // 3
             box = Image.new("RGBA", (sprite.width + 2 * pad, sprite.height + pad), (0, 0, 0, 0))
             d = ImageDraw.Draw(box)
