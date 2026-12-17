@@ -42,11 +42,16 @@ EMOTION_PROSODY: dict[str, tuple[int, int, str]] = {
     "confused": (-4, 3, ""),
     "skeptical": (-3, 0, "unfriendly"),
     "sarcastic": (-2, 1, "unfriendly"),
+    "deadpan": (-8, -4, "serious"),
+    "smug": (-4, 2, "cheerful"),
+    "panicked": (14, 8, "terrified"),
+    "whining": (-4, 6, "sad"),
     "empathetic": (-5, -1, "empathetic"),
 }
 _ALIASES = {"joy": "joyful", "fear": "scared", "anger": "angry", "sadness": "sad", "surprise": "surprised",
             "tense": "suspense", "dramatic": "suspense", "funny": "laughing", "playful": "happy", "upbeat": "happy",
-            "conversational": "friendly", "warm": "friendly", "energetic": "excited", "urgent": "excited"}
+            "conversational": "friendly", "warm": "friendly", "energetic": "excited", "urgent": "excited",
+            "flat": "deadpan", "dry": "deadpan", "unimpressed": "deadpan", "panic": "panicked", "begging": "whining"}
 _PACE = {"slow": -10, "normal": 0, "fast": 10}
 _BEAT_RATE = {"intro": 3, "inciting": 2, "rising": 3, "climax": 6, "resolution": -4}
 _DIRECTION_SPEED = {"slow": -8, "brisk": 6, "fast": 12}

@@ -23,9 +23,35 @@ from app.schemas.script import ScriptPayload
 
 logger = logging.getLogger(__name__)
 
-VOICE_CACHE_VERSION = "2"  # 2: Kokoro lines honour pitch
+VOICE_CACHE_VERSION = "3"  # 2: Kokoro lines honour pitch; 3: lines are trimmed (tighten_line)
 SPEAKER_GAP_S = 0.18  # pause when the speaker changes
 SAME_SPEAKER_GAP_S = 0.08
+# Comic timing: a reply lands after a short beat, a deadpan comeback and a trailing-off line after a longer
+# one, and the punchline of the climax after the longest (the "wait for it" pause).
+REPLY_GAP_S = 0.3
+TRAIL_GAP_S = 0.4
+DEADPAN_GAP_S = 0.35
+PUNCH_GAP_S = 0.5
+_DEADPAN = {"deadpan", "sarcastic", "flat", "dry", "unimpressed", "smug"}
+_PUNCH_BEATS = {"climax", "resolution"}
+
+
+def line_gap(prev: "LinePlan", nxt: "LinePlan", *, story_beat: str | None, punch: bool) -> float:
+    """Silence between two lines of one beat."""
+
+    if prev.speaker == nxt.speaker:
+        gap = SAME_SPEAKER_GAP_S
+    else:
+        gap = SPEAKER_GAP_S
+        if prev.text.rstrip().endswith(("?", "?")):
+            gap = REPLY_GAP_S
+    if prev.text.rstrip().endswith(("...", "…")):
+        gap = max(gap, TRAIL_GAP_S)
+    if (nxt.emotion or "").lower() in _DEADPAN and prev.speaker != nxt.speaker:
+        gap = max(gap, DEADPAN_GAP_S)
+    if punch and story_beat in _PUNCH_BEATS:
+        gap = max(gap, PUNCH_GAP_S)
+    return gap
 
 
 @dataclass(frozen=True)
@@ -44,6 +70,7 @@ class BeatVoicePlan:
     language: str
     source: str  # "lines" (speaker-attributed) or "narration"
     lines: list[LinePlan] = field(default_factory=list)
+    story_beat: str | None = None
 
 
 @dataclass
@@ -113,7 +140,8 @@ def plan_episode_voice(
     default_emotion = payload.voice.emotion or ""
     plans: list[BeatVoicePlan] = []
     for index, (scene, (source, lines)) in enumerate(zip(payload.scenes, beats_lines)):
-        plan = BeatVoicePlan(index=index, provider=provider, language=language, source=source)
+        plan = BeatVoicePlan(index=index, provider=provider, language=language, source=source,
+                             story_beat=scene.story_beat)
         if source == "narration":
             narrator = cast[NARRATOR]
             plan.lines.append(LinePlan(
@@ -155,6 +183,27 @@ def _join_command(ffmpeg: str, clips: list[Path], gaps: list[float], out: Path) 
     return command
 
 
+# Voices pad a line with up to 1.5 s of silence and turn "..." into a 1 s hole. Dialogue sounds slow and the
+# timing gaps above stop meaning anything, so every line is trimmed to its speech and long inner pauses capped.
+_TIGHTEN = (
+    "silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.03,areverse,"
+    "silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.12,areverse,"
+    "silenceremove=stop_periods=-1:stop_duration=0.45:stop_threshold=-50dB:stop_silence=0.4"
+)
+
+
+def tighten_line(ffmpeg: str, ffprobe: str, clip: Path) -> None:
+    """Trim a voiced line in place; keeps the original when trimming fails or would leave almost nothing."""
+
+    trimmed = clip.with_name(clip.stem + ".tight.wav")
+    done = subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(clip), "-af", _TIGHTEN, str(trimmed)],
+                          capture_output=True, text=True, timeout=60, check=False)
+    if done.returncode == 0 and probe_duration(ffprobe, trimmed) >= 0.2:
+        trimmed.replace(clip)
+    else:
+        trimmed.unlink(missing_ok=True)
+
+
 def render_beat_voice(
     plan: BeatVoicePlan, out_path: Path, *, work: Path, cache: ArtifactCache, ffmpeg: str, ffprobe: str
 ) -> BeatVoiceResult:
@@ -192,6 +241,7 @@ def render_beat_voice(
             cost += line_cost
             if probe_duration(ffprobe, clip) <= 0:
                 raise VoiceError(f"Line {n + 1} of beat {plan.index + 1} did not produce playable audio")
+            tighten_line(ffmpeg, ffprobe, clip)
             if key:
                 cache.store("voice", key, ".wav", clip)
         clips.append(clip)
@@ -199,12 +249,12 @@ def render_beat_voice(
         durations.append(probe_duration(ffprobe, clip))
 
     gaps = []
+    last = len(plan.lines) - 1
     for n in range(len(plan.lines)):
-        if n == len(plan.lines) - 1:
+        if n == last:
             gaps.append(0.0)
         else:
-            same = plan.lines[n].speaker == plan.lines[n + 1].speaker
-            gaps.append(SAME_SPEAKER_GAP_S if same else SPEAKER_GAP_S)
+            gaps.append(line_gap(plan.lines[n], plan.lines[n + 1], story_beat=plan.story_beat, punch=n + 1 == last))
 
     if len(clips) == 1:
         shutil.copyfile(clips[0], out_path)
