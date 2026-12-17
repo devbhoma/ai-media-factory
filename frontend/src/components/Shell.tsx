@@ -356,6 +356,14 @@ function StudioFrame({ name, videoType, children }: { name: string; videoType: s
             </p>
           </div>
 
+          <Link
+            href="/new"
+            aria-current={pathname.startsWith("/new") ? "page" : undefined}
+            className="shrink-0 rounded-full bg-accent px-3 py-2 text-center text-sm font-semibold text-white hover:opacity-90 lg:mb-2 lg:rounded-xl"
+          >
+            + New video
+          </Link>
+
           {NAV_GROUPS.map((group) => (
             <NavGroup key={group.title || "inbox"} title={group.title} links={group.links} pathname={pathname} inboxCount={badge.count} />
           ))}

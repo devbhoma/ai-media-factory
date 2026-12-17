@@ -1064,3 +1064,18 @@ export type PictureCheck = {
 };
 
 export type ResolvedTemplate = { template: ContentTemplate | null; level: string | null; reason: string };
+
+/** "+ New video": where one video is, from story ideas to review. */
+export type NewVideoStatus = {
+  topic: { id: string; title: string; template_id: string | null; series_id: string | null; pick_story: "me" | "best"; after_script: "review" | "render" };
+  stage: "ideas" | "choose" | "writing" | "script" | "rendering" | "review" | "failed";
+  message: string;
+  stories: { id: string; title: string; summary: string; hook: string; status: string; score: number; review_note: string; blocking: string[]; flags: string[] }[];
+  draft: { id: string; status: string; phase: string | null; error: string | null; story_id: string | null } | null;
+  script_id: string | null;
+  episode: { id: string; state: string } | null;
+};
+
+/** One line of the review checklist on the video page. */
+export type ReviewCheck = { key: string; label: string; status: "pass" | "warn" | "fail"; detail: string; fix: string };
+export type ReviewSummary = { verdict: "ready" | "check" | "fix"; checks: ReviewCheck[] };

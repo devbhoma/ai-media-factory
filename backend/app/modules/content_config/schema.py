@@ -102,6 +102,10 @@ class TopicAutomation(BaseModel):
     # Stories pass automatically when they clear the quality flags and the channel's minimum score.
     require_approval: bool = False
     auto_script: bool = True
+    # "+ New video": after the story ideas, wait for the owner ("me") or write the best one ("best");
+    # after the script, wait for review ("review") or approve and render it when it has no problems ("render").
+    pick_story: Literal["me", "best"] = "me"
+    after_script: Literal["review", "render"] = "review"
 
 
 PUBLISH_SLOT = r"^([01]\d|2[0-3]):[0-5]\d$"

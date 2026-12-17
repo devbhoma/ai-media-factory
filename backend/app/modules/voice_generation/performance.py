@@ -265,7 +265,8 @@ def render_beat_voice(
 
     segments, cursor = [], 0.0
     for line, voice, duration, gap in zip(plan.lines, voices, durations, gaps):
-        segments.append({"speaker": line.speaker, "text": line.text, "voice": voice, "emotion": line.emotion,
+        segments.append({"speaker": line.speaker, "text": line.text, "voice": voice, "pitch": line.prosody.pitch_pct,
+                         "emotion": line.emotion,
                          "start": round(cursor, 3), "end": round(cursor + duration, 3)})
         cursor += duration + gap
     return BeatVoiceResult(out_path, cost, voices, segments, hits)

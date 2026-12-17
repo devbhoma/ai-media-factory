@@ -197,7 +197,7 @@ def run_draft(db, run_id: uuid.UUID, llm="auto"):
     bind_channel_id(db, run.channel_id)
     _emit_draft_event(EventType.SCRIPT_DRAFT_PROGRESS, run)
     try:
-        return generate_script(
+        script = generate_script(
             db,
             run.topic_id,
             llm=llm,
@@ -218,6 +218,14 @@ def run_draft(db, run_id: uuid.UUID, llm="auto"):
         message = "Could not finish this draft. Check the configured writing model, then retry."
         _fail_draft(db, run_id, "running", message)
         raise AppError(message, 502) from exc
+    try:  # "+ New video" may go straight on to the render
+        from app.modules.new_video.service import after_script
+
+        after_script(db, script)
+    except Exception:
+        db.rollback()
+        logger.exception("New video: could not continue after draft %s", run_id)
+    return script
 
 
 def _fail_draft(db, run_id: uuid.UUID, from_status: str, message: str) -> None:

@@ -351,11 +351,19 @@ def run_story_generation(db, run_id: uuid.UUID, llm="auto") -> StoryGenerationRu
     status = "completed" if len(result["stories"]) >= run.requested else ("partial" if result["stories"] else "failed")
     reason = result.get("stopped") or "the rest were too similar to existing stories."
     error = None if status == "completed" else f"Created {len(result['stories'])} of {run.requested}; {reason}"
-    return _finish_run(
+    finished = _finish_run(
         db, run_id, status=status, error=error,
         story_ids=[str(story.id) for story in result["stories"]],
         created_count=len(result["stories"]), skipped=result["skipped"], cost=result["cost_usd"],
     )
+    try:  # "+ New video" may go on to write the best idea
+        from app.modules.new_video.service import after_stories
+
+        after_stories(db, finished)
+    except Exception:
+        db.rollback()
+        logger.exception("New video: could not continue after story run %s", run_id)
+    return finished
 
 
 def _finish_run(db, run_id, *, status, error=None, story_ids=None, created_count=0, skipped=0, cost=0.0):

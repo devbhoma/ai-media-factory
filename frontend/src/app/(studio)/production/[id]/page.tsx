@@ -5,8 +5,10 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { PublishPanel } from "@/components/PublishPanel";
 import { RenderProgress } from "@/components/RenderProgress";
+import { ReviewChecklist } from "@/components/ReviewChecklist";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge, VIDEO_TYPE_LABELS } from "@/components/Shell";
-import { api, Episode, mediaBlob, SceneRenderRow } from "@/lib/api";
+import { api, discardEpisode, Episode, mediaBlob, SceneRenderRow } from "@/lib/api";
 import { episodeStateLabel } from "@/lib/labels";
 import { useConnectionStatus, useEpisodeUpdates } from "@/lib/realtime";
 
@@ -55,6 +57,7 @@ export default function ProductionDetailPage() {
   const [previewError, setPreviewError] = useState("");
   const [starting, setStarting] = useState(false);
   const [now, setNow] = useState(Date.now);
+  const [confirm, confirmDialog] = useConfirm();
   const { status: wsStatus } = useConnectionStatus();
   const rendering = episode?.state === "rendering";
   const progressError = Boolean(rendering && (wsStatus === "reconnecting" || wsStatus === "disconnected"));
@@ -171,6 +174,24 @@ export default function ProductionDetailPage() {
     }
   }
 
+  async function discard() {
+    if (!episode) return;
+    const ok = await confirm({
+      title: "Discard this video?",
+      message: "Its script and story are closed, so the topic can get a new story. This can't be undone.",
+      confirmLabel: "Discard",
+      tone: "danger",
+    });
+    if (!ok) return;
+    setError("");
+    try {
+      await discardEpisode(episode.id);
+      setEpisode(await api<Episode>(`/api/episodes/${episode.id}`));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not discard");
+    }
+  }
+
   async function downloadSubtitles() {
     if (!episode) return;
     setError("");
@@ -192,6 +213,7 @@ export default function ProductionDetailPage() {
   const canRender = stalled || ["script_approved", "qc_failed", "qc_passed", "approved_for_upload"].includes(episode.state);
   const showPublishPanel = ["approved_for_upload", "uploaded_private", "unlisted", "scheduled", "public"].includes(episode.state);
   const rc = (episode.render_config || {}) as Record<string, unknown>;
+  const canDiscard = ["script_approved", "qc_failed", "qc_passed", "approved_for_upload"].includes(episode.state);
 
   return (
     <div>
@@ -206,6 +228,7 @@ export default function ProductionDetailPage() {
           ) : null
         }
       />
+      {confirmDialog}
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {progressError && rendering ? <Banner>Could not refresh render progress. Reconnecting…</Banner> : null}
       {starting ? <Banner><span role="status">Starting render…</span></Banner> : null}
@@ -247,8 +270,15 @@ export default function ProductionDetailPage() {
                 Edit script &amp; storyboard
               </Link>
               {episode.has_captions && !rendering && !starting ? <GhostButton onClick={downloadSubtitles}>Download SRT</GhostButton> : null}
+              {canDiscard && !rendering && !starting ? (
+                <button type="button" className="rounded-full px-3 py-2 text-sm text-bad hover:underline" onClick={discard}>Discard</button>
+              ) : null}
             </div>
           </section>
+
+          {episode.has_video && !rendering && !starting ? (
+            <ReviewChecklist episodeId={episode.id} version={`${episode.state}:${episode.render_started_at || ""}`} />
+          ) : null}
 
           {showPublishPanel ? (
             <PublishPanel

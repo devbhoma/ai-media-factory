@@ -533,6 +533,17 @@ def get_episode(episode_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(
     return episode_out(episode, script.title if script else None)
 
 
+@router.get("/episodes/{episode_id}/review")
+def get_episode_review(episode_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """The review checklist: what passed, what to look at, and the cheapest fix for each."""
+    from app.modules.video_rendering.review import review_checks, verdict
+
+    episode = _own_episode(db, episode_id)
+    script = db.get(Script, episode.script_id)
+    checks = review_checks(episode, script)
+    return {"verdict": verdict(checks), "checks": checks}
+
+
 @router.get("/episodes/{episode_id}/scenes")
 def get_episode_scenes(episode_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
     from app.models import SceneRender
