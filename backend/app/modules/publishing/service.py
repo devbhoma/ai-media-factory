@@ -333,14 +333,20 @@ def _mark_failed(db, channel: Channel, episode: Episode, job: PublishingJob, met
         db.rollback()
     except Exception:
         pass
-    job.status = "failed"
+    from app.modules.publishing.upload_queue import WAITING, WAITING_NOTE, is_upload_limit
+
+    waiting = is_upload_limit(error)
+    # YouTube's daily upload cap is not something to fix: the job waits and the upload queue retries it.
+    job.status = WAITING if waiting else "failed"
     job.error = error or "Upload did not start"
+    job.detail = WAITING_NOTE if waiting else job.detail
+    stage = "Waiting for YouTube's upload limit" if waiting else "Upload failed"
     db.commit()
     db.refresh(job)
     _clear_progress_throttle(episode.id)
-    _set_progress(episode.id, status="failed", progress=0, stage="Upload failed", error=job.error)
+    _set_progress(episode.id, status=job.status, progress=0, stage=stage, error=job.error)
     status_payload = _publish_status_payload(
-        episode, job, status="failed", progress=0, stage="Upload failed", error=job.error,
+        episode, job, status=job.status, progress=0, stage=stage, error=job.error,
     )
     publish_event(
         build_event(
@@ -350,7 +356,7 @@ def _mark_failed(db, channel: Channel, episode: Episode, job: PublishingJob, met
             entity_id=episode.id,
             payload={
                 "status": status_payload,
-                "job": job_out(job, title=metadata.get("title"), progress=0, stage="Upload failed"),
+                "job": job_out(job, title=metadata.get("title"), progress=0, stage=stage),
             },
         )
     )

@@ -58,6 +58,10 @@ celery_app.conf.update(
             "task": "app.workers.tasks.backup_database_task",
             "schedule": crontab(hour=2, minute=50),
         },
+        "retry-waiting-uploads": {
+            "task": "app.workers.tasks.retry_waiting_uploads_task",
+            "schedule": crontab(minute=40),
+        },
         "evening-analytics": {
             "task": "app.workers.tasks.collect_due_analytics",
             "schedule": crontab(hour=20, minute=0),

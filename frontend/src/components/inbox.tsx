@@ -18,6 +18,7 @@ import {
   releaseEpisode,
   renderScript,
   resolveAlert,
+  discardEpisode,
   sendEpisodeBack,
   startYoutubeOAuth,
 } from "@/lib/api";
@@ -329,6 +330,20 @@ function ReviewVideoCard({ item, actions }: { item: ItemOf<"review_video">; acti
     });
   }
 
+  async function discard() {
+    const ok = await actions.confirm({
+      title: "Discard this video?",
+      message: "The video, its script and its story are closed and it is never uploaded. The topic can get a new story.",
+      confirmLabel: "Discard",
+      tone: "danger",
+    });
+    if (!ok) return;
+    await actions.run(item, "Discard", async () => {
+      await discardEpisode(episodeId);
+      return `“${item.title}” discarded.`;
+    });
+  }
+
   return (
     <CardShell item={item} aside={<LazyVideo episodeId={episodeId} hasVideo={meta.episode.has_video} />}>
       <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
@@ -379,6 +394,9 @@ function ReviewVideoCard({ item, actions }: { item: ItemOf<"review_video">; acti
         </PrimaryButton>
         <GhostButton onClick={sendBack} disabled={busy} className={BIG}>
           Send back
+        </GhostButton>
+        <GhostButton onClick={discard} disabled={busy} className={BIG}>
+          Discard
         </GhostButton>
         <div className="flex items-center justify-center gap-4 pt-1 text-sm sm:pt-0">
           {!picking ? (

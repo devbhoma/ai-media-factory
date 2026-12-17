@@ -24,6 +24,7 @@ export const SCRIPT_STATUS_LABELS: Record<string, string> = {
 };
 
 export const PUBLISH_STATUS_LABELS: Record<string, string> = {
+  waiting_limit: "Waiting for YouTube limit",
   pending: "Queued",
   uploading: "Uploading",
   uploaded: "Uploaded",

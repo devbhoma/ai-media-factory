@@ -132,6 +132,26 @@ def post_send_back(episode_id: uuid.UUID, db=Depends(get_db), _user: str = Depen
     return script_out(script, episodes_by_script(db, [script.id]).get(script.id))
 
 
+@router.post("/episodes/{episode_id}/discard")
+def post_discard(episode_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """Throw away a video that is not on YouTube: its script and story close, so the topic can get a new story."""
+
+    from app.api.serialize import episodes_by_script, script_out
+    from app.models import Episode, Story
+    from app.modules.script_generation.service import reject_script
+
+    episode = db.get(Episode, episode_id)
+    if episode is None:
+        raise AppError("Episode not found", 404)
+    script = reject_script(db, episode.script_id)
+    story = db.get(Story, script.story_id) if script.story_id else None
+    if story is not None and story.status in ("draft", "approved"):
+        story.status = "rejected"
+        db.commit()
+    db.refresh(script)
+    return script_out(script, episodes_by_script(db, [script.id]).get(script.id))
+
+
 @router.post("/topics/bulk")
 def post_topics_bulk(body: BulkTopicsBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
     from app.modules.content_planning.service import accept_topic, dismiss_topic, restore_topic

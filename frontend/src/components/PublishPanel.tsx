@@ -916,6 +916,8 @@ export function PublishPanel({
             <div className="flex flex-wrap items-center gap-2">
               {status?.status === "failed" ? (
                 <StatusBadge tone="bad">Last attempt failed — ready to retry</StatusBadge>
+              ) : status?.status === "waiting_limit" ? (
+                <StatusBadge tone="warn">YouTube&apos;s daily upload limit — retries automatically</StatusBadge>
               ) : null}
               <PrimaryButton type="button" onClick={handlePublish} disabled={!canSubmit}>
                 {submitting || isUploading

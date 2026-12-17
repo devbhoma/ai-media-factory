@@ -97,6 +97,29 @@ def collect_due_analytics() -> None:
         db.close()
 
 
+@celery_app.task(name="app.workers.tasks.retry_waiting_uploads_task")
+def retry_waiting_uploads_task() -> None:
+    from app.modules.publishing.upload_queue import retry_waiting_uploads
+
+    init_engine()
+    db = get_session()
+    try:
+        for channel_id in db.scalars(select(Channel.id)).all():
+            try:
+                channel = bind_channel_id(db, channel_id)
+                if channel is not None:
+                    started = retry_waiting_uploads(db, channel)
+                    if started:
+                        logger.info("Retried %d waiting uploads for channel %s", len(started), channel_id)
+            except Exception:
+                logger.exception("upload retry failed for channel %s", channel_id)
+                db.rollback()
+            finally:
+                unbind(db)
+    finally:
+        db.close()
+
+
 @celery_app.task(
     name="app.workers.tasks.generate_stories_task",
     soft_time_limit=_settings.llm_task_time_limit_s,

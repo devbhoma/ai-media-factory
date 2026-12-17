@@ -463,6 +463,8 @@ export type ScriptRecord = {
   title: string;
   facts_acknowledged: boolean;
   payload: ScriptPayload;
+  /** Problems a viewer would notice (unknown speaker, self-addressed line, car indoors…); recomputed on every read. */
+  lint?: string[];
   episode_id: string | null;
   episode_state: string | null;
   created_at: string | null;
@@ -996,6 +998,9 @@ export const releaseEpisode = (episodeId: string, options: ReleaseOptions = {}) 
 
 export const releaseEpisodes = (ids: string[]) =>
   api<{ results: BulkResult[] }>("/api/episodes/release-bulk", { method: "POST", body: JSON.stringify({ ids }) });
+
+export const discardEpisode = (episodeId: string) =>
+  api<ScriptRecord>(`/api/episodes/${episodeId}/discard`, { method: "POST" });
 
 export const sendEpisodeBack = (episodeId: string) =>
   api<ScriptRecord>(`/api/episodes/${episodeId}/send-back`, { method: "POST" });
