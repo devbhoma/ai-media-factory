@@ -265,3 +265,19 @@ def test_elephant_has_a_visible_trunk():
     # (about 390 dark pixels in this box, against about 700 with the trunk).
     box = [img.getpixel((x, y)) for x in range(191, 245) for y in range(327, 380)]
     assert sum(1 for px in box if sum(px) < 150) > 550
+
+
+def test_long_callouts_fit_inside_the_frame(tmp_path):
+    import pytest
+
+    from app.modules.video_rendering import word_captions
+
+    fonts = word_captions.caption_fonts()
+    if not fonts:
+        pytest.skip("no caption font installed")
+    words = [[{"word": "नीला", "start": 0.0, "end": 0.4}]]
+    label = "क्या सुबह का एक ब्रश काफी है?"
+    plan = word_captions.plan_captions(words, _timeline(1), width=540, height=960, callouts=[(0.0, 2.0, label)])
+    sprites = word_captions.render_sprites(get_settings().resolved_ffmpeg, word_captions._jobs(plan), fonts, tmp_path)
+    box = word_captions.CaptionPainter(plan, sprites, 540, 960)._callout(label)
+    assert box.width <= 540 * 0.9

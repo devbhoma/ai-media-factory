@@ -241,7 +241,11 @@ class CaptionPainter:
             d.rounded_rectangle((0, 0, box.width - 1, box.height - 1), radius=size // 4, fill=(*CALLOUT, 255),
                                 outline=(*INK, 255), width=max(3, size // 18))
             box.paste(sprite, (pad, pad // 2), sprite)
-            self.callout_cache[text] = box.rotate(3, resample=Image.Resampling.BICUBIC, expand=True)
+            box = box.rotate(3, resample=Image.Resampling.BICUBIC, expand=True)
+            max_w = int(self.w * 0.9)  # a long label shrinks to fit instead of running off both edges
+            if box.width > max_w:
+                box = box.resize((max_w, max(1, int(box.height * max_w / box.width))), Image.Resampling.LANCZOS)
+            self.callout_cache[text] = box
         return self.callout_cache[text]
 
     def paint(self, frame: Image.Image, t: float) -> None:
