@@ -22,6 +22,15 @@ def contains_devanagari(text: str) -> bool:
     return any("\u0900" <= character <= "\u097f" and character.isalpha() for character in text)
 
 
+def foreign_letters(text: str) -> str:
+    """Letters from neither Devanagari nor the Latin alphabet ("चारों طرف": Urdu letters in a Hindi line)."""
+    return "".join(
+        ch for ch in text
+        if ch.isalpha() and not ("\u0900" <= ch <= "\u097f" or "\ua8e0" <= ch <= "\ua8ff" or ch.isascii()
+                                 or "\u00c0" <= ch <= "\u024f")
+    )
+
+
 def tokenize(text: str) -> set[str]:
     return {
         word

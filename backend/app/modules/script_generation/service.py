@@ -19,7 +19,7 @@ from app.modules.video_types import default_render_config, get_pipeline_spec
 from app.modules.video_types.story_planner import plan_story_assets
 from app.realtime import EventType, build_event, publish_event
 from app.schemas.script import NarrationLanguage, ScriptPayload
-from app.textutil import BLOCKLIST, contains_devanagari
+from app.textutil import BLOCKLIST, contains_devanagari, foreign_letters
 
 logger = logging.getLogger(__name__)
 
@@ -855,8 +855,13 @@ def _from_model(
             last_error = "The writing model returned unusable script data."
             continue
         hindi_lines = [contains_devanagari(scene.narration) for scene in parsed.scenes]
+        stray = "".join(foreign_letters(text) for scene in parsed.scenes
+                        for text in (scene.narration, scene.on_screen_text, *(line.text for line in scene.lines)))
         if language == "hi" and not all(hindi_lines):
             last_error = "Write every spoken beat in Hindi using Devanagari."
+        elif language == "hi" and stray:
+            # A word in another script (Urdu "طرف" in a Hindi line) breaks captions and the voice
+            last_error = f"Write Hindi only in Devanagari; replace the words written in another script ({stray[:20]})."
         elif language == "en" and all(hindi_lines):
             last_error = "Write the spoken beats in English."
         else:

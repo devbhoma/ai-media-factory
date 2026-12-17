@@ -12,3 +12,11 @@ def test_hindi_premises_are_compared_by_whole_words():
                  "के नीले रंग को चारों ओर बिखेर देती है।")
     assert cosine(premise_vector(sky), premise_vector(sea)) < PREMISE_DUPLICATE
     assert cosine(premise_vector(sky), premise_vector(sky_again)) >= PREMISE_DUPLICATE
+
+
+def test_hindi_lines_with_letters_from_another_script_are_caught():
+    from app.textutil import foreign_letters
+
+    assert foreign_letters("भाई चारों طرف से दुश्मन आ गए") == "طرف"
+    assert foreign_letters("WiFi का पासवर्ड, café में") == ""  # English words are fine in Hindi lines
+    assert foreign_letters("") == ""
