@@ -1542,6 +1542,11 @@ def render_puppet_scene(
                                       _lip.openness, _t)
                     return
                 spec = cast.get(cid) or CharacterSpec(id=cid, name=cid)
+                if toon_heads and toon_rig.supports(spec):  # the rider looks like everyone else in the episode
+                    toon_rig.draw_toon(stage, rx, ry, runit / (min(sw, sh) * 0.115), spec, "sit",
+                                       beat.expression if beat else "determined", facing, _t,
+                                       bool(beat and beat.talking), _lip.openness, heads=toon_heads)
+                    return
                 draw_character(
                     draw, rx, ry, runit / (min(sw, sh) * 0.115), spec,
                     "sit", beat.expression if beat else "determined", facing, _t,

@@ -358,10 +358,52 @@ def stage_in_foreground(scene: dict[str, Any], data: dict[str, Any], *, height_f
         if actor.get("target_y") is not None:
             actor["target_y"] = round(_clamp(float(actor["target_y"]) + shift, low, high), 3)
         actor["scale"] = round(scale, 3)
+    # Vehicles grow with the people, so a rider still fits inside and a boat is not a toy next to them.
+    for prop in scene.get("props") or []:
+        if isinstance(prop, dict) and prop.get("kind") in VEHICLE_KINDS:
+            prop["scale"] = round(_clamp(float(prop.get("scale") or 1.0) * min(scale, 1.8), 0.3, 3.0), 3)
     # A rider travels with its vehicle (and the vehicle path already moved bystanders aside): leave riders be.
     riders = {str(p.get("rider")) for p in scene.get("props") or [] if isinstance(p, dict) and p.get("rider")}
-    _keep_apart_and_in_frame([a for a in ordered if str(a.get("character_id")) not in riders], scale)
+    walkers = [a for a in ordered if str(a.get("character_id")) not in riders]
+    _clear_of_vehicles(walkers, scene.get("props") or [], [a for a in ordered if a not in walkers])
+    _keep_apart_and_in_frame(sorted(walkers, key=lambda a: float(a.get("x", 0.5))), scale)
 
+
+def _clear_of_vehicles(actors: list[dict[str, Any]], props: list, riders: list[dict[str, Any]] | None = None) -> None:
+    """Bystanders stand beside an enlarged ground vehicle's path, not behind its hull.
+
+    When the frame has no room beside the whole path, bystanders keep a spot at the roomier edge and the
+    vehicle's trip is shortened to stop short of them (its rider travels with it)."""
+    for prop in props:
+        if not isinstance(prop, dict) or prop.get("kind") not in VEHICLE_KINDS or prop.get("kind") in AIR_VEHICLES:
+            continue
+        reach = 0.12 * float(prop.get("scale") or 1.0)  # about half the vehicle's width
+        start, end = float(prop.get("from_x", 0.5)), float(prop.get("to_x", 0.5))
+        lo, hi = sorted((start, end))
+        in_path = [a for a in actors
+                   if lo - reach < float(a.get("x", 0.5)) < hi + reach
+                   or lo - reach < float(a.get("target_x") if a.get("target_x") is not None else a.get("x", 0.5)) < hi + reach]
+        if not in_path:
+            continue
+        right = (1.0 - hi) >= lo
+        spots = [(0.84 - i * ACTOR_MIN_GAP) if right else (0.16 + i * ACTOR_MIN_GAP) for i in range(len(in_path))]
+        for actor, x in zip(in_path, spots):
+            actor["x"] = actor["target_x"] = round(x, 3)
+            actor["facing"] = "left" if right else "right"
+        nearest = min(spots) if right else max(spots)
+        clearance = 0.10 + reach
+        if right and hi > nearest - clearance:
+            limit = max(0.12, nearest - clearance)
+            start, end = min(start, limit), min(end, limit)
+        elif not right and lo < nearest + clearance:
+            limit = min(0.88, nearest + clearance)
+            start, end = max(start, limit), max(end, limit)
+        else:
+            continue
+        prop["from_x"], prop["to_x"] = round(start, 3), round(end, 3)
+        for rider in riders or []:
+            if str(rider.get("character_id")) == str(prop.get("rider")):
+                rider["x"], rider["target_x"] = prop["from_x"], prop["to_x"]
 
 def _keep_apart_and_in_frame(ordered: list[dict[str, Any]], scale: float) -> None:
     """Large foreground actors keep their whole body in frame and a clear gap to their neighbour.

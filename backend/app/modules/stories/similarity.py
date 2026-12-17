@@ -12,17 +12,21 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
-from app.textutil import jaccard, tokenize
+from app.textutil import jaccard, significant_words, tokenize
 
 TOPIC_DUPLICATE = 0.5
 TITLE_DUPLICATE = 0.8
 PREMISE_DUPLICATE = 0.55
 PREMISE_MIN_CHARS = 40
-_NON_WORD = re.compile(r"[^\w]+", re.UNICODE)
+# Indic vowel signs and viramas are combining marks, not \w: keep them, or Hindi words fall apart into single
+# letters and every Hindi premise looks alike. Dandas (U+0964/5) are punctuation.
+_NON_WORD = re.compile(r"[^\w\u0900-\u0963\u0966-\u0DFF]+", re.UNICODE)
 
 
 def premise_vector(text: str) -> Counter:
-    cleaned = " " + _NON_WORD.sub(" ", (text or "").lower()).strip() + " "
+    """Character trigrams of the premise's significant words (stopwords would make every premise alike)."""
+    words = " ".join(significant_words(text or ""))
+    cleaned = " " + _NON_WORD.sub(" ", words.lower()).strip() + " "
     if len(cleaned) < PREMISE_MIN_CHARS:
         return Counter()
     return Counter(cleaned[i:i + 3] for i in range(len(cleaned) - 2))
