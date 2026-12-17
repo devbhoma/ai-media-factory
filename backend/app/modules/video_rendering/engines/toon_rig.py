@@ -326,7 +326,7 @@ class Sprite:
 
 def draw_toon(stage: Image.Image, cx: float, cy: float, scale: float, spec: CharacterSpec, pose: str,
               expression: str, facing: str, t: float, talking: bool, mouth_open: float = 0.0,
-              heads: tuple[str, ...] = ("bean", "round", "pill"), style: str = "toon") -> "Sprite":
+              heads: tuple[str, ...] = ("bean", "round", "pill"), style: str = "toon", viseme: str = "") -> "Sprite":
     """Draw one toon character standing with its feet near (cx, cy + 1.2 unit) on `stage` (RGB or RGBA).
 
     style: "toon" (thick outlines, dot eyes) or "doodle" (thin boiling pencil lines, muted pastel colours,
@@ -337,10 +337,12 @@ def draw_toon(stage: Image.Image, cx: float, cy: float, scale: float, spec: Char
 
     tick = math.floor(t * ANIM_FPS + 1e-6) / ANIM_FPS
     mouth = round(mouth_open * 4) / 4 if talking else 0.0
-    key = (repr(spec), heads, style, stage.size, round(scale, 4), pose, expression, facing, tick, talking, mouth)
+    shape = viseme if talking else ""
+    key = (repr(spec), heads, style, stage.size, round(scale, 4), pose, expression, facing, tick, talking, mouth, shape)
     sprite = _SPRITES.get(key)
     if sprite is None:
-        sprite = toon_sprite(stage.size, scale, spec, pose, expression, facing, tick, talking, mouth, heads, style)
+        sprite = toon_sprite(stage.size, scale, spec, pose, expression, facing, tick, talking, mouth, heads, style,
+                             viseme=shape)
         _SPRITES[key] = sprite
         if len(_SPRITES) > _SPRITES_MAX:
             _SPRITES.popitem(last=False)
@@ -359,13 +361,13 @@ def paste_sprite(stage: Image.Image, sprite: Sprite, cx: float, cy: float) -> No
 
 def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: str, expression: str, facing: str,
                 t: float, talking: bool, mouth_open: float = 0.0,
-                heads: tuple[str, ...] = ("bean", "round", "pill"), style: str = "toon") -> Sprite:
+                heads: tuple[str, ...] = ("bean", "round", "pill"), style: str = "toon", viseme: str = "") -> Sprite:
     """Draw one pose of a character for a stage of `size`."""
 
     if spec.rig_type == "robot":
         from app.modules.video_rendering.engines.toon_robot import robot_sprite
 
-        return robot_sprite(size, scale, spec, pose, expression, facing, t, talking, mouth_open, style)
+        return robot_sprite(size, scale, spec, pose, expression, facing, t, talking, mouth_open, style, viseme=viseme)
     if spec.rig_type not in HUMAN_RIGS:  # animals: same style and skeleton, their own ears, muzzle and tail
         from app.modules.video_rendering.engines.toon_animals import animal_sprite
 
@@ -637,7 +639,9 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
     if design.moustache:
         d.chord((fx - mw * 1.05, my - head_h * 0.09, fx + mw * 1.05, my + head_h * 0.02), 180, 360, fill=design.hair_rgb if design.age != "elder" else (210, 210, 206), outline=INK, width=int(ow * 0.6))
     open_ = max(mouth_open if talking else 0.0, {"laughing": 0.8, "shocked": 0.9, "excited": 0.4}.get(expression, 0.0))
-    if open_ > 0.12:
+    if talking and viseme in VISEME_SHAPES and expression not in {"laughing", "shocked"}:
+        draw_viseme(d, viseme, fx, my, mw, head_h, mouth_open, ow)
+    elif open_ > 0.12:
         mh = head_h * (0.04 + 0.11 * min(1.0, open_))
         d.chord((fx - mw, my - mh * 0.3, fx + mw, my + mh), 0, 180, fill=(110, 30, 40, 255), outline=INK, width=int(ow * 0.8))
         if open_ > 0.45:
@@ -684,6 +688,42 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
 
     comedy_marks(layer, expression, head_cx, head_top, head_w, head_h, fx, eye_y, gap, ow, t)
     return make_sprite(layer, box_w, box_h, unit, shadow, facing == "left", style, t, hand=(hx, hy))
+
+
+VISEME_SHAPES = {"closed", "small", "mid", "wide", "round", "smile", "teeth"}
+_MOUTH_RED, _TONGUE, _TEETH_WHITE = (110, 30, 40, 255), (232, 110, 120, 255), (250, 248, 240, 255)
+
+
+def draw_viseme(d: ImageDraw.ImageDraw, viseme: str, fx: float, my: float, mw: float, head_h: float,
+                openness: float, ow: float) -> None:
+    """The mouth shaped for a sound: lips pressed for म/ब/प, an "o" for ओ/उ, a wide smile for ई/ए, the upper
+    teeth on the lip for व/फ़, and an open mouth sized by loudness for आ and the rest."""
+
+    line = int(ow * 0.8)
+    o = max(0.0, min(1.0, openness))
+    if viseme == "closed":
+        d.line([(fx - mw * 0.62, my + head_h * 0.01), (fx + mw * 0.62, my + head_h * 0.01)], fill=INK, width=int(ow * 1.1))
+        return
+    if viseme == "round":
+        rw, rh = mw * 0.45, head_h * (0.06 + 0.08 * o)
+        d.ellipse((fx - rw, my - rh * 0.4, fx + rw, my + rh * 1.2), fill=_MOUTH_RED, outline=INK, width=line)
+        return
+    if viseme == "smile":
+        rw, rh = mw * 1.05, head_h * (0.04 + 0.06 * o)
+        d.chord((fx - rw, my - rh * 0.5, fx + rw, my + rh * 1.4), 0, 180, fill=_MOUTH_RED, outline=INK, width=line)
+        d.rectangle((fx - rw * 0.7, my - rh * 0.05, fx + rw * 0.7, my + rh * 0.25), fill=_TEETH_WHITE)
+        return
+    if viseme == "teeth":
+        rw, rh = mw * 0.75, head_h * 0.045
+        d.chord((fx - rw, my - rh, fx + rw, my + rh), 0, 180, fill=_MOUTH_RED, outline=INK, width=line)
+        d.rectangle((fx - rw * 0.6, my - rh * 0.2, fx + rw * 0.6, my + rh * 0.35), fill=_TEETH_WHITE)
+        return
+    scale = {"small": 0.55, "mid": 0.8, "wide": 1.0}.get(viseme, 0.8)
+    mh = head_h * (0.035 + 0.15 * o * scale)
+    width = mw * (0.75 + 0.2 * scale)
+    d.chord((fx - width, my - mh * 0.3, fx + width, my + mh), 0, 180, fill=_MOUTH_RED, outline=INK, width=line)
+    if o * scale > 0.45:
+        d.chord((fx - width * 0.55, my + mh * 0.3, fx + width * 0.55, my + mh * 1.05), 180, 360, fill=_TONGUE)
 
 
 def make_sprite(layer: Image.Image, box_w: int, box_h: int, unit: float, shadow: Image.Image, mirror: bool,

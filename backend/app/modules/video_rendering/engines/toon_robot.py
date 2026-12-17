@@ -72,7 +72,7 @@ def robot_design(spec: CharacterSpec) -> RobotDesign:
 
 
 def robot_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: str, expression: str, facing: str,
-                 t: float, talking: bool, mouth_open: float = 0.0, style: str = "toon") -> Sprite:
+                 t: float, talking: bool, mouth_open: float = 0.0, style: str = "toon", viseme: str = "") -> Sprite:
     """Draw one pose of a toon robot (see toon_rig.toon_sprite)."""
 
     design = robot_design(spec)
@@ -189,6 +189,8 @@ def robot_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose:
     screen = (hl + head_w * 0.1, head_top + head_h * 0.14, hr - head_w * 0.1, head_bottom - head_h * 0.12)
     if design.screen_face:
         d.rounded_rectangle(screen, radius=head_w * 0.08, fill=(24, 34, 48), outline=INK, width=int(ow * 0.8))
+    if talking and viseme == "closed":
+        mouth_open = 0.13  # the wave flattens (but stays a wave) on म/ब/प, like lips meeting
     _robot_face(d, design, fx, eye_y, gap, head_w, head_h, expression, talking, mouth_open, t, ow, screen)
 
     # Front arm

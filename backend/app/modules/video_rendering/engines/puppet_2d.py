@@ -25,7 +25,7 @@ from app.modules.video_rendering.engines.entities_2d import (
     is_entity_prop,
     rider_ids,
 )
-from app.modules.video_rendering.lipsync import LipFrame, analyze_wav_lipsync
+from app.modules.video_rendering.lipsync import LipFrame, analyze_wav_lipsync, speech_lipsync
 from app.modules.video_rendering.overlays import apply_overlays
 from app.modules.video_types.presets import RenderConfig
 from app.modules.video_types.semantics import ANIMAL_RIGS, color_to_rgb
@@ -1475,6 +1475,7 @@ def render_puppet_scene(
     sprites=None,
     toon_heads: tuple[str, ...] | None = None,
     toon_style: str = "toon",
+    speech: dict | None = None,
 ) -> list[Image.Image] | None:
     """Render one articulated 2D or Cartoon animated scene directly into an H.264 clip.
 
@@ -1483,7 +1484,9 @@ def render_puppet_scene(
     capture: frame numbers to return as pictures instead of encoding a clip (storyboard thumbnails).
     sprites: a SpriteBook; cast members with a painted sprite set are drawn from it (cutout animation).
     toon_heads: the template draws people with the toon rig (engines/toon_rig.py), using these head shapes.
-    toon_style: how the toon rig draws ("toon" or "doodle")."""
+    toon_style: how the toon rig draws ("toon" or "doodle").
+    speech: {"segments": [{speaker, start, end}], "words": [{word, start, end}]} of this scene's voice: only
+    the character speaking moves their mouth, shaped by the sounds of the words."""
     from app.modules.video_rendering.engines import toon_rig
 
     w, h, fps = config.width, config.height, config.fps
@@ -1493,6 +1496,13 @@ def render_puppet_scene(
     actor_by_id = {a.character_id: a for a in actors}
     legacy_props = [p for p in scene.props if not is_entity_prop(p)]
     lips = analyze_wav_lipsync(voice_path if capture is None else None, frames, fps)
+    by_speaker = bool(speech and speech.get("segments")) and capture is None
+    if by_speaker:
+        lips = speech_lipsync(lips, speech["segments"], speech.get("words") or [], fps)
+
+    def speaking(cid: str, scripted: bool, frame_lip: LipFrame) -> bool:
+        """Talking on this frame: the voice says who speaks when; without it the script's flag decides."""
+        return frame_lip.speaker == cid if by_speaker else scripted
     cam = scene_camera(scene)
     from app.modules.video_rendering.shots import camera_at, supersample_for
 
@@ -1563,20 +1573,20 @@ def render_puppet_scene(
                 if sprites is not None and sprites.has(actor.character_id):
                     draw_sprite_actor(
                         stage, sprites, actor.character_id, ax * sw, ay * sh, actor.scale,
-                        actor.pose, actor.expression, actor.facing, t, actor.talking, lip.openness,
+                        actor.pose, actor.expression, actor.facing, t, speaking(actor.character_id, actor.talking, lip), lip.openness,
                     )
                     continue
                 if toon_heads and toon_rig.supports(spec):
                     sprite = toon_rig.draw_toon(stage, ax * sw, ay * sh, actor.scale, spec, actor.pose, actor.expression,
-                                                actor.facing, t, actor.talking, lip.openness, heads=toon_heads,
-                                                style=toon_style)
+                                                actor.facing, t, speaking(actor.character_id, actor.talking, lip),
+                                                lip.openness, heads=toon_heads, style=toon_style, viseme=lip.viseme)
                     placed[actor.character_id] = ax
                     if sprite is not None and sprite.hand is not None:
                         hands[actor.character_id] = (ax * sw + sprite.hand[0], ay * sh + sprite.hand[1])
                     continue
                 draw_character(
                     draw, ax * sw, ay * sh, actor.scale, spec,
-                    actor.pose, actor.expression, actor.facing, t, actor.talking,
+                    actor.pose, actor.expression, actor.facing, t, speaking(actor.character_id, actor.talking, lip),
                     lip=lip, cartoon_mode=cartoon_mode,
                 )
 
@@ -1589,19 +1599,19 @@ def render_puppet_scene(
                 beat = actor_by_id.get(cid)
                 if sprites is not None and sprites.has(cid):
                     draw_sprite_rider(stage, sprites, cid, rx, ry, runit, facing,
-                                      beat.expression if beat else "determined", bool(beat and beat.talking),
+                                      beat.expression if beat else "determined", speaking(cid, bool(beat and beat.talking), _lip),
                                       _lip.openness, _t)
                     return
                 spec = cast.get(cid) or CharacterSpec(id=cid, name=cid)
                 if toon_heads and toon_rig.supports(spec):  # the rider looks like everyone else in the episode
                     toon_rig.draw_toon(stage, rx, ry, runit / (min(sw, sh) * 0.115), spec, "sit",
                                        beat.expression if beat else "determined", facing, _t,
-                                       bool(beat and beat.talking), _lip.openness, heads=toon_heads, style=toon_style)
+                                       speaking(cid, bool(beat and beat.talking), _lip), _lip.openness, heads=toon_heads, style=toon_style)
                     return
                 draw_character(
                     draw, rx, ry, runit / (min(sw, sh) * 0.115), spec,
                     "sit", beat.expression if beat else "determined", facing, _t,
-                    bool(beat and beat.talking), lip=_lip, cartoon_mode=cartoon_mode,
+                    speaking(cid, bool(beat and beat.talking), _lip), lip=_lip, cartoon_mode=cartoon_mode,
                 )
 
             draw_entities_front(draw, scene.props, sw, sh, pct, t, rider=draw_rider)

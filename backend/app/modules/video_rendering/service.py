@@ -515,6 +515,15 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             cost = 0.0
             beat_start_s = beat.start_frame / FPS
             beat_voice = voice_clips[index] if index < len(voice_clips) else None
+            # Who speaks when, and which words, in this scene's voice: drives per-speaker lip sync.
+            beat_speech = None
+            if voice_report and index < len(voice_report.get("beats") or []):
+                beat_speech = {
+                    "segments": [{"speaker": seg.get("speaker"), "start": seg.get("start"), "end": seg.get("end")}
+                                 for seg in voice_report["beats"][index].get("segments") or []],
+                    "words": [{"word": w.get("word"), "start": w.get("start"), "end": w.get("end")}
+                              for w in ((beat_words or [])[index] if beat_words and index < len(beat_words) else [])],
+                }
             attempts_used = 0
             scene_passed = False
             scene_issues: list[str] = []
@@ -552,7 +561,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         "scene", engine_code_version(), engine, index, beat.frames, beat_start_s, title_display,
                         config.model_dump(), scene.model_dump(), bg_spec.model_dump() if bg_spec else None,
                         {cid: spec.model_dump() for cid, spec in sorted(cast.items())},
-                        file_hash(beat_voice), sprite_key,
+                        file_hash(beat_voice), sprite_key, beat_speech,
                     )
                 if scene_key and cache.fetch("scenes", scene_key, ".mp4", clip):
                     scene_cache_hits += 1
@@ -580,7 +589,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         title_text=title_display,
                         episode_start_s=beat_start_s,
                         cartoon_mode=(engine == "cartoon_2d"),
-                        sprites=sprites, toon_heads=toon_heads(), toon_style=toon_style(),
+                        sprites=sprites, toon_heads=toon_heads(), toon_style=toon_style(), speech=beat_speech,
                     )
                     if first_picture is None:
                         thumb_src = image_dir / "stage-bg.png"
@@ -613,7 +622,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         ffmpeg=ffmpeg, out_path=clip, scene=scene, scene_index=index, frames=beat.frames, config=config,
                         cast=cast, stage_bg=stage_bg_cache[key], bg_spec=bg_spec, voice_path=beat_voice,
                         title_text=title_display, episode_start_s=beat_start_s, background_image=painted,
-                        sprites=sprites, toon_heads=toon_heads(), toon_style=toon_style(),
+                        sprites=sprites, toon_heads=toon_heads(), toon_style=toon_style(), speech=beat_speech,
                     )
                     # Picture check; a failing painted place is repainted with a new seed and the scene drawn again.
                     # A drawn (flat) stage has nothing to repaint: no picture check
@@ -640,7 +649,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                             ffmpeg=ffmpeg, out_path=clip, scene=scene, scene_index=index, frames=beat.frames,
                             config=config, cast=cast, stage_bg=stage_bg_cache[key], bg_spec=bg_spec,
                             voice_path=beat_voice, title_text=title_display, episode_start_s=beat_start_s,
-                            background_image=painted, sprites=sprites, toon_heads=toon_heads(), toon_style=toon_style(),
+                            background_image=painted, sprites=sprites, toon_heads=toon_heads(), toon_style=toon_style(), speech=beat_speech,
                         )
                         check = check_clip(scene, bg_spec, clip, beat.frames)
                     if check is not None:
