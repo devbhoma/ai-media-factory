@@ -1,5 +1,5 @@
 slug: toon_explainer
-version: 2
+version: 3
 name: "Toon explainer on 3D places"
 description: "Simple, expressive toon characters inside rich stylised-3D places. Built for \"why / how\" explainers and everyday stories."
 tags: [2D characters, 3D places, explainer, fast]
@@ -39,7 +39,7 @@ spec:
     effects: [dust, sweat_drop, sparkle, speed_lines]
   text:
     captions: word_pop
-    caption_position: bottom
+    caption_position: top
     callouts: [label_pill, arrow, number_counter]
   audio:
     narration: true

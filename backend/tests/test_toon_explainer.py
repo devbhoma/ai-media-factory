@@ -29,7 +29,8 @@ def test_toon_design_is_stable_and_follows_the_spec():
     # A form of address is not part of the name: "Sharma ji" is not read as a woman's name.
     assert toon_rig.design_for(CharacterSpec(id="s", name="Sharma ji", rig_type="human")).gender == "male"
     assert toon_rig.supports(CharacterSpec(id="b", name="Bholu", rig_type="bear"))  # animals are toons too
-    assert not toon_rig.supports(CharacterSpec(id="r", name="Botu", rig_type="robot"))
+    assert toon_rig.supports(CharacterSpec(id="r", name="Botu", rig_type="robot"))
+    assert not toon_rig.supports(CharacterSpec(id="a", name="Zork", rig_type="alien"))
 
 
 def test_toon_draws_every_pose_and_mirrors():
@@ -409,3 +410,21 @@ def test_props_follow_their_actor_when_the_cast_is_staged_large():
     assert desk["scale"] > 1.5 and cup["scale"] > 1.5  # grown with the cast
     assert abs(desk["from_y"] + 64 / 1450 * (9 / 16) * desk["scale"] - (a["y"] + _FEET_UNITS * unit)) < 0.01  # legs on the floor
     assert b["y"] - 0.6 * unit - 1e-3 <= cup["from_y"] <= b["y"] + 0.6 * unit + 1e-3  # in reach, not above the head
+
+
+def test_robots_are_toons_built_from_their_description():
+    from app.modules.video_rendering.engines.toon_robot import robot_design
+
+    screen = robot_design(CharacterSpec(id="b", name="Botu", rig_type="robot",
+                                        appearance_prompt="a silver square-bodied robot with a digital screen face"))
+    assert screen.screen_face and screen.square and screen.wheels == ""
+    wheel = robot_design(CharacterSpec(id="w", name="Bombi", rig_type="robot", appearance_prompt="robot with a single wheel"))
+    assert wheel.wheels == "one" and not wheel.screen_face
+    assert robot_design(CharacterSpec(id="r", name="R", rig_type="robot")).body != (242, 201, 165)  # metal, not skin
+    for pose, expression in (("celebrate", "laughing"), ("walk", "shocked"), ("point", "angry"), ("sit", "sad")):
+        for facing in ("left", "right"):
+            stage = Image.new("RGB", (540, 960), (200, 200, 200))
+            toon_rig.draw_toon(stage, 270, 600, 1.3, CharacterSpec(id="b", name="Botu", rig_type="robot"), pose, expression,
+                               facing, 0.4, True, 0.5)
+            box = ImageChops.difference(stage, Image.new("RGB", stage.size, (200, 200, 200))).getbbox()
+            assert box is not None and box[0] < 270 < box[2]

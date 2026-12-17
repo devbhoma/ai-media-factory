@@ -32,8 +32,9 @@ SS = 2  # supersampling factor
 
 def supports(spec: CharacterSpec) -> bool:
     from app.modules.video_rendering.engines.toon_animals import ANIMAL_RIGS
+    from app.modules.video_rendering.engines.toon_robot import ROBOT_RIGS
 
-    return spec.rig_type in HUMAN_RIGS or spec.rig_type in ANIMAL_RIGS
+    return spec.rig_type in HUMAN_RIGS or spec.rig_type in ANIMAL_RIGS or spec.rig_type in ROBOT_RIGS
 
 
 def _rgb(value: str, fallback: tuple[int, int, int]) -> tuple[int, int, int]:
@@ -359,6 +360,10 @@ def toon_sprite(size: tuple[int, int], scale: float, spec: CharacterSpec, pose: 
                 heads: tuple[str, ...] = ("bean", "round", "pill"), style: str = "toon") -> Sprite:
     """Draw one pose of a character for a stage of `size`."""
 
+    if spec.rig_type == "robot":
+        from app.modules.video_rendering.engines.toon_robot import robot_sprite
+
+        return robot_sprite(size, scale, spec, pose, expression, facing, t, talking, mouth_open, style)
     if spec.rig_type not in HUMAN_RIGS:  # animals: same style and skeleton, their own ears, muzzle and tail
         from app.modules.video_rendering.engines.toon_animals import animal_sprite
 
