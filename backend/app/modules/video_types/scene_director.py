@@ -890,6 +890,10 @@ def build_story_blueprint(
     if foreground_staging(data):
         for sc in reconciled_scenes:
             stage_in_foreground(sc, data)
+    # Who walks in and out of each scene, from the action and where the story already is
+    from app.modules.video_types.blocking import block_entrances
+
+    block_entrances(reconciled_scenes, data.get("characters") or [])
     data["scenes"] = reconciled_scenes
     return ScriptPayload.model_validate(data), blueprints
 

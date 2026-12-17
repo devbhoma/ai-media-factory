@@ -485,6 +485,9 @@ class ActorBeat(BaseModel):
     interact_with: str | None = Field(default=None, max_length=40)
     target_x: float | None = Field(default=None, ge=0.0, le=1.0)
     target_y: float | None = Field(default=None, ge=0.05, le=0.95)
+    # Walks (or runs) on from the edge at the start of the scene / off at its end; "" stays put.
+    entrance: Literal["", "walk", "run"] = ""
+    exit: Literal["", "walk", "run"] = ""
 
     @model_validator(mode="before")
     @classmethod
@@ -492,6 +495,11 @@ class ActorBeat(BaseModel):
         if not isinstance(data, dict):
             return data
         out = dict(data)
+        for key in ("entrance", "exit"):
+            if out.get(key) not in {None, "", "walk", "run"}:
+                out[key] = "walk" if out.get(key) else ""
+            elif out.get(key) is None:
+                out[key] = ""
         if out.get("pose") not in _VALID_POSES:
             out["pose"] = "talk"
         if out.get("expression") not in _VALID_EXPRESSIONS:
