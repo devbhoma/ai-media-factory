@@ -25,6 +25,7 @@ from app.modules.video_rendering.engines.entities_2d import (
     is_entity_prop,
     rider_ids,
 )
+from app.modules.video_rendering.acting import act
 from app.modules.video_rendering.lipsync import LipFrame, analyze_wav_lipsync, speech_lipsync
 from app.modules.video_rendering.overlays import apply_overlays
 from app.modules.video_types.presets import RenderConfig
@@ -1500,6 +1501,9 @@ def render_puppet_scene(
     if by_speaker:
         lips = speech_lipsync(lips, speech["segments"], speech.get("words") or [], fps)
 
+    # Line-by-line acting needs to know who says what, when (only with the real voice track).
+    segments_for_acting = speech["segments"] if by_speaker else None
+
     def speaking(cid: str, scripted: bool, frame_lip: LipFrame) -> bool:
         """Talking on this frame: the voice says who speaks when; without it the script's flag decides."""
         return frame_lip.speaker == cid if by_speaker else scripted
@@ -1568,16 +1572,17 @@ def render_puppet_scene(
                 spec = cast.get(actor.character_id) or CharacterSpec(id=actor.character_id, name=actor.character_id)
                 ax = actor.x + ((actor.target_x - actor.x) * eased if actor.target_x is not None else 0.0)
                 ay = actor.y + ((actor.target_y - actor.y) * eased if actor.target_y is not None else 0.0)
+                acted = act(actor.character_id, actor.pose, actor.expression, t, segments_for_acting)
                 if actor.pose == "sit":
                     _draw_seat_and_desk(draw, ax * sw, ay * sh, actor.scale, actor.facing, draw_desk=(has_desk_setting and len(actors) == 1))
                 if sprites is not None and sprites.has(actor.character_id):
                     draw_sprite_actor(
                         stage, sprites, actor.character_id, ax * sw, ay * sh, actor.scale,
-                        actor.pose, actor.expression, actor.facing, t, speaking(actor.character_id, actor.talking, lip), lip.openness,
+                        acted.pose, acted.expression, actor.facing, t, speaking(actor.character_id, actor.talking, lip), lip.openness,
                     )
                     continue
                 if toon_heads and toon_rig.supports(spec):
-                    sprite = toon_rig.draw_toon(stage, ax * sw, ay * sh, actor.scale, spec, actor.pose, actor.expression,
+                    sprite = toon_rig.draw_toon(stage, ax * sw, ay * sh, actor.scale, spec, acted.pose, acted.expression,
                                                 actor.facing, t, speaking(actor.character_id, actor.talking, lip),
                                                 lip.openness, heads=toon_heads, style=toon_style, viseme=lip.viseme)
                     placed[actor.character_id] = ax
@@ -1586,7 +1591,7 @@ def render_puppet_scene(
                     continue
                 draw_character(
                     draw, ax * sw, ay * sh, actor.scale, spec,
-                    actor.pose, actor.expression, actor.facing, t, speaking(actor.character_id, actor.talking, lip),
+                    acted.pose, acted.expression, actor.facing, t, speaking(actor.character_id, actor.talking, lip),
                     lip=lip, cartoon_mode=cartoon_mode,
                 )
 

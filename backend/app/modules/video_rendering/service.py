@@ -519,7 +519,8 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             beat_speech = None
             if voice_report and index < len(voice_report.get("beats") or []):
                 beat_speech = {
-                    "segments": [{"speaker": seg.get("speaker"), "start": seg.get("start"), "end": seg.get("end")}
+                    "segments": [{"speaker": seg.get("speaker"), "start": seg.get("start"), "end": seg.get("end"),
+                                  "emotion": seg.get("emotion") or ""}
                                  for seg in voice_report["beats"][index].get("segments") or []],
                     "words": [{"word": w.get("word"), "start": w.get("start"), "end": w.get("end")}
                               for w in ((beat_words or [])[index] if beat_words and index < len(beat_words) else [])],
