@@ -49,6 +49,7 @@ from app.schemas.script import (
 # Valid ground-plane Y band on the 1.35x stage canvas (horizon sits at 0.72; feet = y + ~0.08)
 GROUND_Y_MIN = 0.65
 GROUND_Y_MAX = 0.78
+ACTOR_MIN_GAP = 0.18  # horizontal distance between two actors' centres so they never overlap
 GROUND_Y_DEFAULT = 0.70
 
 _GENERIC_FILLER_PROPS = {"spark", "label_pin"}
@@ -343,15 +344,52 @@ def stage_in_foreground(scene: dict[str, Any], data: dict[str, Any], *, height_f
     crowd = {1: 1.0, 2: 1.0, 3: 0.85}.get(len(actors), 0.72)
     scale = _clamp(max(1.0, height_frac / (_CHAR_HEIGHT_UNITS * _UNIT * ratio)) * crowd, 0.35, 2.2)
     feet_offset = _FEET_UNITS * _UNIT * ratio * scale
-    for index, actor in enumerate(sorted(actors, key=lambda a: float(a.get("x", 0.5)))):
+    ordered = sorted(actors, key=lambda a: float(a.get("x", 0.5)))
+    for index, actor in enumerate(ordered):
         feet = floor - (0.025 if index % 2 else 0.0)  # a little depth between neighbours
-        if actor.get("pose") in {"fly", "jump", "climb"}:
+        airborne = actor.get("pose") in {"fly", "jump", "climb"}
+        if airborne:
             feet -= 0.04
-        shift = (feet - feet_offset) - float(actor.get("y", 0.72))
-        actor["y"] = round(_clamp(float(actor.get("y", 0.72)) + shift, 0.05, 0.95), 3)
+        y = float(actor.get("y", 0.72))
+        # Grounded actors stay on the floor plane the validator checks; feet land a hair above `floor`.
+        low, high = (0.05, 0.95) if airborne else (GROUND_Y_MIN, GROUND_Y_MAX)
+        shift = _clamp(feet - feet_offset, low, high) - y
+        actor["y"] = round(_clamp(y + shift, low, high), 3)
         if actor.get("target_y") is not None:
-            actor["target_y"] = round(_clamp(float(actor["target_y"]) + shift, 0.05, 0.95), 3)
+            actor["target_y"] = round(_clamp(float(actor["target_y"]) + shift, low, high), 3)
         actor["scale"] = round(scale, 3)
+    # A rider travels with its vehicle (and the vehicle path already moved bystanders aside): leave riders be.
+    riders = {str(p.get("rider")) for p in scene.get("props") or [] if isinstance(p, dict) and p.get("rider")}
+    _keep_apart_and_in_frame([a for a in ordered if str(a.get("character_id")) not in riders], scale)
+
+
+def _keep_apart_and_in_frame(ordered: list[dict[str, Any]], scale: float) -> None:
+    """Large foreground actors keep their whole body in frame and a clear gap to their neighbour.
+
+    Moves are applied to x and target_x alike, so a walk keeps its length and direction."""
+    if not ordered:
+        return
+    margin = _clamp(0.08 * scale, 0.12, 0.2)
+    gap = ACTOR_MIN_GAP
+    xs = [float(a.get("x", 0.5)) for a in ordered]
+    wanted = list(xs)
+    if len(wanted) * gap > 1 - 2 * margin:  # a crowd: spread evenly instead
+        step = (1 - 2 * margin) / max(1, len(wanted) - 1)
+        wanted = [margin + i * step for i in range(len(wanted))]
+    else:
+        wanted[0] = max(wanted[0], margin)
+        for i in range(1, len(wanted)):
+            wanted[i] = max(wanted[i], wanted[i - 1] + gap)
+        overflow = wanted[-1] - (1 - margin)
+        if overflow > 0:
+            wanted = [x - overflow for x in wanted]
+    for actor, before, after in zip(ordered, xs, wanted):
+        delta = after - before
+        if abs(delta) < 1e-6:
+            continue
+        actor["x"] = round(_clamp(after, 0.05, 0.95), 3)
+        if actor.get("target_x") is not None:
+            actor["target_x"] = round(_clamp(float(actor["target_x"]) + delta, margin, 1 - margin), 3)
 
 
 def reconcile_scene(
@@ -768,7 +806,8 @@ _RIDER_ROLE_WORDS = ("driver", "racer", "pilot", "rider", "captain", "astronaut"
                      "ड्राइवर", "चालक", "पायलट")
 _RIDING_WORDS = ("drive", "drives", "driving", "steer", "steering", "cockpit", "cabin", "behind the wheel", "inside",
                  "grip", "grips", "pedal", "rides", "riding", "pilot", "flies the", "accelerat", "चला", "स्टीयरिंग",
-                 "एक्सीलेटर")
+                 "एक्सीलेटर", "sail", "rows the", "rowing", "paddl", "punts", "poles the", "नाव को", "नाव खे", "खेता",
+                 "खेती है", "पतवार")
 _EXIT_WORDS = ("rolls out", "jumps out", "climbs out", "steps out", "crawls out", "escapes", "ejects", "thrown out",
                "बाहर निकल", "बाहर कूद")
 _HANDHELD = {"trophy", "sword", "shield", "crown", "map", "camera", "guitar", "torch", "kite", "balloon", "wheel",
@@ -989,6 +1028,9 @@ def _reconcile_entity_props(
         moving_right = vehicle_prop["to_x"] >= vehicle_prop["from_x"]
         ground_vehicle = vehicle_prop["kind"] not in AIR_VEHICLES and vehicle_prop["action"] != "fly"
         side = 0
+        lo_path, hi_path = sorted((vehicle_prop["from_x"], vehicle_prop["to_x"]))
+        # Bystanders wait on whichever edge the vehicle's path leaves more room (it may cross the whole frame).
+        right_edge = (0.86 - hi_path) >= (lo_path - 0.14) if not (moving_right and hi_path <= 0.72) else True
         for actor in actors:
             if actor["character_id"] == vehicle_prop.get("rider"):
                 actor["pose"] = "sit"
@@ -998,7 +1040,8 @@ def _reconcile_entity_props(
                 lo, hi = sorted((vehicle_prop["from_x"], vehicle_prop["to_x"]))
                 ax = float(actor.get("target_x") if actor.get("target_x") is not None else actor.get("x", 0.5))
                 if lo - 0.12 <= ax <= hi + 0.12:
-                    x = (0.86 - side * 0.10) if moving_right and hi <= 0.72 else (0.14 + side * 0.10)
+                    # Neighbours keep the same clear gap as everywhere else (the validator wants >= 0.14).
+                    x = (0.86 - side * ACTOR_MIN_GAP) if right_edge else (0.14 + side * ACTOR_MIN_GAP)
                     actor["x"] = actor["target_x"] = x
                     actor["facing"] = "left" if x > 0.5 else "right"
                     side += 1

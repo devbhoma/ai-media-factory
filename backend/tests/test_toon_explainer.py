@@ -127,3 +127,107 @@ def test_toon_templates_stage_characters_large_on_the_near_floor():
     landscape = {"actors": [{"character_id": "a", "x": 0.5, "y": 0.6, "scale": 1.0}]}
     stage_in_foreground(landscape, {**toon, "render_config": {"aspect_ratio": "16:9"}})
     assert landscape["actors"][0]["scale"] < 1.3  # wide frames need less enlarging
+
+
+def test_staged_actors_stay_grounded_apart_and_in_frame():
+    """A boat pushed both actors to the left edge 0.10 apart; scaled up they overlapped and left the frame."""
+    from app.modules.video_types.scene_director import GROUND_Y_MAX, GROUND_Y_MIN, stage_in_foreground
+
+    toon = {"template": {"spec": {"characters": {"source": "procedural_rig"}, "places": {"source": "generated_plate"}}}}
+    scene = {"actors": [{"character_id": "a", "x": 0.14, "target_x": 0.14, "y": 0.72, "pose": "work"},
+                        {"character_id": "b", "x": 0.24, "target_x": 0.30, "y": 0.72, "pose": "walk"}]}
+    stage_in_foreground(scene, toon)
+    a, b = scene["actors"]
+    assert all(GROUND_Y_MIN <= actor["y"] <= GROUND_Y_MAX for actor in (a, b))
+    assert b["x"] - a["x"] >= 0.14 and a["x"] >= 0.12 and b["x"] <= 0.88
+    assert round(b["target_x"] - b["x"], 3) == 0.06  # a walk keeps its length
+    crowd = {"actors": [{"character_id": c, "x": 0.5, "y": 0.72} for c in "abcde"]}
+    stage_in_foreground(crowd, toon)
+    xs = [actor["x"] for actor in crowd["actors"]]
+    assert xs == sorted(xs) and min(b - a for a, b in zip(xs, xs[1:])) > 0.1
+
+
+def test_boat_scene_puts_the_sailor_aboard_and_the_other_actor_clear_of_the_path():
+    """Episode 191d399c scene 5: Rames sails a boat across the frame; both actors were pushed 0.10 apart."""
+    from app.schemas.script import ScriptPayload
+    from app.modules.video_rendering.scene_validator import validate_scene_spec
+    from app.modules.video_types.scene_director import build_story_blueprint
+    from app.modules.script_generation.fallback import build_template_script
+
+    data = build_template_script("Stones by boat on the Nile", "funny_situations", "angle", "General")
+    rames = {"id": "rames", "name": "कारीगर रामेस", "role": "worker", "rig_type": "human", "outfit_color": "#B45309"}
+    imhotep = {"id": "imhotep", "name": "इंजीनियर इम्होटेप", "role": "engineer", "rig_type": "scientist",
+               "outfit_color": "#1D4ED8"}
+    data["characters"] = [rames, imhotep]
+    scene = {**data["scenes"][0],
+             "narration": "मिस्र के इंजीनियरों ने नील नदी के बाढ़ चक्र का उपयोग करके अस्थायी नहरें बनाईं।",
+             "action_description": "रामेस नाव को नहर के पानी के साथ आगे बढ़ाता है।",
+             "visual_prompt": "Flat 2D toon Rames sailing a boat loaded with a stone block through a water canal.",
+             "actors": [{"character_id": "rames", "x": 0.36, "y": 0.72, "pose": "work"},
+                        {"character_id": "imhotep", "x": 0.64, "y": 0.72, "pose": "idle"}],
+             "props": [{"kind": "boat", "label": "लकड़ी की नाव", "entity_id": "nile_boat", "action": "drive",
+                        "from_x": 0.18, "from_y": 0.84, "to_x": 0.78, "to_y": 0.84}]}
+    data["scenes"] = [scene] + data["scenes"][1:]
+    data["template"] = {"spec": {"characters": {"source": "procedural_rig"}, "places": {"source": "generated_plate"}}}
+    parsed, _ = build_story_blueprint(ScriptPayload.model_validate(data), "2d_animated")
+    first = parsed.scenes[0]
+    boat = next(p for p in first.props if p.kind == "boat")
+    assert boat.rider == "rames"
+    sailor = next(a for a in first.actors if a.character_id == "rames")
+    other = next(a for a in first.actors if a.character_id == "imhotep")
+    assert (sailor.x, sailor.target_x) == (boat.from_x, boat.to_x)  # the sailor travels with the boat
+    lo, hi = sorted((boat.from_x, boat.to_x))
+    assert not (lo - 0.05 <= other.x <= hi + 0.05)  # the other actor waits clear of the boat's path
+    issues = validate_scene_spec(parsed, 0, "2d_animated")["issues"]
+    assert "Multiple actors overlap horizontally" not in issues
+    assert not any("floats off floor" in issue for issue in issues)
+
+
+def test_narration_is_fitted_to_the_videos_own_limit(monkeypatch, tmp_path):
+    """A template asking for 30-55 s got a 57.7 s video: speeding up only ever aimed at 60 s."""
+    from types import SimpleNamespace
+
+    from app.modules.video_rendering import service as render
+
+    rates: list[int] = []
+
+    def plan(parsed, *, extra_rate_pct, **_):
+        rates.append(extra_rate_pct)
+        return [SimpleNamespace(index=i, lines=[SimpleNamespace(prosody=SimpleNamespace())], source="scene") for i in range(8)]
+
+    def duration(_ffprobe, path):
+        return 7.0 * 100 / (100 + rates[-1])  # every beat is bound by its speech, faster delivery is shorter
+
+    monkeypatch.setattr(render, "resolve_provider", lambda *a, **k: "edge")
+    monkeypatch.setattr(render, "refresh_cast_voice_locks", lambda *a, **k: None)
+    monkeypatch.setattr(render, "plan_episode_voice", plan)
+    monkeypatch.setattr(render, "render_beat_voice",
+                        lambda plan, out, **k: SimpleNamespace(cost=0.0, cache_hits=0, segments=[]))
+    monkeypatch.setattr(render, "probe_duration", duration)
+    monkeypatch.setattr(render, "align", lambda *a, **k: SimpleNamespace(engine="none", words=[], transcript=""))
+    monkeypatch.setattr(render, "record_usage", lambda *a, **k: None)
+    monkeypatch.setattr(render, "_report", lambda *a, **k: None)
+    monkeypatch.setattr(render, "remember_cast_voices", lambda *a, **k: [])
+    parsed = SimpleNamespace(scenes=[SimpleNamespace(duration_seconds=4.0)] * 8)
+    episode, channel = SimpleNamespace(id=None), SimpleNamespace(id=None)
+    settings = SimpleNamespace(resolved_ffmpeg="ffmpeg", resolved_ffprobe="ffprobe")
+
+    *_, report, _ = render._enhanced_narration(None, episode, channel, parsed, tmp_path, None, settings, "auto", "hi")
+    assert report["fit_rate_boost_pct"] == 0  # ~58 s is fine under the 60 s Shorts cap
+    rates.clear()
+    _, durations, _, report, _ = render._enhanced_narration(None, episode, channel, parsed, tmp_path, None, settings,
+                                                            "auto", "hi", max_seconds=55)
+    timeline = render.build_timeline([4.0] * 8, durations)
+    assert 0 < report["fit_rate_boost_pct"] <= render.MAX_FIT_RATE_PCT
+    assert sum(beat.frames for beat in timeline) / render.FPS <= 55
+
+
+def test_fit_rate_speeds_up_only_what_is_needed():
+    from app.modules.video_rendering.service import MAX_FIT_RATE_PCT, _fit_rate_pct
+
+    planned = [4.0] * 8
+    assert _fit_rate_pct(planned, [5.0] * 8, 55) == 0  # already fits
+    boost = _fit_rate_pct(planned, [7.0] * 8, 55)  # ~58 s
+    assert 0 < boost <= MAX_FIT_RATE_PCT
+    assert _fit_rate_pct(planned, [7.0 * 100 / (100 + boost)] * 8, 55) == 0
+    assert _fit_rate_pct(planned, [12.0] * 8, 55) == 0  # would need to be far too fast: left to QC

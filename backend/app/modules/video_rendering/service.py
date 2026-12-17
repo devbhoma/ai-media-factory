@@ -222,6 +222,17 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     ffprobe = settings.resolved_ffprobe
     spoken_lines = [scene.narration for scene in parsed.scenes]
     total = len(spoken_lines)
+    resolved_type = resolve_video_type(
+        parsed.video_type or getattr(episode, "video_type", None) or getattr(channel, "default_video_type", "2d_animated"),
+        series=parsed.series,
+        title=parsed.title,
+    )
+    config = default_render_config(
+        parsed.render_config.model_dump() if parsed.render_config else (getattr(episode, "render_config", None) or getattr(channel, "render_config", None)),
+        video_type=resolved_type,
+    )
+    # Narration is fitted to this video's own limit (a template may ask for less than the 60 s Shorts cap).
+    max_seconds = float(min(60, config.duration_max_s))
     language = parsed.spoken_language
     voice_choice = channel.voice_provider or "auto"
     if voice_choice == "hindi" and language == "en":
@@ -240,13 +251,14 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         _report(db, episode, "narration", completed=0, total=total)
         if enhanced:
             voice_clips, speech_durations, voice_cost, voice_report, beat_words = _enhanced_narration(
-                db, episode, channel, parsed, work, cache, settings, voice_choice, language
+                db, episode, channel, parsed, work, cache, settings, voice_choice, language, max_seconds=max_seconds
             )
             timeline = build_timeline([scene.duration_seconds for scene in parsed.scenes], speech_durations)
             timeline_frames = sum(beat.frames for beat in timeline)
             timeline_seconds = timeline_frames / FPS
-            if timeline_seconds > 60:
-                _fail(db, episode, f"The narrated timeline runs {timeline_seconds:.1f}s even at the fastest clear pace. Shorten the spoken lines to fit 60s.")
+            if timeline_seconds > max_seconds:
+                _fail(db, episode, f"The narrated timeline runs {timeline_seconds:.1f}s even at the fastest clear pace. "
+                                   f"Shorten the spoken lines to fit {max_seconds:.0f}s.")
                 return
             _run(narration_command(ffmpeg, voice_clips, timeline, str(audio)))
         else:
@@ -274,11 +286,22 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 voice_clips.append(str(voice_path))
                 speech_durations.append(duration)
                 _report(db, episode, "narration", completed=index + 1, total=total)
-            timeline = build_timeline([scene.duration_seconds for scene in parsed.scenes], speech_durations)
+            planned = [scene.duration_seconds for scene in parsed.scenes]
+            boost = _fit_rate_pct(planned, speech_durations, max_seconds)
+            if boost:
+                # Too long for this video's limit: speak a little faster (same pitch) instead of failing QC later.
+                for index, clip in enumerate(voice_clips):
+                    faster = work / f"voice-{index}-fit.wav"
+                    _run([ffmpeg, "-y", "-loglevel", "error", "-i", clip, "-filter:a", f"atempo={1 + boost / 100:.4f}",
+                          str(faster)])
+                    voice_clips[index] = str(faster)
+                    speech_durations[index] = probe_duration(ffprobe, faster)
+            timeline = build_timeline(planned, speech_durations)
             timeline_frames = sum(beat.frames for beat in timeline)
             timeline_seconds = timeline_frames / FPS
-            if timeline_seconds > 60:
-                _fail(db, episode, f"The narrated timeline runs {timeline_seconds:.1f}s. Shorten the spoken lines or planned beats to fit 60s.")
+            if timeline_seconds > max_seconds:
+                _fail(db, episode, f"The narrated timeline runs {timeline_seconds:.1f}s. "
+                                   f"Shorten the spoken lines or planned beats to fit {max_seconds:.0f}s.")
                 return
             _run(narration_command(ffmpeg, voice_clips, timeline, str(audio)))
     except RenderSuperseded:
@@ -294,15 +317,6 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     thumbnail = work / "thumbnail.jpg"
     captions = build_word_srt(beat_words, timeline) if enhanced and beat_words else build_srt(spoken_lines, timeline)
     manifest = work / "scenes.ffconcat"
-    resolved_type = resolve_video_type(
-        parsed.video_type or getattr(episode, "video_type", None) or getattr(channel, "default_video_type", "2d_animated"),
-        series=parsed.series,
-        title=parsed.title,
-    )
-    config = default_render_config(
-        parsed.render_config.model_dump() if parsed.render_config else (getattr(episode, "render_config", None) or getattr(channel, "render_config", None)),
-        video_type=resolved_type,
-    )
     pipeline_spec = get_pipeline_spec(resolved_type)
     # Templates with word captions burn them in with libass after assembly (proper Hindi shaping), so the
     # scenes leave their drawn subtitle strip out.
@@ -1051,6 +1065,21 @@ class _CachedImages:
 MAX_FIT_RATE_PCT = 15  # never speed narration up more than this to fit the Shorts limit
 
 
+def _fit_rate_pct(planned: list[float], durations: list[float], max_seconds: float) -> int:
+    """How much faster (percent) speech must be to fit `max_seconds`; 0 if it fits or cannot fit clearly."""
+
+    seconds = sum(beat.frames for beat in build_timeline(planned, durations)) / FPS
+    if seconds <= max_seconds:
+        return 0
+    # Only beats where speech (not the planned length) sets the duration get shorter when spoken faster.
+    speech_bound = sum(d for d, p in zip(durations, planned) if d + BEAT_PAUSE >= p)
+    excess = seconds - max_seconds + 0.3
+    if speech_bound <= excess:
+        return 0
+    needed = ceil((speech_bound / (speech_bound - excess) - 1) * 100) + 1
+    return needed if needed <= MAX_FIT_RATE_PCT else 0
+
+
 def refresh_cast_voice_locks(db, channel_id, parsed) -> None:
     """Use the cast's current voice locks, not the copy saved in the script when it was drafted."""
 
@@ -1096,7 +1125,8 @@ def remember_cast_voices(db, channel_id, parsed, voice_cast: dict, *, provider: 
     return named
 
 
-def _enhanced_narration(db, episode, channel, parsed, work: Path, cache: ArtifactCache, settings, voice_choice: str, language: str):
+def _enhanced_narration(db, episode, channel, parsed, work: Path, cache: ArtifactCache, settings, voice_choice: str, language: str,
+                        *, max_seconds: float = 60.0):
     """Multi-voice, emotion-directed narration. Speeds delivery up (within clarity limits) if the Short runs long."""
     ffmpeg, ffprobe = settings.resolved_ffmpeg, settings.resolved_ffprobe
     provider = resolve_provider(voice_choice, language, settings)
@@ -1143,16 +1173,11 @@ def _enhanced_narration(db, episode, channel, parsed, work: Path, cache: Artifac
             _report(db, episode, "narration", completed=plan.index + 1, total=total)
         timeline = build_timeline(planned, durations)
         seconds = sum(beat.frames for beat in timeline) / FPS
-        if seconds <= 60 or attempt == 1:
+        if seconds <= max_seconds or attempt == 1:
             break
-        # Only beats where speech (not the planned length) sets the duration get shorter when spoken faster.
-        speech_bound = sum(d for d, p in zip(durations, planned) if d + BEAT_PAUSE >= p)
-        excess = seconds - 60 + 0.3
-        if speech_bound <= excess:
-            break
-        needed = ceil((speech_bound / (speech_bound - excess) - 1) * 100) + 1
-        if needed > MAX_FIT_RATE_PCT:
-            break  # faster than this hurts clarity: report the overrun instead
+        needed = _fit_rate_pct(planned, durations, max_seconds)
+        if not needed:
+            break  # cannot fit within clear speech: report the overrun instead
         extra_rate = needed
     locked = remember_cast_voices(db, channel.id, parsed, voice_cast, provider=provider, language=language)
     report = {
