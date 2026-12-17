@@ -219,3 +219,43 @@ def test_series_can_lock_a_template(db):
     db.commit()
     with pytest.raises(AppError, match="video template"):
         series_service.update_series(db, channel, series.id, {"template_id": str(profile.id)})
+
+
+def test_a_story_can_choose_its_own_template(db):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.modules.stories import service as stories
+    from tests.conftest import ADMIN_EMAIL, ADMIN_PASSWORD
+
+    channel = current_channel(db)
+    topic = _topic(db, "Why does a pressure cooker whistle?")
+    story = stories.create_manual_story(db, topic.id, {"title": "The cooker that sang at night",
+                                                       "summary": "A grandmother explains steam to a curious girl."})
+    anime = templates.template_by_slug(db, channel, "anime_style")
+    profile = ContentTemplate(channel_id=channel.id, name="Old profile", description="", config={"format": "short"})
+    db.add(profile)
+    db.commit()
+
+    client = TestClient(app)
+    token = client.post("/api/auth/login", json={"identifier": ADMIN_EMAIL, "password": ADMIN_PASSWORD}).json()["token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    out = client.patch(f"/api/stories/{story.id}", json={"template_id": str(anime.id)}, headers=headers).json()
+    assert out["template_id"] == str(anime.id)
+    # Saving the preferences form keeps the story's template.
+    out = client.patch(f"/api/stories/{story.id}", json={"config_overrides": {"format": "short"}}, headers=headers).json()
+    assert out["template_id"] == str(anime.id) and out["config_overrides"]["format"] == "short"
+    resolved = client.get(f"/api/templates/resolve?story_id={story.id}", headers=headers).json()
+    assert resolved["level"] == "story" and resolved["template"]["slug"] == "anime_style"
+    refused = client.patch(f"/api/stories/{story.id}", json={"template_id": str(profile.id)}, headers=headers)
+    assert refused.status_code == 422
+    cleared = client.patch(f"/api/stories/{story.id}", json={"template_id": None}, headers=headers).json()
+    assert cleared["template_id"] is None
+    client.patch(f"/api/stories/{story.id}", json={"template_id": str(anime.id)}, headers=headers)
+
+    db.expire_all()
+    story = db.get(type(story), story.id)
+    story.status = "approved"
+    db.commit()
+    script = generate_script(db, topic.id, llm=None, story_id=story.id)
+    assert script.payload["template"]["slug"] == "anime_style" and script.payload["template"]["level"] == "story"

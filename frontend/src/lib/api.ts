@@ -212,6 +212,8 @@ export type Story = {
   production_style: Record<string, unknown>;
   content_nature: string | null;
   config_overrides: ContentConfig;
+  /** The story's own video template (null: the topic's, series' or channel default). */
+  template_id?: string | null;
   originality_score: number;
   similar_to_id: string | null;
   predicted_engagement: number;
@@ -1038,3 +1040,5 @@ export type PictureCheck = {
   repaints?: number;
   skipped?: string;
 };
+
+export type ResolvedTemplate = { template: ContentTemplate | null; level: string | null; reason: string };

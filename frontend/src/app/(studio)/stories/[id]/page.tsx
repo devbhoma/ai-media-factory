@@ -7,7 +7,8 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { Banner, GhostButton, PageHeader, PrimaryButton } from "@/components/Shell";
 import { ContentConfigForm, flagLabel, PredictionBadge, ProductionProgress, StoryStatusBadges, useContentOptions } from "@/components/content";
 import { draftStoryScript, LanguageSuggestionBadge, storyAction, withDraft } from "@/components/stories";
-import { api, approveStory, ConfigSource, ContentConfig, Story, StoryCharacter } from "@/lib/api";
+import { TemplateSelect, TemplateThumb } from "@/components/templates";
+import { api, approveStory, ConfigSource, ContentConfig, ContentTemplate, ResolvedTemplate, Story, StoryCharacter } from "@/lib/api";
 import { useScriptDraftUpdates, useStoryUpdates } from "@/lib/realtime";
 
 type Draft = {
@@ -24,6 +25,7 @@ type Draft = {
   estimated_duration_s: number | "";
   characters: StoryCharacter[];
   config_overrides: ContentConfig;
+  template_id: string;
 };
 
 function toDraft(story: Story): Draft {
@@ -41,6 +43,7 @@ function toDraft(story: Story): Draft {
     estimated_duration_s: story.estimated_duration_s ?? "",
     characters: story.characters || [],
     config_overrides: story.config_overrides || {},
+    template_id: story.template_id || "",
   };
 }
 
@@ -180,6 +183,7 @@ export default function StoryDetailPage() {
           progression: draft.progression.split("\n").map((line) => line.trim()).filter(Boolean),
           estimated_duration_s: draft.estimated_duration_s === "" ? null : Number(draft.estimated_duration_s),
           characters: draft.characters.filter((c) => c.name.trim()),
+          template_id: draft.template_id || null,
         }),
       }), "Story saved.");
   }
@@ -308,6 +312,9 @@ export default function StoryDetailPage() {
             </fieldset>
           </section>
 
+          <StoryTemplateSection story={story} value={draft.template_id} disabled={!editable}
+            onChange={(template_id) => update({ template_id })} />
+
           <section className="desk-card p-5">
             <h2 className="font-display text-2xl">Production overrides</h2>
             <p className="mb-3 text-xs text-muted">Only for this story. Empty fields use the topic&apos;s effective settings.</p>
@@ -398,5 +405,51 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
       <dt className="text-muted">{label}</dt>
       <dd className="text-right">{children}</dd>
     </div>
+  );
+}
+
+/** The story's video template: what it uses now and why, and a picker to choose another for this story only. */
+function StoryTemplateSection({ story, value, disabled, onChange }: {
+  story: Story;
+  value: string;
+  disabled: boolean;
+  onChange: (id: string) => void;
+}) {
+  const [templates, setTemplates] = useState<ContentTemplate[]>([]);
+  const [inherited, setInherited] = useState<ResolvedTemplate | null>(null);
+
+  useEffect(() => {
+    api<ContentTemplate[]>("/api/templates?kind=template").then(setTemplates).catch(() => {});
+  }, []);
+  useEffect(() => {
+    // What the story gets without a choice of its own (topic, series or channel default).
+    api<ResolvedTemplate>(`/api/templates/resolve?topic_id=${story.topic_id}`).then(setInherited).catch(() => {});
+  }, [story.topic_id]);
+
+  const chosen = templates.find((row) => row.id === value) || null;
+  const shown = chosen || inherited?.template || null;
+  const reason = chosen ? "Chosen for this story" : inherited?.reason || "";
+  const noneLabel = inherited?.template ? `Same as the topic: ${inherited.template.name}` : "Same as the topic";
+
+  return (
+    <section className="desk-card p-5">
+      <h2 className="font-display text-2xl">Video template</h2>
+      <p className="mb-3 text-xs text-muted">The look of this story&apos;s video. Leave it as the topic&apos;s unless this story needs a different style.</p>
+      <div className="flex gap-4">
+        {shown ? <div className="w-24 shrink-0"><TemplateThumb template={shown} /></div> : null}
+        <div className="min-w-0 flex-1 space-y-2 text-sm">
+          {shown ? (
+            <p><strong>{shown.name}</strong>{reason ? <span className="text-muted"> · {reason}</span> : null}</p>
+          ) : null}
+          {shown?.description ? <p className="text-muted">{shown.description}</p> : null}
+          <label className="block max-w-md text-sm">
+            Template for this story
+            <TemplateSelect value={value} onChange={onChange} noneLabel={noneLabel} disabled={disabled}
+              templates={templates.filter((row) => row.status === "active" || row.id === value)} />
+          </label>
+          {disabled ? <p className="text-xs text-muted">Locked while the story&apos;s script is in production.</p> : null}
+        </div>
+      </div>
+    </section>
   );
 }

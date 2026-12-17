@@ -69,7 +69,8 @@ export function defaultLabel(templates: ContentTemplate[], inherit = "Channel de
  * A select for a topic, story or series: templates first, then older profiles.
  * The empty choice means "inherit" (the series' template or the channel default); `noneLabel` says which.
  */
-export function TemplateSelect({ value, onChange, templates, noneLabel = "Channel default", className = "field mt-1" }: {
+export function TemplateSelect({ value, onChange, templates, noneLabel = "Channel default", className = "field mt-1", disabled = false }: {
+  disabled?: boolean;
   value: string;
   onChange: (id: string) => void;
   templates: ContentTemplate[];
@@ -80,7 +81,7 @@ export function TemplateSelect({ value, onChange, templates, noneLabel = "Channe
   const profiles = templates.filter((row) => !isTemplate(row));
   const name = (row: ContentTemplate) => `${row.name}${row.status === "archived" ? " (archived)" : ""}`;
   return (
-    <select className={className} value={value} onChange={(e) => onChange(e.target.value)}>
+    <select className={className} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
       <option value="">{noneLabel}</option>
       {full.length ? (
         <optgroup label="Video templates">

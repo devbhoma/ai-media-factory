@@ -382,6 +382,7 @@ class StoryBody(BaseModel):
     target_audience: str | None = Field(default=None, max_length=200)
     content_nature: Literal["fiction", "factual", "mixed"] | None = None
     config_overrides: dict | None = None
+    template_id: uuid.UUID | None = None  # null: use the topic's, series' or channel default
 
 
 class RegenerateBody(BaseModel):

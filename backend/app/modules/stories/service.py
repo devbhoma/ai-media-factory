@@ -127,6 +127,7 @@ def story_out(story: Story, production: dict | None = None, topic: TopicIdea | N
         "production_style": story.production_style or {},
         "content_nature": story.content_nature,
         "config_overrides": story.config_overrides or {},
+        "template_id": (story.config_overrides or {}).get("template_id"),
         "originality_score": round(story.originality_score or 0, 3),
         "similar_to_id": str(story.similar_to_id) if story.similar_to_id else None,
         "predicted_engagement": round(story.predicted_engagement or 0, 1),
@@ -745,7 +746,26 @@ def _apply_edits(story: Story, payload: dict) -> None:
     if payload.get("content_nature") in {"fiction", "factual", "mixed"}:
         story.content_nature = payload["content_nature"]
     if payload.get("config_overrides") is not None:
+        kept = (story.config_overrides or {}).get("template_id")  # set on its own (template_id), not via the form
         story.config_overrides = parse_config(payload["config_overrides"])
+        if kept:
+            story.config_overrides = {**story.config_overrides, "template_id": kept}
+
+
+def _apply_template(db, channel, story: Story, template_id) -> None:
+    """The story's own video template (None: use the topic's, series' or channel default)."""
+
+    from app.modules.templates import service as templates
+
+    overrides = dict(story.config_overrides or {})
+    if template_id:
+        row = templates.get_template(db, channel, uuid.UUID(str(template_id)))
+        if not templates.is_template(row) or row.status != "active":
+            raise AppError("Choose an active video template for the story (not an older profile)", 422)
+        overrides["template_id"] = str(row.id)
+    else:
+        overrides.pop("template_id", None)
+    story.config_overrides = overrides
 
 
 def update_story(db, story_id: uuid.UUID, payload: dict) -> Story:
@@ -756,6 +776,8 @@ def update_story(db, story_id: uuid.UUID, payload: dict) -> Story:
     if _has_active_script(db, story.id):
         raise AppError("This story is locked while its script is in production. Reject the script to edit it.", 409)
     _apply_edits(story, payload)
+    if "template_id" in payload:
+        _apply_template(db, channel, story, payload["template_id"])
     story.fingerprint = fingerprint(story.title)
     story.quality_flags = quality_flags(story, channel)
     story.updated_at = utcnow()
