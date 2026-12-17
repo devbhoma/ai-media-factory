@@ -115,16 +115,74 @@ def start_compilation(db, channel, series_id: uuid.UUID, episode_ids: list[str] 
 
 
 def title_card(text: str, number: int, out: Path) -> Path:
-    from app.modules.image_generation.service import load_font, wrap_text
+    """A dark card with the episode number and title. Text is shaped by FFmpeg (HarfBuzz): Pillow here
+    cannot shape Devanagari and drew vowel signs in the wrong place."""
 
     image = Image.new("RGB", (WIDTH, HEIGHT), (18, 20, 28))
+    lines = _shaped_lines(text, out.parent)
+    if lines is None:
+        return _plain_title_card(image, text, number, out)
+    number_sprite, line_sprites = lines(str(number), (250, 204, 21), 48), None
+    for count in (1, 2, 3):
+        line_sprites = [lines(part, (245, 245, 245), 86) for part in _split_words(text, count)]
+        if max(sprite.width for sprite in line_sprites) <= WIDTH - 360:
+            break
+    image.paste(number_sprite, (WIDTH // 2 - number_sprite.width // 2, HEIGHT // 2 - 120 - number_sprite.height // 2),
+                number_sprite)
+    y = HEIGHT // 2 - 30
+    for sprite in line_sprites:
+        if sprite.width > WIDTH - 200:
+            sprite = sprite.resize((WIDTH - 200, max(1, sprite.height * (WIDTH - 200) // sprite.width)))
+        image.paste(sprite, (WIDTH // 2 - sprite.width // 2, y - sprite.height // 2), sprite)
+        y += 104
+    image.save(out, format="PNG")
+    return out
+
+
+def _split_words(text: str, count: int) -> list[str]:
+    """`text` in `count` lines of roughly equal length, broken between words."""
+
+    words = text.split()
+    if count <= 1 or len(words) < 2:
+        return [text]
+    target = len(text) / count
+    lines, current = [], []
+    for word in words:
+        if current and len(" ".join(current + [word])) > target and len(lines) < count - 1:
+            lines.append(" ".join(current))
+            current = []
+        current.append(word)
+    lines.append(" ".join(current))
+    return lines
+
+
+def _shaped_lines(text: str, work: Path):
+    """A function drawing one shaped line as an RGBA sprite, or None when no caption font is installed."""
+
+    from app.modules.video_rendering import word_captions
+
+    fonts = word_captions.caption_fonts()
+    if not fonts:
+        return None
+    ffmpeg = ai_settings().resolved_ffmpeg
+    folder = work / f"card-text-{uuid.uuid4().hex[:8]}"
+
+    def draw(line: str, colour, size: int) -> Image.Image:
+        job = word_captions._Job(line, colour, size, max(2, size // 30))
+        return word_captions.render_sprites(ffmpeg, [job], fonts, folder)[job]
+
+    return draw
+
+
+def _plain_title_card(image: Image.Image, text: str, number: int, out: Path) -> Path:
+    from app.modules.image_generation.service import load_font, wrap_text
+
     draw = ImageDraw.Draw(image)
     big = load_font(86, text)
     small = load_font(48, "")
     draw.text((WIDTH // 2, HEIGHT // 2 - 120), f"{number}", font=small, fill=(250, 204, 21), anchor="mm")
-    lines = wrap_text(draw, text, big, WIDTH - 360, 3)
     y = HEIGHT // 2 - 30
-    for line in lines:
+    for line in wrap_text(draw, text, big, WIDTH - 360, 3):
         draw.text((WIDTH // 2, y), line, font=big, fill=(245, 245, 245), anchor="mm")
         y += 104
     image.save(out, format="PNG")
