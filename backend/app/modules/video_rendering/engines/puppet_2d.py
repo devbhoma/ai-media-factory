@@ -979,8 +979,7 @@ def draw_character(
         draw.ellipse((head_cx - head_r * 1.75 - ear_flap, head_cy - head_r * 0.75, head_cx - head_r * 0.55, head_cy + head_r * 0.85), fill=_shade(fur, 0.90), outline=ink, width=outline_w)
         draw.ellipse((head_cx + head_r * 0.55, head_cy - head_r * 0.75, head_cx + head_r * 1.75 + ear_flap, head_cy + head_r * 0.85), fill=_shade(fur, 0.90), outline=ink, width=outline_w)
         draw.ellipse(head_box, fill=fur, outline=ink, width=outline_w)
-        trunk_sway = math.sin(t * 5.0) * head_r * 0.14
-        draw.line([(head_cx + dir_sign * head_r * 0.12, head_cy + head_r * 0.25), (head_cx + dir_sign * head_r * 0.45 + trunk_sway, head_cy + head_r * 1.15)], fill=fur, width=max(10, int(head_r * 0.34)))
+        _draw_trunk(draw, head_cx, head_cy, head_r, dir_sign, t, fur, ink, outline_w)
 
     elif rig == "monkey":
         ear_r = head_r * 0.34
@@ -1606,3 +1605,36 @@ def render_puppet_scene(
         if proc is not None and proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+def _draw_trunk(draw, head_cx: float, head_cy: float, head_r: float, dir_sign: float, t: float,
+                fur, ink, outline_w: int) -> None:
+    """An outlined, tapering trunk that hangs from the face and curls forward at the tip, swaying gently.
+
+    (A plain fur-coloured line vanished against the body, so the elephant looked trunkless.)"""
+    sway = math.sin(t * 3.2) * 0.18
+    p0 = (head_cx + dir_sign * head_r * 0.05, head_cy + head_r * 0.05)
+    p1 = (head_cx + dir_sign * head_r * (0.25 + sway * 0.4), head_cy + head_r * 1.85)
+    p2 = (head_cx + dir_sign * head_r * (1.05 + sway), head_cy + head_r * (1.45 - sway * 0.5))
+    steps = 14
+    centre, widths = [], []
+    for i in range(steps + 1):
+        u = i / steps
+        x = (1 - u) ** 2 * p0[0] + 2 * (1 - u) * u * p1[0] + u ** 2 * p2[0]
+        y = (1 - u) ** 2 * p0[1] + 2 * (1 - u) * u * p1[1] + u ** 2 * p2[1]
+        centre.append((x, y))
+        widths.append(head_r * (0.27 - 0.14 * u))
+    left, right = [], []
+    for i, (x, y) in enumerate(centre):
+        a = centre[max(0, i - 1)]
+        b = centre[min(steps, i + 1)]
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        norm = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / norm, dx / norm
+        left.append((x + nx * widths[i], y + ny * widths[i]))
+        right.append((x - nx * widths[i], y - ny * widths[i]))
+    draw.polygon(left + right[::-1], fill=_shade(fur, 0.94), outline=ink, width=outline_w)
+    for i in (4, 7, 10):  # wrinkles across the trunk
+        (lx, ly), (rx, ry) = left[i], right[i]
+        draw.line([(lx * 0.8 + rx * 0.2, ly * 0.8 + ry * 0.2), (lx * 0.2 + rx * 0.8, ly * 0.2 + ry * 0.8)],
+                  fill=_shade(fur, 0.70), width=max(1, outline_w - 1))

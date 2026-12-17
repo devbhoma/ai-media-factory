@@ -23,6 +23,7 @@ STAGE_FACTOR = 1.35  # stage canvas / output frame (see build_stage_background)
 VIEW_FACTOR = 1.25  # a zoom-1.0 view is 1.25x the output frame
 UNIT = 0.115  # character unit = min(stage w, h) * UNIT * scale (see draw_character)
 MIN_ZOOM, MAX_ZOOM = 1.0, 4.0
+LARGE_ACTOR_SCALE = 1.4  # actors staged at least this large are never framed in close-up
 # How much of the frame height the subject fills.
 MEDIUM_FILL, CLOSE_FILL = 0.46, 0.66
 MOVING_VEHICLE_ACTIONS = {"drive", "jump", "crash", "fly", "float"}
@@ -159,11 +160,16 @@ def plan_shots(
     by_id = {actor.character_id: actor for actor in actors}
     talkers = [actor for actor in actors if actor.talking] or actors
 
+    # Foreground-staged templates already draw people large: a close-up on top of that crops heads and feet
+    # (tall rigs like the owl worst), so they are framed with medium shots and two-shots instead.
+    large = any(actor.scale >= LARGE_ACTOR_SCALE for actor in actors)
+    near = "medium" if large else "close"
+
     def opening_shot(start: int, end: int, speaker: str | None) -> Shot:
         subject = by_id.get(speaker or "") or talkers[0]
         mid = ((start + end) / 2) / max(1, frames - 1)
-        cam = _frame_on(subject, mid, "close", out_w, out_h)
-        return Shot(start, end, "close", Cam(cam.x, cam.y, max(MIN_ZOOM, cam.zoom * 0.9)), cam, subject.character_id)
+        cam = _frame_on(subject, mid, near, out_w, out_h)
+        return Shot(start, end, near, Cam(cam.x, cam.y, max(MIN_ZOOM, cam.zoom * 0.9)), cam, subject.character_id)
 
     if mode != "dynamic" or not actors or frames < round(1.5 * target_s * fps) or has_moving_vehicle(scene):
         if not hook:
@@ -178,7 +184,10 @@ def plan_shots(
             return single
         segments = [(0, round(target_s * fps), segments[0][2] if segments else None),
                     (round(target_s * fps), frames, None)]
-    cycle = ("medium", "close", "reaction", "two_shot") if len(actors) >= 2 else ("medium", "close", "wide")
+    if large:
+        cycle = ("medium", "two_shot", "reaction", "two_shot") if len(actors) >= 2 else ("medium", "wide")
+    else:
+        cycle = ("medium", "close", "reaction", "two_shot") if len(actors) >= 2 else ("medium", "close", "wide")
     shots: list[Shot] = []
     for index, (start, end, speaker) in enumerate(segments):
         if index == 0 and hook:
@@ -200,7 +209,7 @@ def plan_shots(
         if kind == "reaction":
             others = [actor for actor in actors if actor.character_id != subject.character_id]
             subject = others[(index - 1) % len(others)] if others else subject
-            cam = _frame_on(subject, mid, "close", out_w, out_h)
+            cam = _frame_on(subject, mid, near, out_w, out_h)
         elif kind == "two_shot":
             other = next((actor for actor in actors if actor.character_id != subject.character_id), subject)
             cam = _two_shot(subject, other, mid, out_w, out_h)

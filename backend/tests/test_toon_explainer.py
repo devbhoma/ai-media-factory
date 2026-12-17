@@ -231,3 +231,37 @@ def test_fit_rate_speeds_up_only_what_is_needed():
     assert 0 < boost <= MAX_FIT_RATE_PCT
     assert _fit_rate_pct(planned, [7.0 * 100 / (100 + boost)] * 8, 55) == 0
     assert _fit_rate_pct(planned, [12.0] * 8, 55) == 0  # would need to be far too fast: left to QC
+
+
+def test_large_staged_actors_are_never_framed_in_close_up():
+    from app.modules.video_rendering.shots import Cam, plan_shots
+    from app.schemas.script import ActorBeat, Scene
+
+    scene = Scene.model_validate({
+        "narration": "दादी समझाती हैं कि आसमान नीला क्यों दिखता है और चीकू ध्यान से सुनता है।",
+        "visual_prompt": "Dadi explains the sky to Cheeku in the park.", "duration_seconds": 9,
+    })
+    actors = [ActorBeat(character_id="dadi", x=0.36, y=0.78, scale=1.92, talking=True),
+              ActorBeat(character_id="cheeku", x=0.64, y=0.76, scale=1.92)]
+    shots = plan_shots(scene, actors, 9 * 30, 30, 1080, 1920, establishing=(Cam(0.5, 0.6, 1.0), Cam(0.5, 0.6, 1.05)),
+                       opening=True)
+    assert len(shots) > 1 and not any(shot.kind == "close" for shot in shots)
+    small = [actor.model_copy(update={"scale": 1.0}) for actor in actors]
+    shots = plan_shots(scene, small, 9 * 30, 30, 1080, 1920, establishing=(Cam(0.5, 0.6, 1.0), Cam(0.5, 0.6, 1.05)),
+                       opening=True)
+    assert any(shot.kind == "close" for shot in shots)  # ordinary staging keeps its close-ups
+
+
+def test_elephant_has_a_visible_trunk():
+    from PIL import Image, ImageDraw
+
+    from app.modules.video_rendering.engines.puppet_2d import draw_character
+    from app.schemas.script import CharacterSpec
+
+    elephant = CharacterSpec(id="haathi", name="हाथी", rig_type="elephant", skin_color="#8E9AAF", outfit_color="#8E9AAF")
+    img = Image.new("RGB", (400, 400), (255, 255, 255))
+    draw_character(ImageDraw.Draw(img), 200, 380, 1.6, elephant, "idle", "happy", "right", 0.0, False)
+    # The outlined trunk hangs over the chest; the old fur-coloured line there left only the body outline
+    # (about 390 dark pixels in this box, against about 700 with the trunk).
+    box = [img.getpixel((x, y)) for x in range(191, 245) for y in range(327, 380)]
+    assert sum(1 for px in box if sum(px) < 150) > 550
