@@ -25,7 +25,7 @@ UNIT = 0.115  # character unit = min(stage w, h) * UNIT * scale (see draw_charac
 MIN_ZOOM, MAX_ZOOM = 1.0, 4.0
 LARGE_ACTOR_SCALE = 1.4  # actors staged at least this large are never framed in close-up
 # How much of the frame height the subject fills.
-MEDIUM_FILL, CLOSE_FILL = 0.46, 0.66
+MEDIUM_FILL, CLOSE_FILL = 0.56, 0.66
 MOVING_VEHICLE_ACTIONS = {"drive", "jump", "crash", "fly", "float"}
 
 
@@ -155,6 +155,19 @@ def _two_shot(a: ActorBeat, b: ActorBeat, pct: float, out_w: int, out_h: int) ->
     return Cam((ax + bx) / 2, (ay + by) / 2 + 0.1 * unit_y, _zoom_for_height(height, out_w, out_h))
 
 
+def _group_shot(actors: list[ActorBeat], pct: float, out_w: int, out_h: int) -> Cam:
+    """Everyone in the scene, as large as the frame allows: the opening of a scene in a tall frame.
+
+    A full-stage view put people in the bottom third under an empty wall; this keeps the room behind them
+    and makes them the picture."""
+    ordered = sorted(actors, key=lambda actor: _actor_at(actor, pct)[0])
+    cam = _two_shot(ordered[0], ordered[-1], pct, out_w, out_h)
+    # Never closer than a medium shot of the largest of them, so the next shot still reads as a cut in.
+    biggest = max(actors, key=lambda actor: actor.scale)
+    loosest = _frame_on(biggest, pct, "medium", out_w, out_h).zoom / 1.2
+    return Cam(cam.x, cam.y, max(MIN_ZOOM, min(cam.zoom, loosest)))
+
+
 # How far a toon reaches from its centre, in character units, measured on the rig (engines/toon_rig.py):
 # the back of the body, and the front for poses with an arm out. Listeners only change their faces (acting.py),
 # so a bystander's arm is out only when their own pose puts it out.
@@ -275,13 +288,29 @@ def plan_shots(
         cam = _frame_on(subject, mid, near, out_w, out_h)
         return Shot(start, end, near, Cam(cam.x, cam.y, max(MIN_ZOOM, cam.zoom * 0.9)), cam, subject.character_id)
 
+    # Unless the script asked for a wide shot, a scene opens on its people with a slow push-in. The scene's own
+    # camera pans across the whole stage, which in a tall frame leaves people small at the bottom.
+    group_opening = mode == "dynamic" and bool(actors) and getattr(scene, "camera_angle", "") != "wide" \
+        and not has_moving_vehicle(scene)
+
+    def group_shot(start: int, end: int) -> Shot:
+        mid = ((start + end) / 2) / max(1, frames - 1)
+        keep = {actor.character_id for actor in actors}
+        cam = _group_shot(actors, mid, out_w, out_h)
+        begin = clean_edges(Cam(cam.x, cam.y, cam.zoom * 0.96), keep, actors, mid, out_w, out_h)
+        finish = clean_edges(Cam(cam.x, cam.y, cam.zoom * 1.04), keep, actors, mid, out_w, out_h)
+        return Shot(start, end, "establishing", begin, finish)
+
+    if group_opening:
+        single = [group_shot(0, frames)]
     if mode != "dynamic" or not actors or frames < round(1.5 * target_s * fps) or has_moving_vehicle(scene):
         if not hook:
             return single
         cut = round(target_s * fps)
         if frames - cut < fps:
             return [opening_shot(0, frames, None)]
-        return [opening_shot(0, cut, None), Shot(cut, frames, "establishing", establishing[0], establishing[1])]
+        return [opening_shot(0, cut, None), group_shot(cut, frames) if group_opening
+                else Shot(cut, frames, "establishing", establishing[0], establishing[1])]
     segments = _segments(scene, frames, fps, target_s, speech)
     if len(segments) < 2:
         if not hook:
@@ -296,6 +325,9 @@ def plan_shots(
     for index, (start, end, speaker) in enumerate(segments):
         if index == 0 and hook:
             shots.append(opening_shot(start, end, speaker))
+            continue
+        if index == 0 and group_opening:
+            shots.append(group_shot(start, end))
             continue
         if index == 0:
             span = max(1, frames - 1)

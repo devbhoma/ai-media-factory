@@ -344,13 +344,25 @@ def foreground_staging(data: dict[str, Any]) -> bool:
             and (spec.get("places") or {}).get("source") in {"generated_plate", "flat_stage"})
 
 
+# Where feet land on the stage (0..1 of its height). A generated picture has no floor line we know, so people
+# stand at its near edge. A flat stage draws its floor from 0.70 down: feet at 0.85 keep people on that floor
+# with room below them, so the camera can centre on them instead of showing them under a tall empty wall.
+FLAT_STAGE_FLOOR = 0.85
+PLATE_FLOOR = 0.93
+
+
+def staging_floor(data: dict[str, Any]) -> float:
+    spec = (data.get("template") or {}).get("spec") or {}
+    return FLAT_STAGE_FLOOR if (spec.get("places") or {}).get("source") == "flat_stage" else PLATE_FLOOR
+
+
 _CHAR_HEIGHT_UNITS = 3.3  # a standing character is ~3.3 units tall (see engines/toon_rig.py)
 _UNIT = 0.112  # unit = min(stage w, h) * _UNIT * scale
 _FEET_UNITS = 1.2  # feet sit 1.2 units below the actor's y
 
 
 def stage_in_foreground(scene: dict[str, Any], data: dict[str, Any], *, height_frac: float = 0.4,
-                        floor: float = 0.93) -> None:
+                        floor: float = PLATE_FLOOR) -> None:
     """Scale actors so a standing character fills ~height_frac of the stage height, feet near `floor`."""
     actors = scene.get("actors") or []
     if not actors:
@@ -890,8 +902,9 @@ def build_story_blueprint(
         blueprints.append(bp)
 
     if foreground_staging(data):
+        floor = staging_floor(data)
         for sc in reconciled_scenes:
-            stage_in_foreground(sc, data)
+            stage_in_foreground(sc, data, floor=floor)
     # Who walks in and out of each scene, from the action and where the story already is
     from app.modules.video_types.blocking import block_entrances
 
