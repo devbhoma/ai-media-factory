@@ -104,8 +104,13 @@ def audio_command(
     else:
         tail_in = mix_inputs[0]
 
+    # -14 LUFS: what YouTube plays Shorts at. It turns louder videos down but never quieter ones up.
+    # Peaks at -2 dB: AAC encoding overshoots the limiter by about a decibel.
+    # A gentle compressor first evens out shouted lines, so loudnorm can reach the target
+    # instead of stopping short to keep the loudest peak under the ceiling.
     filters.append(
-        f"{tail_in}loudnorm=I=-16:TP=-1.5:LRA=11,aresample={SAMPLE_RATE},"
+        f"{tail_in}acompressor=threshold=0.125:ratio=3:attack=5:release=120:makeup=1,"
+        f"loudnorm=I=-14:TP=-2:LRA=11,aresample={SAMPLE_RATE},"
         f"apad=whole_len={samples},atrim=end_sample={samples},asetpts=N/SR/TB[a]"
     )
     command.extend([
