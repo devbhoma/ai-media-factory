@@ -588,8 +588,12 @@ def _draw_seat_and_desk(
     scale: float,
     facing: str,
     draw_desk: bool,
+    soft: bool = False,
+    fabric: tuple[int, int, int] = (176, 132, 128),
 ) -> None:
-    """Draw a grounded wooden chair (and optional desk) under a seated character so they never float."""
+    """Draw a grounded wooden chair (and optional desk) under a seated character so they never float.
+
+    soft: a home with a sofa: an upholstered armchair that goes with it instead of a wooden chair."""
     unit = (min(draw.im.size) * 0.115) * scale
     ink = (42, 28, 18)
     wood = (156, 104, 60)
@@ -597,6 +601,21 @@ def _draw_seat_and_desk(
     dir_sign = 1 if facing == "right" else -1
     seat_y = cy + unit * 0.58
     floor_y = cy + unit * 1.24
+    if soft:
+        fabric_dark = tuple(int(c * 0.85) for c in fabric)
+        back_x = cx - dir_sign * unit * 0.44
+        draw.rounded_rectangle((back_x - unit * 0.16, cy - unit * 0.3, back_x + unit * 0.16, seat_y + unit * 0.3),
+                               radius=int(unit * 0.12), fill=fabric_dark, outline=ink, width=4)
+        draw.rounded_rectangle((cx - unit * 0.56, seat_y - unit * 0.02, cx + unit * 0.56, seat_y + unit * 0.34),
+                               radius=int(unit * 0.1), fill=fabric, outline=ink, width=4)
+        for side in (-1, 1):  # armrests
+            ax = cx + side * unit * 0.56
+            draw.rounded_rectangle((ax - unit * 0.12, seat_y - unit * 0.16, ax + unit * 0.12, seat_y + unit * 0.42),
+                                   radius=int(unit * 0.08), fill=fabric_dark, outline=ink, width=4)
+        for side in (-1, 1):  # short legs
+            lx = cx + side * unit * 0.48
+            draw.rectangle((lx - unit * 0.05, seat_y + unit * 0.42, lx + unit * 0.05, floor_y), fill=wood_dark, outline=ink, width=3)
+        return
 
     # Chair backrest & seat
     back_x = cx - dir_sign * unit * 0.36
@@ -1539,6 +1558,14 @@ def render_puppet_scene(
         or (bg_spec is not None and bg_spec.theme in {"forest_clinic", "clinic", "office", "classroom"})
     )
 
+    # A home with a sofa seats people in an armchair that goes with it.
+    from app.modules.video_rendering.engines.doodle_stage import _PIECE_WORDS, fabric_for
+
+    place_text = " ".join([*(bg_spec.elements if bg_spec else []), bg_spec.description if bg_spec else "",
+                           scene.setting_description, scene.action_description]).lower()
+    soft_seat = any(word in place_text for word in _PIECE_WORDS["sofa"])
+    seat_fabric = tuple(int(c * 0.8 + 255 * 0.2) for c in fabric_for(bg_spec.id if bg_spec else "default"))
+
     command = [
         ffmpeg, "-y",
         "-f", "rawvideo", "-vcodec", "rawvideo", "-pix_fmt", "rgb24",
@@ -1586,7 +1613,9 @@ def render_puppet_scene(
                         ax, facing = moved.x, moved.facing or facing
                         acted = Acting(moved.pose or acted.pose, acted.expression)
                 if actor.pose == "sit":
-                    _draw_seat_and_desk(draw, ax * sw, ay * sh, actor.scale, actor.facing, draw_desk=(has_desk_setting and len(actors) == 1))
+                    _draw_seat_and_desk(draw, ax * sw, ay * sh, actor.scale, actor.facing,
+                                        draw_desk=(has_desk_setting and len(actors) == 1 and not soft_seat), soft=soft_seat,
+                                        fabric=seat_fabric)
                 if sprites is not None and sprites.has(actor.character_id):
                     draw_sprite_actor(
                         stage, sprites, actor.character_id, ax * sw, ay * sh, actor.scale,

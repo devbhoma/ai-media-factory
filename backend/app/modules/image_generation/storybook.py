@@ -57,7 +57,7 @@ def painted_background(provider, bg: StageBackground, out_dir: Path, *, width: i
     source "flat_stage": the template's places are a near-empty pastel set drawn in pencil, with no image model."""
 
     out = out_dir / f"place-{bg.id}.png"
-    if out.is_file():
+    if out.is_file() and source != "flat_stage":  # a drawn stage costs nothing: redraw it so fixes show up
         return out
     if source == "flat_stage":
         from app.modules.video_rendering.engines.doodle_stage import doodle_stage
