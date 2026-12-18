@@ -1475,6 +1475,7 @@ def scene_shots(scene: Scene, scene_index: int, frames: int, config: RenderConfi
         scene, _default_actors(scene, scene_index, cast), frames, config.fps, config.width, config.height,
         establishing=(Cam(cam.start_x, cam.start_y, cam.start_zoom), Cam(cam.end_x, cam.end_y, cam.end_zoom)),
         target_s=config.shot_seconds, mode=config.shot_pacing, opening=scene_index == 0, speech=speech,
+        captions_top=config.caption_band == "top",
     )
 
 

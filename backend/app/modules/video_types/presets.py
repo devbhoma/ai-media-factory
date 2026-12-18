@@ -309,6 +309,8 @@ class RenderConfig(BaseModel):
     # Cut each scene into shots of about shot_seconds (wide, medium, close-up, reaction); "single" keeps one move per scene.
     shot_pacing: Literal["dynamic", "single"] = "dynamic"
     shot_seconds: float = Field(default=2.6, ge=1.5, le=6.0)
+    # Where word captions sit: shots keep faces out from under them. Set from the template, not by users.
+    caption_band: Literal["top", "middle", "bottom"] = "bottom"
 
     @model_validator(mode="after")
     def sync_dimensions_and_overlays(self):

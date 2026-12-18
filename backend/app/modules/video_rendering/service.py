@@ -231,6 +231,9 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         parsed.render_config.model_dump() if parsed.render_config else (getattr(episode, "render_config", None) or getattr(channel, "render_config", None)),
         video_type=resolved_type,
     )
+    caption_band = str((((parsed.template or {}).get("spec") or {}).get("text") or {}).get("caption_position") or "bottom")
+    if caption_band in {"top", "middle", "bottom"}:
+        config = config.model_copy(update={"caption_band": caption_band})
     # Narration is fitted to this video's own limit (a template may ask for less than the 60 s Shorts cap).
     max_seconds = float(min(60, config.duration_max_s))
     language = parsed.spoken_language

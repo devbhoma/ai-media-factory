@@ -72,6 +72,9 @@ def build_storyboard(db, script_id: uuid.UUID) -> dict:
     parsed, _blueprint = build_story_blueprint(parsed, video_type)  # same staging as the render
     look = _pin_look(db, script, parsed, channel)
     full = default_render_config(script.render_config or {}, video_type=video_type)
+    band = str(((((parsed.template or {}).get("spec") or {}).get("text")) or {}).get("caption_position") or "bottom")
+    if band in {"top", "middle", "bottom"}:
+        full = full.model_copy(update={"caption_band": band})  # same framing as the render
     thumb = full.model_copy(update={"width": THUMB_W, "height": THUMB_H, "show_subtitles": False, "show_title": False,
                                     "show_on_screen_text": False})
     cast = {spec.id: spec for spec in parsed.characters}

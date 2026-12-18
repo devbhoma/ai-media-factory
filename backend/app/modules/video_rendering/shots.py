@@ -173,6 +173,9 @@ def _group_shot(actors: list[ActorBeat], pct: float, out_w: int, out_h: int) -> 
 # so a bystander's arm is out only when their own pose puts it out.
 BODY_REACH = 0.6
 TIGHTEN_MAX = 1.2  # a shot may go this much closer to leave a bystander out; more would crop heads
+# A medium shot shows the whole body with room to spare, so it may go further: in a crowded scene that is what
+# keeps a neighbour out, instead of pulling back to the whole room.
+MEDIUM_TIGHTEN_MAX = 1.4
 # Measured to the outline, plus a margin for the soft edge and the hand's swing.
 FRONT_REACH = {"talk": 1.0, "point": 1.2, "examine": 1.08, "hand_over": 1.2, "reach": 1.2, "throw": 1.2,
                "run": 1.04, "walk": 0.8}
@@ -202,12 +205,13 @@ def _as_seen(actors: list[ActorBeat], keep: set[str], speech: list[dict] | None,
     return seen
 
 
-def clean_edges(cam: Cam, keep: set[str], actors: list[ActorBeat], pct: float, out_w: int, out_h: int) -> Cam:
+def clean_edges(cam: Cam, keep: set[str], actors: list[ActorBeat], pct: float, out_w: int, out_h: int,
+                tighten: float = TIGHTEN_MAX) -> Cam:
     """Never leave a character partly in the frame: each bystander, arms included, is fully in or fully out,
     and the shot's own subjects are fully in. A sliver at the edge reads as a mistake.
 
     Searches the camera positions that line the view up with someone's edge: first at the shot's own zoom,
-    then a little closer (up to TIGHTEN_MAX), then wider step by step; the nearest clean position wins."""
+    then a little closer (up to `tighten`), then wider step by step; the nearest clean position wins."""
 
     centre = {a.character_id: _actor_at(a, pct)[0] for a in actors}
     body = {a.character_id: _reach(a, out_w, out_h, arms=False) for a in actors}
@@ -234,8 +238,8 @@ def clean_edges(cam: Cam, keep: set[str], actors: list[ActorBeat], pct: float, o
     def fit(cx: float, half: float) -> float:
         return _clamp(cx, half, 1 - half) if half < 0.5 else 0.5
 
-    zooms = [cam.zoom] + [cam.zoom * f for f in (1.05, 1.1, 1.15) if cam.zoom * f <= cam.zoom * TIGHTEN_MAX] \
-        + [cam.zoom * TIGHTEN_MAX] + [cam.zoom / f for f in (1.1, 1.2, 1.35, 1.5, 1.75, 2.0, 2.5, 3.0)] + [MIN_ZOOM]
+    zooms = [cam.zoom] + [cam.zoom * f for f in (1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35) if f < tighten] \
+        + [cam.zoom * tighten] + [cam.zoom / f for f in (1.1, 1.2, 1.35, 1.5, 1.75, 2.0, 2.5, 3.0)] + [MIN_ZOOM]
     edges = [e for lo, hi in subjects + others for e in (lo, hi)]
     for zoom in zooms:
         if not MIN_ZOOM - 1e-9 <= zoom <= MAX_ZOOM:
@@ -249,11 +253,49 @@ def clean_edges(cam: Cam, keep: set[str], actors: list[ActorBeat], pct: float, o
     return Cam(fit(cam.x, VIEW_FACTOR / STAGE_FACTOR / cam.zoom / 2), cam.y, cam.zoom)
 
 
+HEAD_UNITS = 1.7  # head top (hair, bun or antenna included) above the actor's y, in character units
+CAPTION_CLEAR = 0.3  # with captions at the top, heads start at least this far down the frame
+
+
+def below_captions(cam: Cam, subjects: list[ActorBeat], pct: float, out_w: int, out_h: int) -> Cam:
+    """Raise the view so the subjects' heads sit under a caption line at the top of the frame.
+
+    Only tight shots need it; the feet may then leave the bottom of the frame, which a close shot allows."""
+
+    if not subjects:
+        return cam
+    stage_w, stage_h = out_w * STAGE_FACTOR, out_h * STAGE_FACTOR
+    head = min(_actor_at(a, pct)[1] - HEAD_UNITS * min(stage_w, stage_h) * UNIT * a.scale / stage_h for a in subjects)
+    view_h = min(1.0, VIEW_FACTOR / STAGE_FACTOR / cam.zoom)
+    highest = head + (0.5 - CAPTION_CLEAR) * view_h  # the lowest centre that keeps the head clear
+    return cam if cam.y <= highest else Cam(cam.x, highest, cam.zoom)
+
+
+def _clear_captions(shots: list[Shot], actors: list[ActorBeat], frames: int, out_w: int, out_h: int) -> list[Shot]:
+    by_id = {actor.character_id: actor for actor in actors}
+    out = []
+    for shot in shots:
+        mid = ((shot.start + shot.end) / 2) / max(1, frames - 1)
+        subjects = [by_id[shot.subject]] if shot.subject in by_id else list(actors)
+        out.append(Shot(shot.start, shot.end, shot.kind, below_captions(shot.begin, subjects, mid, out_w, out_h),
+                        below_captions(shot.finish, subjects, mid, out_w, out_h), shot.subject))
+    return out
+
+
 def has_moving_vehicle(scene: Scene) -> bool:
     return any(p.kind in VEHICLE_KINDS and p.action in MOVING_VEHICLE_ACTIONS for p in scene.props)
 
 
-def plan_shots(
+def plan_shots(scene: Scene, actors: list[ActorBeat], frames: int, fps: int, out_w: int, out_h: int, *,
+               captions_top: bool = False, **kwargs) -> list[Shot]:
+    """Shots covering frames [0, frames) exactly (see _plan_shots). captions_top: word captions sit at the top
+    of the frame, so each shot keeps its subjects' heads below them."""
+
+    shots = _plan_shots(scene, actors, frames, fps, out_w, out_h, **kwargs)
+    return _clear_captions(shots, actors, frames, out_w, out_h) if captions_top else shots
+
+
+def _plan_shots(
     scene: Scene,
     actors: list[ActorBeat],
     frames: int,
@@ -347,7 +389,12 @@ def plan_shots(
             subject = others[(index - 1) % len(others)] if others else subject
             cam = _frame_on(subject, mid, near, out_w, out_h)
         elif kind == "two_shot":
-            other = next((actor for actor in actors if actor.character_id != subject.character_id), subject)
+            # The partner is whoever the subject is talking to, else the nearest person: the far side of a crowd
+            # would make the shot as wide as the room.
+            others = [actor for actor in actors if actor.character_id != subject.character_id]
+            sx = _actor_at(subject, mid)[0]
+            other = next((actor for actor in others if actor.character_id == subject.interact_with), None) \
+                or min(others, key=lambda actor: abs(_actor_at(actor, mid)[0] - sx), default=subject)
             cam = _two_shot(subject, other, mid, out_w, out_h)
         elif kind == "wide":
             cam = Cam(0.5, establishing[0].y, MIN_ZOOM)
@@ -361,8 +408,10 @@ def plan_shots(
             if kind == "two_shot":
                 keep.add(other.character_id)
             framed = _as_seen(actors, keep, speech, start / fps, end / fps)
-            cam = clean_edges(cam, keep, framed, mid, out_w, out_h)
-            finish = clean_edges(Cam(cam.x + drift, finish.y, finish.zoom), keep, framed, mid, out_w, out_h)
+            framing = near if kind == "reaction" else kind
+            tighten = MEDIUM_TIGHTEN_MAX if framing == "medium" else TIGHTEN_MAX
+            cam = clean_edges(cam, keep, framed, mid, out_w, out_h, tighten)
+            finish = clean_edges(Cam(cam.x + drift, cam.y, cam.zoom * 1.05), keep, framed, mid, out_w, out_h, tighten)
         shots.append(Shot(start, end, kind, cam, finish, subject.character_id))
     return shots
 

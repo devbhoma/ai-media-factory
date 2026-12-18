@@ -223,3 +223,21 @@ def test_magic_pencil_is_a_drawable_story_prop():
     placed = _place_prop_for_scene("pencil", [actor], {}, text)
     assert placed["kind"] == "pencil" and placed["label"] == "magic pencil"
     assert placed["from_x"] > 0.4  # in front of the holder, not behind
+
+
+def test_top_captions_keep_heads_below_them():
+    from app.modules.video_rendering.shots import CAPTION_CLEAR, HEAD_UNITS, STAGE_FACTOR, UNIT, VIEW_FACTOR
+
+    big = [a.model_copy(update={"scale": 1.9}) for a in ACTORS]
+    plain = plan_shots(_scene(duration=12.0), big, 360, 30, 1080, 1920, establishing=WIDE)
+    clear = plan_shots(_scene(duration=12.0), big, 360, 30, 1080, 1920, establishing=WIDE, captions_top=True)
+    assert [s.kind for s in plain] == [s.kind for s in clear]
+    unit = min(1080, 1920) * STAGE_FACTOR * UNIT * 1.9 / (1920 * STAGE_FACTOR)
+    for shot in clear:
+        view_h = min(1.0, VIEW_FACTOR / STAGE_FACTOR / shot.begin.zoom)
+        top = shot.begin.y - view_h / 2
+        head = 0.7 - HEAD_UNITS * unit
+        assert (head - top) / view_h >= CAPTION_CLEAR - 1e-6
+    # A tight shot is raised; nothing is moved down.
+    assert any(c.begin.y < p.begin.y for c, p in zip(clear, plain))
+    assert all(c.begin.y <= p.begin.y for c, p in zip(clear, plain))
