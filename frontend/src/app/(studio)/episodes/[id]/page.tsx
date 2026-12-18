@@ -199,6 +199,13 @@ export default function EpisodePage() {
             ) : null}
             {episode.error ? <Banner tone="bad">{episode.error}</Banner> : null}
             {episode.has_video ? <EpisodeVideo episodeId={episode.id} version={episode.render_started_at || ""} /> : null}
+            {episode.video_cleared ? (
+              <p className="text-sm text-muted">
+                {episode.youtube_video_id
+                  ? "This video was removed from this computer to save space. It is on YouTube and in the Google Drive backup folder."
+                  : "This video was removed from this computer after it was rejected."}
+              </p>
+            ) : null}
             <Link className="inline-block rounded-full bg-ink px-4 py-2 text-sm text-paper" href={`/production/${episode.id}`}>
               {episode.state === "qc_passed" ? "Watch & publish" : "Open the video"}
             </Link>

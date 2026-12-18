@@ -245,7 +245,7 @@ export default function ProductionDetailPage() {
             <video className="aspect-[9/16] w-full" controls src={videoUrl} />
           ) : (
             <div className="grid aspect-[9/16] place-items-center p-4 text-center text-sm text-[#d7cbb8]">
-              {previewError || (rendering || starting ? "The preview will appear here after rendering." : hasPreview ? "Loading preview…" : "No preview yet")}
+              {previewError || (rendering || starting ? "The preview will appear here after rendering." : hasPreview ? "Loading preview…" : episode.video_cleared ? (episode.youtube_video_id ? "Removed from this computer to save space. Watch it on YouTube or in the Google Drive backup." : "Removed from this computer after it was rejected.") : "No preview yet")}
             </div>
           )}
         </div>

@@ -43,7 +43,7 @@ from app.modules.channels.service import (
 )
 from app.modules.content_planning.service import accept_topic, add_topic, calendar, dismiss_topic, enrich_topics
 from app.modules.costs.service import cost_summary
-from app.modules.publishing.oauth import authorization_url, build_flow, read_oauth_state, save_token
+from app.modules.publishing.oauth import authorization_url, build_flow, read_any_oauth_state, save_token
 from app.modules.publishing.service import (
     get_publish_progress,
     get_publish_settings,
@@ -707,14 +707,24 @@ def youtube_callback(code: str | None = None, state: str | None = None, error: s
     settings = get_settings()
     if error:
         return RedirectResponse(f"{settings.frontend_origin}/settings?youtube=error")
+    kind = "yt"
     try:
-        channel_id = uuid.UUID(read_oauth_state(state or ""))
+        kind, raw_channel = read_any_oauth_state(state or "")
+        channel_id = uuid.UUID(raw_channel)
+        if kind == "gd":
+            from app.modules.ops.drive_backup import DRIVE_SCOPES, save_drive_token
+
+            flow = build_flow(DRIVE_SCOPES)
+            flow.fetch_token(code=code)
+            save_drive_token(db, channel_id, flow.credentials)
+            return RedirectResponse(f"{settings.frontend_origin}/settings?drive=connected")
         flow = build_flow()
         flow.fetch_token(code=code)
         save_token(db, channel_id, flow.credentials)
     except Exception:
-        logging.getLogger(__name__).exception("YouTube OAuth callback failed")
-        return RedirectResponse(f"{settings.frontend_origin}/settings?youtube=error")
+        logging.getLogger(__name__).exception("Google OAuth callback failed")
+        flag = "drive" if kind == "gd" else "youtube"
+        return RedirectResponse(f"{settings.frontend_origin}/settings?{flag}=error")
     return RedirectResponse(f"{settings.frontend_origin}/settings?youtube=connected")
 
 

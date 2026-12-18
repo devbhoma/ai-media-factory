@@ -7,6 +7,7 @@ import { Banner, PageHeader, PrimaryButton } from "@/components/Shell";
 import { api, startYoutubeOAuth } from "@/lib/api";
 
 import { ChannelTabs } from "@/components/ChannelTabs";
+import { DriveBackupCard } from "@/components/DriveBackupCard";
 type Settings = {
   name: string;
   language: "en" | "hi";
@@ -340,6 +341,7 @@ function SettingsForm() {
           </button>
         </div>
       </form>
+      <DriveBackupCard flag={params.get("drive")} />
     </div>
   );
 }

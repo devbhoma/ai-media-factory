@@ -35,7 +35,7 @@ def require_google_settings() -> None:
     os.environ["OAUTHLIB_RELAX_TOKEN_SCOPE"] = "1"
 
 
-def build_flow() -> Flow:
+def build_flow(scopes: list[str] | None = None) -> Flow:
     require_google_settings()
     settings = get_settings()
     return Flow.from_client_config(
@@ -48,7 +48,7 @@ def build_flow() -> Flow:
                 "redirect_uris": [settings.youtube_redirect_uri],
             }
         },
-        scopes=YOUTUBE_SCOPES,
+        scopes=scopes or YOUTUBE_SCOPES,
         redirect_uri=settings.youtube_redirect_uri,
         autogenerate_code_verifier=False,
     )
@@ -66,10 +66,19 @@ def authorization_url(channel_id: str) -> str:
 
 
 def read_oauth_state(state: str) -> str:
-    subject = read_token(state or "", get_settings().auth_secret)
-    if not subject or not subject.startswith("yt:"):
+    kind, channel_id = read_any_oauth_state(state)
+    if kind != "yt":
         raise AppError("YouTube connection expired. Start it again from Settings.", 400)
-    return subject.split(":", 1)[1]
+    return channel_id
+
+
+def read_any_oauth_state(state: str) -> tuple[str, str]:
+    """("yt" or "gd", channel id). Google Drive reuses the YouTube redirect, so the state says which."""
+    subject = read_token(state or "", get_settings().auth_secret)
+    if not subject or subject.split(":", 1)[0] not in ("yt", "gd") or ":" not in subject:
+        raise AppError("Google connection expired. Start it again from Settings.", 400)
+    kind, channel_id = subject.split(":", 1)
+    return kind, channel_id
 
 
 def save_token(db, channel_id, credentials: Credentials) -> OAuthCredential:

@@ -93,6 +93,10 @@ class Settings(BaseSettings):
     youtube_daily_uploads: int = 100
     # After a video is published, drop its intermediate audio and scene images after this many days.
     published_asset_retention_days: int = 14
+    # Days a public video stays on disk after its Drive backup is confirmed.
+    local_video_keep_days: int = 3
+    # Days the video of a rejected episode stays on disk before it is deleted (no backup).
+    rejected_video_keep_days: int = 7
     # Hard ceilings for Celery tasks (seconds); the sweeper recovers anything that dies silently.
     render_task_time_limit_s: int = 2700
     llm_task_time_limit_s: int = 1200

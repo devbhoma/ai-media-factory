@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from sqlalchemy import select
 
 from app.core.time import iso
@@ -142,6 +144,7 @@ def draft_run_out(run: ScriptDraftRun) -> dict:
 
 
 def episode_out(episode: Episode, title: str | None = None) -> dict:
+    video_on_disk = bool(episode.video_path) and Path(episode.video_path).is_file()
     return {
         "id": str(episode.id),
         "script_id": str(episode.script_id),
@@ -160,7 +163,9 @@ def episode_out(episode: Episode, title: str | None = None) -> dict:
         "render_progress": episode.render_progress,
         "render_retry_at": iso(render_retry_at(episode)),
         "created_at": iso(episode.created_at),
-        "has_video": bool(episode.video_path),
+        "has_video": video_on_disk,
+        # Backed up to Drive and removed from this computer, or deleted after a rejection.
+        "video_cleared": bool(episode.video_path) and not video_on_disk,
         "has_thumbnail": bool(episode.thumbnail_path),
         "has_captions": bool(episode.caption_path),
     }

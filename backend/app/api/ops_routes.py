@@ -69,6 +69,31 @@ class BulkTopicsBody(BaseModel):
     action: Literal["accept", "dismiss", "restore"]
 
 
+@router.get("/drive/status")
+def drive_status(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    from app.modules.ops.drive_backup import backup_status
+
+    return backup_status(db, current_channel(db))
+
+
+@router.get("/drive/oauth/start")
+def drive_start(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    from app.modules.ops.drive_backup import drive_authorization_url
+
+    return {"authorization_url": drive_authorization_url(str(current_channel(db).id))}
+
+
+@router.post("/drive/backup")
+def drive_backup_now(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """Back this channel's published videos up now, then clear what is safe to clear."""
+    from app.modules.ops.drive_backup import backup_channel_videos, backup_status, clear_local_videos
+
+    channel = current_channel(db)
+    result = backup_channel_videos(db, channel)
+    result.update(clear_local_videos(db, channel.id))
+    return {**result, "status": backup_status(db, channel)}
+
+
 @router.get("/inbox")
 def get_inbox(db=Depends(get_db), _user: str = Depends(get_current_user)):
     from app.modules.autopilot.inbox import build_inbox

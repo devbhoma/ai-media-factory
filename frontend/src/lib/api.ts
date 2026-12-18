@@ -667,6 +667,7 @@ export type Episode = {
   render_retry_at: string | null;
   created_at: string | null;
   has_video: boolean;
+  video_cleared?: boolean;
   has_thumbnail: boolean;
   has_captions: boolean;
 };
@@ -1079,3 +1080,17 @@ export type NewVideoStatus = {
 /** One line of the review checklist on the video page. */
 export type ReviewCheck = { key: string; label: string; status: "pass" | "warn" | "fail"; detail: string; fix: string };
 export type ReviewSummary = { verdict: "ready" | "check" | "fix"; checks: ReviewCheck[] };
+
+export type DriveStatus = {
+  connected: boolean;
+  videos_on_disk: number;
+  disk_mb: number;
+  backed_up: number;
+  keep_days: number;
+  rejected_keep_days: number;
+};
+
+export const startDriveOAuth = async () => {
+  const row = await api<{ authorization_url: string }>("/api/drive/oauth/start");
+  window.location.href = row.authorization_url;
+};

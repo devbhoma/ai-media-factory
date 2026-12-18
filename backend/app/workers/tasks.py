@@ -197,6 +197,18 @@ def prune_published_assets_task() -> dict:
         db.close()
 
 
+@celery_app.task(name="app.workers.tasks.drive_backup_task")
+def drive_backup_task() -> dict:
+    from app.modules.ops.drive_backup import backup_and_clear_all
+
+    init_engine()
+    db = get_session()
+    try:
+        return backup_and_clear_all(db)
+    finally:
+        db.close()
+
+
 @celery_app.task(name="app.workers.tasks.backup_database_task")
 def backup_database_task() -> dict:
     from app.modules.ops.backup import backup_database
