@@ -590,7 +590,8 @@ def _execute_upload(
     job.detail = warning
     episode.youtube_video_id = video_id
     episode.state = _episode_state_for(privacy)
-    episode.published_at = utcnow()
+    # A scheduled video goes out at its slot; analytics windows and clean-up count from then.
+    episode.published_at = publish_at if privacy == "scheduled" and publish_at else utcnow()
     record_usage(
         db,
         channel_id=channel.id,

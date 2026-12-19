@@ -12,6 +12,7 @@ from app.modules.analytics.recommendations import Performance, build_recommendat
 from app.modules.channels.service import current_channel
 from app.modules.costs.service import record_usage
 from app.modules.publishing.oauth import load_credentials
+from app.modules.publishing.status_sync import apply_youtube_privacy
 from app.realtime import EventType, build_event, publish_event
 
 logger = logging.getLogger(__name__)
@@ -213,6 +214,7 @@ def refresh_live_stats(db, channel_id, episodes: list[Episode], stats_client, mo
         row.end_date = as_utc(moment).date()
         row.captured_at = moment
         row.metrics = counters
+        apply_youtube_privacy(db, episode, counters.get("privacy") or "", moment)
         updated += 1
     db.flush()
     return updated

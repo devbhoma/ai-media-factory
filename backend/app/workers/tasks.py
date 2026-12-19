@@ -120,6 +120,30 @@ def retry_waiting_uploads_task() -> None:
         db.close()
 
 
+@celery_app.task(name="app.workers.tasks.sync_publish_status_task")
+def sync_publish_status_task() -> None:
+    """Scheduled uploads that YouTube has made public (or the owner changed in Studio) show as such."""
+    from app.modules.publishing.status_sync import sync_publish_status
+
+    init_engine()
+    db = get_session()
+    try:
+        for channel_id in db.scalars(select(Channel.id)).all():
+            try:
+                channel = bind_channel_id(db, channel_id)
+                if channel is not None:
+                    out = sync_publish_status(db, channel)
+                    if out["changed"]:
+                        logger.info("Publish status: %d videos changed for channel %s", out["changed"], channel_id)
+            except Exception:
+                logger.exception("publish status sync failed for channel %s", channel_id)
+                db.rollback()
+            finally:
+                unbind(db)
+    finally:
+        db.close()
+
+
 @celery_app.task(
     name="app.workers.tasks.generate_stories_task",
     soft_time_limit=_settings.llm_task_time_limit_s,

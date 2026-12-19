@@ -8,6 +8,7 @@ a render passes QC, unless something needs a human (doubtful fact claims, QC war
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from sqlalchemy import select
 
@@ -32,15 +33,20 @@ def _slot_times(slots: list[str]) -> list[tuple[int, int]]:
 
 
 def taken_slots(db, channel_id: uuid.UUID, since: datetime) -> list[datetime]:
+    """Slots held by a job: booked, uploading, uploaded, or waiting out YouTube's daily upload limit."""
+
+    from app.modules.publishing.upload_queue import WAITING, is_upload_limit
+
     rows = db.scalars(
-        select(PublishingJob.scheduled_for).where(
+        select(PublishingJob).where(
             PublishingJob.channel_id == channel_id,
             PublishingJob.scheduled_for.is_not(None),
             PublishingJob.scheduled_for >= since - SLOT_TOLERANCE,
-            PublishingJob.status.in_(("pending", "uploading", "uploaded")),
+            PublishingJob.status.in_(("pending", "uploading", "uploaded", WAITING, "failed")),
         )
     ).all()
-    return [as_utc(row) for row in rows if row is not None]
+    return [as_utc(job.scheduled_for) for job in rows
+            if job.status != "failed" or is_upload_limit(job.error)]
 
 
 def next_publish_slot(db, channel: Channel, now: datetime | None = None, *, skip: int = 0) -> datetime:
@@ -102,8 +108,13 @@ def release_episode(
     tags: list[str] | None = None,
     category_id: str | None = None,
     actor: str = "operator",
+    override_reason: str | None = None,
 ) -> PublishingJob:
-    """Approve a QC-passed video and start its upload in one step."""
+    """Approve a QC-passed video and start its upload in one step.
+
+    override_reason lets the operator publish a video that failed the automatic checks (for example a
+    false alarm); the reason is kept on the episode next to the failures it overrode.
+    """
 
     from app.modules.publishing.service import start_publish_episode
     from app.modules.video_rendering.service import approve_for_upload
@@ -113,7 +124,9 @@ def release_episode(
         raise AppError("Episode not found", 404)
     channel = db.get(Channel, episode.channel_id)
     settings = channel_automation(channel)
-    if episode.state == "qc_passed":
+    if episode.state == "qc_failed" and override_reason is not None and actor == "operator":
+        _override_failed_checks(db, episode, override_reason)
+    elif episode.state == "qc_passed":
         approve_for_upload(db, episode.id)
         db.refresh(episode)
     elif episode.state != "approved_for_upload":
@@ -130,6 +143,52 @@ def release_episode(
     job.detail = job.detail or (f"Released by {actor}")
     db.commit()
     return job
+
+
+def _override_failed_checks(db, episode: Episode, reason: str) -> None:
+    reason = (reason or "").strip()
+    if not reason:
+        raise AppError("Say why this video should go out despite the failed checks", 422)
+    if not episode.video_path or not Path(episode.video_path).is_file():
+        raise AppError("This video has no rendered file to publish; render it again first", 409)
+    report = dict(episode.qc_report or {})
+    report["owner_override"] = {"at": iso(utcnow()), "reason": reason[:500],
+                                "overridden": list(report.get("failures") or [])}
+    episode.qc_report = report
+    episode.state = "approved_for_upload"
+    db.commit()
+    db.refresh(episode)
+
+
+def ready_to_publish(db, channel: Channel) -> list[dict]:
+    """Finished videos that are not booked yet: passed checks, or failed them but still have a video file."""
+
+    from app.modules.publishing.upload_queue import WAITING, is_upload_limit
+
+    booked = {job.episode_id for job in db.scalars(select(PublishingJob).where(
+        PublishingJob.channel_id == channel.id,
+        PublishingJob.status.in_(("pending", "uploading", "uploaded", WAITING, "failed")),
+    )).all() if job.status != "failed" or is_upload_limit(job.error)}
+    rows = db.scalars(select(Episode).where(
+        Episode.channel_id == channel.id,
+        Episode.state.in_(("qc_passed", "approved_for_upload", "qc_failed")),
+    ).order_by(Episode.updated_at.desc())).all()
+    out = []
+    for episode in rows:
+        if episode.id in booked or not episode.video_path or not Path(episode.video_path).is_file():
+            continue
+        script = db.get(Script, episode.script_id)
+        report = episode.qc_report or {}
+        out.append({
+            "episode_id": str(episode.id),
+            "title": script.title if script else None,
+            "state": episode.state,
+            "duration_seconds": episode.duration_seconds,
+            "passed_checks": episode.state != "qc_failed",
+            "failures": [] if episode.state != "qc_failed" else [str(item) for item in report.get("failures") or []][:5],
+            "updated_at": iso(episode.updated_at),
+        })
+    return out
 
 
 def _mark_operator_review(db, episode: Episode) -> None:

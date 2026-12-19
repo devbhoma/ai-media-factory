@@ -58,6 +58,8 @@ class ReleaseBody(BaseModel):
     description: str | None = Field(default=None, max_length=5000)
     tags: list[str] | None = None
     category_id: str | None = None
+    # Publish a video that failed the automatic checks; the reason is kept on the episode.
+    override_reason: str | None = Field(default=None, max_length=500)
 
 
 class BulkReleaseBody(BaseModel):
@@ -120,6 +122,7 @@ def post_release(episode_id: uuid.UUID, body: ReleaseBody | None = None, db=Depe
     job = release_episode(
         db, episode_id, privacy=body.privacy, publish_at=body.publish_at, title=body.title,
         description=body.description, tags=body.tags, category_id=body.category_id,
+        override_reason=body.override_reason,
     )
     return job_out(job)
 
@@ -243,4 +246,21 @@ def get_schedule(days: int = 30, db=Depends(get_db), _user: str = Depends(get_cu
         if slot > now + timedelta(days=days):
             break
         free.append(iso(slot))
-    return {"entries": entries, "free_slots": free, "slots_ist": channel_automation(channel).publish_slots_ist}
+    from app.modules.autopilot.release import ready_to_publish
+
+    return {"entries": entries, "free_slots": free, "slots_ist": channel_automation(channel).publish_slots_ist,
+            "ready": ready_to_publish(db, channel)}
+
+
+@router.post("/schedule/sync")
+def post_schedule_sync(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """Ask YouTube which uploads are public now (slot reached, or changed in YouTube Studio)."""
+
+    from app.modules.publishing.status_sync import sync_publish_status
+
+    try:
+        return sync_publish_status(db, current_channel(db), only_scheduled=False)
+    except AppError:
+        raise
+    except Exception as exc:
+        raise AppError(f"Could not check YouTube: {exc}", 502) from exc

@@ -2,8 +2,16 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Banner, EmptyState, GhostButton, PageHeader, StatusBadge } from "@/components/Shell";
-import { getSchedule, Schedule, ScheduleEntry } from "@/lib/api";
+import { Banner, EmptyState, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
+import {
+  getSchedule,
+  ReadyVideo,
+  releaseEpisode,
+  releaseEpisodes,
+  Schedule,
+  ScheduleEntry,
+  syncSchedule,
+} from "@/lib/api";
 import { formatIST, formatISTDay, formatISTTime, istDayKey, privacyLabel, publishStatusLabel, Tone } from "@/lib/labels";
 import { useRealtimeEvent, useRealtimeReconnect } from "@/lib/realtime";
 
@@ -18,11 +26,94 @@ function statusTone(status: string): Tone {
 
 const RANGES = [7, 14, 30, 60];
 
+function errorText(err: unknown, fallback: string) {
+  return err instanceof Error ? err.message : fallback;
+}
+
+function ReadyRow({
+  video,
+  busy,
+  onBook,
+  onOverride,
+}: {
+  video: ReadyVideo;
+  busy: boolean;
+  onBook: () => void;
+  onOverride: (reason: string) => void;
+}) {
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  return (
+    <li className="rounded-2xl border border-line bg-card/70 px-3 py-2.5 text-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <Link className="min-w-0 flex-1 truncate font-medium hover:underline" href={`/production/${video.episode_id}`}>
+          {video.title || "Untitled video"}
+        </Link>
+        {video.duration_seconds ? <span className="text-xs text-muted">{Math.round(video.duration_seconds)} s</span> : null}
+        {video.passed_checks ? (
+          <>
+            <StatusBadge tone="good">Passed checks</StatusBadge>
+            <PrimaryButton className="px-3 py-1.5 text-xs" disabled={busy} onClick={onBook}>
+              Book next slot
+            </PrimaryButton>
+          </>
+        ) : (
+          <>
+            <StatusBadge tone="bad">Failed checks</StatusBadge>
+            {!asking ? (
+              <GhostButton className="px-3 py-1.5 text-xs" disabled={busy} onClick={() => setAsking(true)}>
+                Publish anyway…
+              </GhostButton>
+            ) : null}
+          </>
+        )}
+      </div>
+      {!video.passed_checks && video.failures.length ? (
+        <ul className="mt-1.5 list-disc pl-5 text-xs text-muted">
+          {video.failures.map((failure) => (
+            <li key={failure}>{failure}</li>
+          ))}
+        </ul>
+      ) : null}
+      {asking ? (
+        <form
+          className="mt-2 flex flex-wrap items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (reason.trim()) onOverride(reason.trim());
+          }}
+        >
+          <label className="sr-only" htmlFor={`reason-${video.episode_id}`}>
+            Why should this video go out despite the failed checks?
+          </label>
+          <input
+            id={`reason-${video.episode_id}`}
+            className="min-w-0 flex-1 rounded-full border border-line bg-white px-3 py-1.5 text-xs"
+            placeholder="Why is it fine to publish? e.g. I watched it, the boat warning is wrong"
+            value={reason}
+            maxLength={500}
+            onChange={(event) => setReason(event.target.value)}
+            autoFocus
+          />
+          <PrimaryButton type="submit" className="px-3 py-1.5 text-xs" disabled={busy || !reason.trim()}>
+            Book next slot
+          </PrimaryButton>
+          <GhostButton type="button" className="px-3 py-1.5 text-xs" onClick={() => setAsking(false)}>
+            Cancel
+          </GhostButton>
+        </form>
+      ) : null}
+    </li>
+  );
+}
+
 export default function CalendarPage() {
   const [schedule, setSchedule] = useState<Schedule | null>(null);
   const [days, setDays] = useState(30);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState("");
 
   const load = useCallback(async () => {
     setError("");
@@ -39,6 +130,49 @@ export default function CalendarPage() {
     setLoading(true);
     load();
   }, [load]);
+
+  const act = useCallback(
+    async (key: string, work: () => Promise<string>) => {
+      setBusy(key);
+      setError("");
+      setNotice("");
+      try {
+        setNotice(await work());
+      } catch (err) {
+        setError(errorText(err, "That did not work"));
+      } finally {
+        setBusy("");
+        load();
+      }
+    },
+    [load],
+  );
+
+  const book = (video: ReadyVideo, override_reason?: string) =>
+    act(video.episode_id, async () => {
+      const job = await releaseEpisode(video.episode_id, override_reason ? { override_reason } : {});
+      return job.scheduled_for
+        ? `“${video.title || "Video"}” is uploading and goes public ${formatIST(job.scheduled_for)}.`
+        : `“${video.title || "Video"}” is uploading.`;
+    });
+
+  const bookAll = (videos: ReadyVideo[]) =>
+    act("all", async () => {
+      const { results } = await releaseEpisodes(videos.map((video) => video.episode_id));
+      const ok = results.filter((row) => row.ok).length;
+      const failed = results.filter((row) => !row.ok);
+      return failed.length
+        ? `${ok} booked, one per slot. ${failed.length} could not be booked: ${failed.map((row) => row.error).join("; ")}`
+        : `${ok} videos booked, one per slot. Extra uploads wait for YouTube's daily limit and keep their slots.`;
+    });
+
+  const refreshFromYouTube = () =>
+    act("sync", async () => {
+      const out = await syncSchedule();
+      return out.changed
+        ? `${out.changed} video${out.changed === 1 ? "" : "s"} updated from YouTube.`
+        : "Everything matches YouTube.";
+    });
 
   useRealtimeEvent(["publish.completed", "publish.failed", "publish.started"] as const, () => {
     load();
@@ -110,7 +244,42 @@ export default function CalendarPage() {
           </button>
         </Banner>
       ) : null}
+      {notice ? <Banner tone="good">{notice}</Banner> : null}
       {loading && !schedule ? <p role="status" className="text-muted">Loading the schedule…</p> : null}
+
+      {schedule?.ready?.length ? (
+        <section className="desk-card mb-5 p-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-2xl">Ready to publish ({schedule.ready.length})</h2>
+              <p className="text-xs text-muted">
+                Booking uploads the video now as scheduled; YouTube makes it public at the slot, even if this computer is
+                asleep.
+              </p>
+            </div>
+            {schedule.ready.filter((video) => video.passed_checks).length > 1 ? (
+              <PrimaryButton
+                className="px-3 py-1.5 text-xs"
+                disabled={!!busy}
+                onClick={() => bookAll(schedule.ready!.filter((video) => video.passed_checks))}
+              >
+                Book all that passed (one per slot)
+              </PrimaryButton>
+            ) : null}
+          </div>
+          <ul className="space-y-2">
+            {schedule.ready.map((video) => (
+              <ReadyRow
+                key={video.episode_id}
+                video={video}
+                busy={busy === video.episode_id || busy === "all"}
+                onBook={() => book(video)}
+                onOverride={(reason) => book(video, reason)}
+              />
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {schedule ? (
         <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
@@ -156,8 +325,8 @@ export default function CalendarPage() {
           <section>
             <div className="mb-2 flex items-center justify-between gap-2">
               <h2 className="font-display text-2xl">Recent</h2>
-              <GhostButton className="px-3 py-1.5 text-xs" onClick={() => load()}>
-                Refresh
+              <GhostButton className="px-3 py-1.5 text-xs" disabled={busy === "sync"} onClick={refreshFromYouTube}>
+                {busy === "sync" ? "Checking YouTube…" : "Refresh from YouTube"}
               </GhostButton>
             </div>
             <div className="desk-card p-4">

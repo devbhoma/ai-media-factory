@@ -976,7 +976,22 @@ export type ScheduleEntry = {
   youtube_video_id: string | null;
 };
 
-export type Schedule = { entries: ScheduleEntry[]; free_slots: string[]; slots_ist: string[] };
+export type ReadyVideo = {
+  episode_id: string;
+  title: string | null;
+  state: string;
+  duration_seconds: number | null;
+  passed_checks: boolean;
+  failures: string[];
+  updated_at: string | null;
+};
+
+export type Schedule = {
+  entries: ScheduleEntry[];
+  free_slots: string[];
+  slots_ist: string[];
+  ready?: ReadyVideo[];
+};
 
 export type ReleaseOptions = {
   privacy?: PublishPrivacy;
@@ -984,6 +999,8 @@ export type ReleaseOptions = {
   title?: string;
   description?: string;
   tags?: string[];
+  /** Publish a video that failed the automatic checks; the reason is kept on the episode. */
+  override_reason?: string;
 };
 
 export type BulkResult = { id: string; ok: boolean; scheduled_for?: string | null; error?: string };
@@ -991,6 +1008,8 @@ export type BulkResult = { id: string; ok: boolean; scheduled_for?: string | nul
 export const getInbox = () => api<Inbox>("/api/inbox");
 export const getOpsStatus = () => api<OpsStatus>("/api/ops/status");
 export const getSchedule = (days = 30) => api<Schedule>(`/api/schedule?days=${days}`);
+export const syncSchedule = () =>
+  api<{ checked: number; changed: number }>("/api/schedule/sync", { method: "POST" });
 export const getNextSlot = () => api<{ next_slot: string | null }>("/api/autopilot/next-slot");
 export const getAutomationSettings = () => api<AutomationSettingsView>("/api/automation/settings");
 

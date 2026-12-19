@@ -4,7 +4,8 @@ YouTube caps how many videos a channel may upload in a rolling day ("uploadLimit
 upload is not a failure the operator must fix: the job waits ("waiting_limit") and the hourly sweep
 retries it once RETRY_AFTER has passed since the last try, never starting more than
 DAILY_UPLOADS uploads per IST day for the channel. Jobs that failed this way before the queue existed
-(status "failed" with the limit in their error) are picked up too.
+(status "failed" with the limit in their error) are picked up too. A scheduled video keeps its slot while it
+waits; if the slot passes first, it moves to the next free slot.
 """
 
 from __future__ import annotations
@@ -59,6 +60,7 @@ def waiting_jobs(db, channel_id) -> list[PublishingJob]:
 def retry_waiting_uploads(db, channel: Channel, now: datetime | None = None, *, starter=None) -> list[str]:
     """Start the uploads that are due; returns the episode ids started."""
 
+    from app.modules.autopilot.release import next_publish_slot
     from app.modules.publishing.service import start_publish_episode
 
     starter = starter or start_publish_episode
@@ -76,7 +78,13 @@ def retry_waiting_uploads(db, channel: Channel, now: datetime | None = None, *, 
         publish_at = as_utc(job.scheduled_for) if job.scheduled_for else None
         privacy = job.privacy
         if privacy == "scheduled" and (publish_at is None or publish_at <= now + timedelta(minutes=20)):
-            privacy, publish_at = "public", None  # the planned time has passed: publish on upload
+            # Its slot passed while it waited: take the next free slot rather than going out at a random hour.
+            job.scheduled_for = None
+            db.commit()
+            try:
+                publish_at = next_publish_slot(db, channel, now)
+            except Exception:
+                privacy, publish_at = "public", None  # no free slot configured: publish on upload
         try:
             starter(db, episode.id, privacy=privacy, publish_at=publish_at)
         except Exception as exc:  # one bad video must not hold up the rest
