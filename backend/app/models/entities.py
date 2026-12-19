@@ -573,6 +573,23 @@ class VideoAnalytics(Base):
     metrics: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
+class ChannelStatsDaily(Base):
+    """The channel's YouTube totals once a day, so growth can be measured week over week."""
+
+    __tablename__ = "channel_stats_daily"
+    __table_args__ = (UniqueConstraint("channel_id", "day", name="uq_channel_stats_day"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), index=True
+    )
+    day: Mapped[date] = mapped_column(Date)
+    subscribers: Mapped[int] = mapped_column(Integer, default=0)
+    views: Mapped[int] = mapped_column(Integer, default=0)
+    videos: Mapped[int] = mapped_column(Integer, default=0)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 class AIRecommendation(Base):
     __tablename__ = "ai_recommendations"
 

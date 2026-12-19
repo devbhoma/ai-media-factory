@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
 import { Tabs } from "@/components/content";
+import { GrowthCard } from "@/components/GrowthCard";
 import { api, InsightReport, Rollup } from "@/lib/api";
 import { formatIST } from "@/lib/labels";
 import { useRealtimeEvent, useRealtimeReconnect } from "@/lib/realtime";
@@ -156,6 +157,8 @@ export default function AnalyticsPage() {
           </Banner>
         )
       ) : null}
+
+      <GrowthCard />
 
       <div className="mb-4 grid gap-3 sm:grid-cols-4">
         <Tile label="Videos with data" value={fmt(baseline?.videos)} />

@@ -120,6 +120,27 @@ def retry_waiting_uploads_task() -> None:
         db.close()
 
 
+def _snapshot_once_a_day(db, channel) -> None:
+    """Today's subscribers and views for the growth report; skipped once today's row is a few hours old."""
+    from datetime import timedelta
+
+    from app.core.time import as_utc, utcnow
+    from app.models import ChannelStatsDaily, Episode
+    from app.modules.analytics.growth import _today, snapshot_channel
+
+    if not db.scalar(select(Episode.id).where(Episode.channel_id == channel.id, Episode.youtube_video_id.is_not(None)).limit(1)):
+        return  # nothing on YouTube yet (or not connected)
+    row = db.scalars(select(ChannelStatsDaily).where(
+        ChannelStatsDaily.channel_id == channel.id, ChannelStatsDaily.day == _today())).first()
+    if row is not None and as_utc(row.captured_at) > utcnow() - timedelta(hours=6):
+        return
+    try:
+        snapshot_channel(db, channel)
+    except Exception:
+        logger.exception("channel snapshot failed for %s", channel.id)
+        db.rollback()
+
+
 @celery_app.task(name="app.workers.tasks.sync_publish_status_task")
 def sync_publish_status_task() -> None:
     """Scheduled uploads that YouTube has made public (or the owner changed in Studio) show as such."""
@@ -135,6 +156,7 @@ def sync_publish_status_task() -> None:
                     out = sync_publish_status(db, channel)
                     if out["changed"]:
                         logger.info("Publish status: %d videos changed for channel %s", out["changed"], channel_id)
+                    _snapshot_once_a_day(db, channel)
             except Exception:
                 logger.exception("publish status sync failed for channel %s", channel_id)
                 db.rollback()

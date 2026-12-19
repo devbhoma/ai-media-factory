@@ -81,6 +81,18 @@ class YouTubeStatsClient:
     def __init__(self, credentials):
         self._service = build("youtube", "v3", credentials=credentials, cache_discovery=False, static_discovery=True)
 
+    def channel_totals(self) -> dict:
+        """Subscribers, views and public videos of the signed-in channel (one request, one unit)."""
+        response = self._service.channels().list(part="statistics", mine=True).execute()
+        items = response.get("items") or []
+        stats = (items[0].get("statistics") or {}) if items else {}
+        return {
+            "subscribers": _int(stats.get("subscriberCount")),
+            "views": _int(stats.get("viewCount")),
+            "videos": _int(stats.get("videoCount")),
+            "hidden_subscribers": bool(stats.get("hiddenSubscriberCount")),
+        }
+
     def statistics(self, video_ids: list[str]) -> tuple[dict[str, dict], int]:
         """Returns ({video_id: counters}, requests made). Videos YouTube no longer returns are absent."""
         found: dict[str, dict] = {}

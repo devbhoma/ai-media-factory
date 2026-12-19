@@ -32,6 +32,7 @@ from app.models.entities import (
     TrendSource,
     User,
     VideoAnalytics,
+    ChannelStatsDaily,
     Workspace,
     WorkspaceSecret,
 )
@@ -70,6 +71,7 @@ __all__ = [
     "TrendSource",
     "User",
     "VideoAnalytics",
+    "ChannelStatsDaily",
     "Workspace",
     "WorkspaceSecret",
 ]

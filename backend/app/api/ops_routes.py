@@ -252,6 +252,31 @@ def get_schedule(days: int = 30, db=Depends(get_db), _user: str = Depends(get_cu
             "ready": ready_to_publish(db, channel)}
 
 
+@router.get("/growth")
+def get_growth(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """Weekly growth report from stored data (no YouTube calls)."""
+
+    from app.modules.analytics.growth import growth_report
+
+    return growth_report(db, current_channel(db))
+
+
+@router.post("/growth/refresh")
+def post_growth_refresh(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """Fetch today's subscribers and views from YouTube now, then return the report."""
+
+    from app.modules.analytics.growth import growth_report, snapshot_channel
+
+    channel = current_channel(db)
+    try:
+        snapshot_channel(db, channel)
+    except AppError:
+        raise
+    except Exception as exc:
+        raise AppError(f"Could not read the channel's totals from YouTube: {exc}", 502) from exc
+    return growth_report(db, channel)
+
+
 @router.post("/schedule/sync")
 def post_schedule_sync(db=Depends(get_db), _user: str = Depends(get_current_user)):
     """Ask YouTube which uploads are public now (slot reached, or changed in YouTube Studio)."""

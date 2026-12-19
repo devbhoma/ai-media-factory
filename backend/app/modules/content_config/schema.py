@@ -146,6 +146,12 @@ class ChannelAutomation(BaseModel):
     # "review" = every video with fact claims waits for you; "off" = trust the script.
     fact_check: Literal["llm", "review", "off"] = "llm"
     monthly_budget_usd: float = Field(default=0, ge=0, le=100000)
+    # Growth plan the weekly report measures against (all optional).
+    plan_start: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    plan_series_id: str | None = None
+    plan_episode_target: int = Field(default=30, ge=1, le=1000)
+    plan_subscriber_target: int = Field(default=300, ge=1, le=10_000_000)
+    plan_hit_views: int = Field(default=10_000, ge=1, le=1_000_000_000)
 
     @field_validator("publish_slots_ist")
     @classmethod
