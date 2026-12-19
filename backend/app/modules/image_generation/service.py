@@ -290,6 +290,17 @@ class IllustratedImages:
                 message = str(exc).lower()
                 if "quota" in message or "429" in message:
                     IllustratedImages._blocked_until[self._key_id] = time.monotonic() + self.QUOTA_REST_S
+                elif "no picture" in message:
+                    # Gemini sometimes answers with nothing, most often for a prompt with reference pictures:
+                    # one more try without them, then the other illustrators below, not a failed video.
+                    logger.warning("%s; trying again", exc)
+                    try:
+                        raw = self._gemini(styled, size, [] if references else references or [])
+                        _fit_and_save(raw, out_path, size)
+                        self.last_source = "gemini"
+                        return self.cost
+                    except RuntimeError as again:
+                        logger.warning("Gemini gave no picture twice, using another illustrator: %s", again)
                 else:
                     raise
         from app.modules.image_generation.local import LocalImages, local_available
@@ -330,13 +341,18 @@ class IllustratedImages:
             raise RuntimeError(f"429 quota: {response.text[:240]}")
         if response.status_code >= 400:
             raise RuntimeError(f"Gemini image failed ({response.status_code}): {response.text[:240]}")
-        parts = ((response.json().get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+        body = response.json()
+        candidate = (body.get("candidates") or [{}])[0]
+        parts = (candidate.get("content") or {}).get("parts") or []
         for part in parts:
             inline = part.get("inlineData") or part.get("inline_data") or {}
             data = inline.get("data")
             if data:
                 return base64.b64decode(data)
-        raise RuntimeError("Gemini image model returned no picture")
+        # Say why (a safety block, a text-only answer), so the owner knows whether rewording helps.
+        reason = candidate.get("finishReason") or (body.get("promptFeedback") or {}).get("blockReason") or "no reason given"
+        said = " ".join(str(part.get("text") or "") for part in parts).strip()[:160]
+        raise RuntimeError(f"Gemini image model returned no picture ({reason}{': ' + said if said else ''})")
 
     def _pollinations(self, prompt: str, size: tuple[int, int], seed: int | None = None) -> bytes:
         width, height = (1280, 720) if size[0] > size[1] else (768, 1344)
