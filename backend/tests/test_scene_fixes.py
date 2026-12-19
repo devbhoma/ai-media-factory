@@ -249,3 +249,13 @@ def test_top_captions_keep_heads_below_them():
     # A tight shot is raised; nothing is moved down.
     assert any(c.begin.y < p.begin.y for c, p in zip(clear, plain))
     assert all(c.begin.y <= p.begin.y for c, p in zip(clear, plain))
+
+
+def test_a_chant_does_not_put_the_deity_in_the_scene():
+    from app.modules.video_types.semantics import character_mentioned_in_text
+
+    ram = {"id": "shriram", "name": "श्री राम", "name_variants": ["Ram", "राम"]}
+    assert not character_mentioned_in_text(ram, "जय श्री राम! समय कम है, मैं पूरे पर्वत को ही ले चलता हूँ!")
+    assert not character_mentioned_in_text(ram, "Hanuman shouts Jai Shri Ram and lifts the mountain.")
+    assert character_mentioned_in_text(ram, "श्री राम हनुमान जी को गले लगाते हैं।")
+    assert character_mentioned_in_text(ram, "जय श्री राम! प्रभु श्री राम मुस्कुराए।")

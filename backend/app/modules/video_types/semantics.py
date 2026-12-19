@@ -659,7 +659,11 @@ def character_aliases(char: dict[str, Any]) -> list[str]:
     return out
 
 
+# A chant ("जय श्री राम!", "Jai Hanuman") praises someone; it does not put them in the scene.
+_INVOCATION = re.compile(r"(?:जय|jai|jay)\s+(?:(?:श्री|shri|shree|sri)\s+)?[^\s!,.।?]+", re.IGNORECASE)
+
+
 def character_mentioned_in_text(char: dict[str, Any], text: str) -> bool:
     """Return True if the character is clearly referenced in scene narration/action/visual_prompt."""
     aliases = character_aliases(char)
-    return _matches_any(text, tuple(aliases))
+    return _matches_any(_INVOCATION.sub(" ", text), tuple(aliases))
