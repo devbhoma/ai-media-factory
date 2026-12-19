@@ -428,3 +428,12 @@ def test_robots_are_toons_built_from_their_description():
                                facing, 0.4, True, 0.5)
             box = ImageChops.difference(stage, Image.new("RGB", stage.size, (200, 200, 200))).getbbox()
             assert box is not None and box[0] < 270 < box[2]
+
+
+def test_a_cast_member_looks_the_same_whatever_id_the_script_gives():
+    looks = {
+        toon_rig.design_for(CharacterSpec(id=script_id, name="पापा", rig_type="human", cast_id="11abc15e",
+                                          appearance_prompt="Indian father with a moustache, checked shirt, glasses"))
+        for script_id in ("papa", "पापा", "apa", "char_papa")
+    }
+    assert len(looks) == 1

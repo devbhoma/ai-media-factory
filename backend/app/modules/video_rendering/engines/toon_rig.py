@@ -80,10 +80,18 @@ class Design:
     beard: bool = False
 
 
+def identity_key(spec) -> str:
+    """What a character's fixed look is derived from. A locked cast member is the same person in every
+    script, whatever id the writer gave them ("papa", "पापा", "char_papa"), so the cast id decides."""
+
+    cast_id = getattr(spec, "cast_id", "") or ""
+    return f"{cast_id}|{spec.name}" if cast_id else f"{spec.id}|{spec.name}"
+
+
 def design_for(spec: CharacterSpec, heads: tuple[str, ...] = ("bean", "round", "pill")) -> Design:
     """The fixed look of one character: same spec, same design, every time."""
 
-    h = zlib.crc32(f"{spec.id}|{spec.name}".encode())
+    h = zlib.crc32(identity_key(spec).encode())
     age = "child" if spec.rig_type == "child" else "elder" if spec.rig_type == "elder" else "adult"
     gender = _gender(spec)
     words = _look_words(spec)

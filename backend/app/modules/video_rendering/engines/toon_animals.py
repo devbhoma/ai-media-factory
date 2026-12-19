@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from PIL import Image, ImageDraw
 
-from app.modules.video_rendering.engines.toon_rig import DOODLE_LINE, INK, SS, _ARMS, _BROWS, Sprite, _limb, _shade, _shadow, _tube, comedy_eyes, comedy_marks, make_sprite
+from app.modules.video_rendering.engines.toon_rig import DOODLE_LINE, INK, SS, _ARMS, _BROWS, Sprite, _limb, _shade, _shadow, _tube, comedy_eyes, comedy_marks, identity_key, make_sprite
 from app.schemas.script import CharacterSpec
 from app.modules.video_types.semantics import color_to_rgb
 
@@ -68,7 +68,7 @@ def animal_design(spec: CharacterSpec) -> AnimalDesign:
     """The fixed look of one animal: same spec, same design, every time."""
 
     info = SPECIES[spec.rig_type]
-    h = zlib.crc32(f"{spec.id}|{spec.name}".encode())
+    h = zlib.crc32(identity_key(spec).encode())
     words = _words(spec)
     # A spec copied from a human default (skin #F2C9A5) carries no fur colour: use the outfit colour when the
     # description gives the animal that colour (a "grey owl"), else the species colour.
