@@ -76,9 +76,11 @@ def _cleanup(args) -> None:
                     continue
                 print("Backing up the database first...")
                 print(backup_database())
-                print(apply_report(db, channel.id, args.confirm, include_pending=args.include_pending))
+                print(apply_report(db, channel.id, args.confirm, include_pending=args.include_pending,
+                                   keep_series=tuple(args.keep_series)))
                 return
-            report = build_report(db, channel.id, include_pending=args.include_pending).as_dict()
+            report = build_report(db, channel.id, include_pending=args.include_pending,
+                                  keep_series=tuple(args.keep_series)).as_dict()
             report["channel_name"] = channel.name
             reports.append(report)
         if args.command == "cleanup-apply":
@@ -97,7 +99,8 @@ def _cleanup(args) -> None:
         print("  remove: " + ", ".join(f"{n} {name}" for name, n in report["remove"].items()))
         print(f"  files: {report['files']} ({report['file_mb']} MB)")
         print(f"  to apply: python -m app.cli cleanup-apply --channel {report['channel_id']} --confirm {report['confirmation_code']}"
-              + (" --include-pending" if args.include_pending else ""))
+              + (" --include-pending" if args.include_pending else "")
+              + "".join(f" --keep-series {value}" for value in args.keep_series))
     print(f"\nFull report (every id and file): {out}")
 
 
@@ -138,10 +141,12 @@ def main() -> None:
     admin.add_argument("--made-for-kids", action="store_true", default=None, help="declare the channel as made for kids")
     report = sub.add_parser("cleanup-report", help="dry run: what a fresh start would remove and keep")
     report.add_argument("--include-pending", action="store_true", help="also remove finished videos waiting to publish")
+    report.add_argument("--keep-series", action="append", default=[], help="series id whose open topics and approved stories stay")
     apply = sub.add_parser("cleanup-apply", help="remove what the dry run listed (backs up first)")
     apply.add_argument("--channel", required=True)
     apply.add_argument("--confirm", required=True, help="the confirmation code from cleanup-report")
     apply.add_argument("--include-pending", action="store_true")
+    apply.add_argument("--keep-series", action="append", default=[])
     ev = sub.add_parser("eval-render", help="storyboard and video contact sheets for the test set")
     ev.add_argument("--scripts", nargs="*", default=[], help="script ids (default: the saved test set)")
     ev.add_argument("--set", action="store_true", help="save --scripts as the test set")

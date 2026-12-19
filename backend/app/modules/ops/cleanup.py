@@ -93,7 +93,13 @@ def _size(path: Path) -> int:
     return 0
 
 
-def build_report(db, channel_id, *, include_pending: bool = False, root: Path | None = None) -> CleanupReport:
+# Topics of a kept series that are still open (a backlog to make), and which stories of them to keep.
+OPEN_TOPICS = ("new", "accepted", "storied", "scripted")
+KEPT_STORIES = ("approved",)
+
+
+def build_report(db, channel_id, *, include_pending: bool = False, root: Path | None = None,
+                 keep_series: tuple = ()) -> CleanupReport:
     root = root or get_settings().storage_path
     episodes = db.scalars(select(Episode).where(Episode.channel_id == channel_id)).all()
     jobs: dict = {}
@@ -116,6 +122,11 @@ def build_report(db, channel_id, *, include_pending: bool = False, root: Path | 
     kept_story_ids = {s.story_id for s in scripts if s.id in kept_script_ids and s.story_id}
     stories = db.scalars(select(Story).where(Story.channel_id == channel_id)).all()
     topics = db.scalars(select(TopicIdea).where(TopicIdea.channel_id == channel_id)).all()
+    # A series the owner is still making: its open topics and their approved stories are the backlog.
+    series_ids = {str(value) for value in keep_series}
+    backlog = {t.id for t in topics if str(t.series_id or "") in series_ids and t.status in OPEN_TOPICS}
+    kept_topic_ids |= backlog
+    kept_story_ids |= {s.id for s in stories if s.topic_id in backlog and s.status in KEPT_STORIES}
     story_runs = db.scalars(select(StoryGenerationRun).where(StoryGenerationRun.channel_id == channel_id)).all()
     draft_runs = db.scalars(select(ScriptDraftRun).where(ScriptDraftRun.channel_id == channel_id)).all()
 
@@ -171,6 +182,7 @@ def build_report(db, channel_id, *, include_pending: bool = False, root: Path | 
             "published_episodes": [{"id": str(e.id), "state": e.state, "youtube_video_id": e.youtube_video_id}
                                    for e in kept_eps if e not in pending_eps],
             "scripts": len(kept_script_ids), "stories": len(kept_story_ids), "topics": len(kept_topic_ids),
+            "series_backlog_topics": len(backlog),
         },
         pending=[{"id": str(e.id), "state": e.state, "kept": not include_pending} for e in pending_eps],
         remove=remove,
@@ -182,11 +194,12 @@ def build_report(db, channel_id, *, include_pending: bool = False, root: Path | 
     return report
 
 
-def apply_report(db, channel_id, code: str, *, include_pending: bool = False, root: Path | None = None) -> dict:
+def apply_report(db, channel_id, code: str, *, include_pending: bool = False, root: Path | None = None,
+                 keep_series: tuple = ()) -> dict:
     """Delete exactly what a fresh report lists, if the code matches. Rows first (one transaction), then files."""
 
     root = root or get_settings().storage_path
-    report = build_report(db, channel_id, include_pending=include_pending, root=root)
+    report = build_report(db, channel_id, include_pending=include_pending, root=root, keep_series=keep_series)
     if not code or code != report.code:
         raise ValueError("Confirmation code doesn't match the current report: run the dry run again and review it")
     import uuid

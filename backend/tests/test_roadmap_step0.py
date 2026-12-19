@@ -101,6 +101,33 @@ def test_cleanup_include_pending_and_stale_code(db, tmp_path):
         apply_report(db, channel.id, code, include_pending=True, root=tmp_path)
 
 
+def test_cleanup_keeps_a_series_backlog(db, tmp_path):
+    from app.models import Series
+
+    channel = current_channel(db)
+    show = Series(channel_id=channel.id, name="Show")
+    db.add(show)
+    db.flush()
+    backlog = TopicIdea(channel_id=channel.id, cluster_key="backlog", title="Next episode", angle="a",
+                        series="family", status="accepted", source_urls=[], series_id=show.id)
+    db.add(backlog)
+    db.flush()
+    approved = Story(channel_id=channel.id, topic_id=backlog.id, title="Approved", status="approved")
+    spare = Story(channel_id=channel.id, topic_id=backlog.id, title="Spare draft", status="draft")
+    db.add_all([approved, spare])
+    db.commit()
+    failed = _make(db, tmp_path, "failed", state="qc_failed")
+
+    plain = build_report(db, channel.id, root=tmp_path)
+    assert str(backlog.id) in plain.remove["topics"]
+    report = build_report(db, channel.id, root=tmp_path, keep_series=(show.id,))
+    assert str(backlog.id) not in report.remove["topics"] and str(failed[0].id) in report.remove["topics"]
+    assert str(approved.id) not in report.remove["stories"] and str(spare.id) in report.remove["stories"]
+    apply_report(db, channel.id, report.code, root=tmp_path, keep_series=(show.id,))
+    assert db.get(TopicIdea, backlog.id) is not None and db.get(Story, approved.id) is not None
+    assert db.get(Story, spare.id) is None
+
+
 def test_cleanup_never_lists_another_channels_files(db, tmp_path):
     import uuid
 
