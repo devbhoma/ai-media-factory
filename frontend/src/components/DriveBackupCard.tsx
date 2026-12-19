@@ -48,8 +48,9 @@ export function DriveBackupCard({ flag }: { flag: string | null }) {
       <h2 className="text-base font-semibold">Video backups on Google Drive</h2>
       <p className="text-sm text-muted">
         Every night, videos that are on YouTube are copied to a Drive folder. Once a video has been public for{" "}
-        {status?.keep_days ?? 3} days and Drive holds an exact copy, it is deleted from this computer. Videos you
-        rejected are deleted after {status?.rejected_keep_days ?? 7} days, without a backup.
+        {status?.keep_days ?? 1} {(status?.keep_days ?? 1) === 1 ? "day" : "days"} and Drive holds an exact copy, it is
+        deleted from this computer; the app then plays it from YouTube. Videos you rejected are deleted after{" "}
+        {status?.rejected_keep_days ?? 7} days, without a backup.
       </p>
       {flag === "connected" ? <p className="text-sm text-good">Google Drive connected.</p> : null}
       {flag === "error" ? <p className="text-sm text-bad">Google Drive connection did not finish.</p> : null}

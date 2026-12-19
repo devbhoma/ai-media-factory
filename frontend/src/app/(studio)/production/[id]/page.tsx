@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { PublishPanel } from "@/components/PublishPanel";
 import { RenderProgress } from "@/components/RenderProgress";
 import { ReviewChecklist } from "@/components/ReviewChecklist";
+import { playsOnYouTube, YouTubePlayer } from "@/components/YouTubePlayer";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge, VIDEO_TYPE_LABELS } from "@/components/Shell";
 import { api, discardEpisode, Episode, mediaBlob, SceneRenderRow } from "@/lib/api";
@@ -62,7 +63,9 @@ export default function ProductionDetailPage() {
   const rendering = episode?.state === "rendering";
   const progressError = Boolean(rendering && (wsStatus === "reconnecting" || wsStatus === "disconnected"));
   const previewRender = episode?.render_started_at;
-  const hasPreview = episode?.has_video && !rendering && !starting;
+  const onYouTube = Boolean(episode && playsOnYouTube(episode));
+  // Public videos play from YouTube; the local copy is only needed until then (and may be cleaned up).
+  const hasPreview = episode?.has_video && !rendering && !starting && !onYouTube;
   const stalled = Boolean(rendering && episode.render_retry_at && now >= Date.parse(episode.render_retry_at));
 
   const syncEpisode = useCallback(async (signal?: AbortSignal) => {
@@ -241,7 +244,9 @@ export default function ProductionDetailPage() {
 
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <div className="desk-card overflow-hidden bg-ink">
-          {hasPreview && videoUrl ? (
+          {onYouTube && episode.youtube_video_id && !rendering && !starting ? (
+            <YouTubePlayer className="p-2 text-[#d7cbb8]" videoId={episode.youtube_video_id} />
+          ) : hasPreview && videoUrl ? (
             <video className="aspect-[9/16] w-full" controls src={videoUrl} />
           ) : (
             <div className="grid aspect-[9/16] place-items-center p-4 text-center text-sm text-[#d7cbb8]">

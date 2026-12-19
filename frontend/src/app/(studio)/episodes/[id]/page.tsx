@@ -7,6 +7,7 @@ import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/c
 import { Tabs, flagLabel } from "@/components/content";
 import { Storyboard } from "@/components/storyboard";
 import { draftStoryScript, storyAction } from "@/components/stories";
+import { playsOnYouTube, YouTubePlayer } from "@/components/YouTubePlayer";
 import { api, approveStory, Episode, mediaBlob, Story, Topic } from "@/lib/api";
 import { episodeStateLabel, episodeStateTone, scriptStatusLabel } from "@/lib/labels";
 import { useRealtimeEvent, useRealtimeReconnect } from "@/lib/realtime";
@@ -198,8 +199,12 @@ export default function EpisodePage() {
               </details>
             ) : null}
             {episode.error ? <Banner tone="bad">{episode.error}</Banner> : null}
-            {episode.has_video ? <EpisodeVideo episodeId={episode.id} version={episode.render_started_at || ""} /> : null}
-            {episode.video_cleared ? (
+            {playsOnYouTube(episode) && episode.youtube_video_id ? (
+              <YouTubePlayer className="w-full max-w-[18rem]" videoId={episode.youtube_video_id} />
+            ) : episode.has_video ? (
+              <EpisodeVideo episodeId={episode.id} version={episode.render_started_at || ""} />
+            ) : null}
+            {episode.video_cleared && !playsOnYouTube(episode) ? (
               <p className="text-sm text-muted">
                 {episode.youtube_video_id
                   ? "This video was removed from this computer to save space. It is on YouTube and in the Google Drive backup folder."

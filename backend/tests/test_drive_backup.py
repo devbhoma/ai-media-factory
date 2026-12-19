@@ -81,7 +81,7 @@ def test_backs_up_then_clears_only_old_public_videos(db, monkeypatch):
     drive = FakeDrive()
     monkeypatch.setattr(drive_backup, "_drive_service", lambda *_a: drive)
     old = _episode(db, channel, "public", days_ago=5)
-    fresh = _episode(db, channel, "public", days_ago=1)
+    fresh = _episode(db, channel, "public", days_ago=0.5)
     scheduled = _episode(db, channel, "scheduled", days_ago=5)
     waiting = _episode(db, channel, "approved_for_upload", days_ago=5, youtube_id=None)
 
@@ -159,6 +159,6 @@ def test_status_and_oauth_state(client, db):
 
     headers = login(client)
     status = client.get("/api/drive/status", headers=headers).json()
-    assert status["connected"] is False and status["keep_days"] == 3
+    assert status["connected"] is False and status["keep_days"] == 1
     token = issue_token("gd:abc", get_settings().auth_secret, ttl_seconds=60)
     assert read_any_oauth_state(token) == ("gd", "abc")
