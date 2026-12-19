@@ -162,7 +162,8 @@ def plan_episode_voice(
                     line_prosody(
                         emotion=emotion, intensity=line.intensity, pace=line.pace, story_beat=scene.story_beat,
                         is_narrator=is_narrator, base_rate_pct=base_rate if is_narrator else max(0, base_rate - 3),
-                        pitch_offset_pct=voice.pitch_pct, style_override=voice.style, extra_rate_pct=extra_rate_pct,
+                        pitch_offset_pct=voice.pitch_pct, style_override=voice.style,
+                        extra_rate_pct=extra_rate_pct + voice.rate_pct,
                     ),
                     emotion,
                 ))

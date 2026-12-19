@@ -70,11 +70,39 @@ def test_a_lock_for_another_provider_is_not_used_and_a_new_one_is_proposed():
     cast = cast_voices([ravi], {"ravi"}, provider="kokoro", language="hi", settings=settings)
     assert cast["ravi"].voice_name.startswith("hm_")
     fresh = new_voice_locks([ravi], cast, provider="kokoro", language="hi")
-    assert fresh == {"x1": {"voice": cast["ravi"].voice_name, "pitch": cast["ravi"].pitch_pct, "style": ""}}
+    assert fresh == {"x1": {"voice": cast["ravi"].voice_name, "pitch": cast["ravi"].pitch_pct, "style": "", "rate": 0}}
     # Not a cast member: nothing to lock.
     guest = CharacterSpec(id="g", name="Arjun", rig_type="human")
     assert new_voice_locks([guest], cast_voices([guest], {"g"}, provider="kokoro", language="hi", settings=settings),
                            provider="kokoro", language="hi") == {}
+
+
+def test_children_sound_like_children():
+    from app.modules.voice_generation.direction import line_prosody
+
+    settings = get_settings()
+    tinku = CharacterSpec(id="tinku", name="Tinku", rig_type="child", cast_id="t1",
+                          voice={"gender": "male", "age": "child"},
+                          voice_locks={"kokoro:hi": {"voice": "hm_psi", "pitch": 20, "rate": 10}})
+    pinky = CharacterSpec(id="pinky", name="Pinky", rig_type="child", voice={"gender": "female", "age": "child"})
+    papa = CharacterSpec(id="papa", name="Papa", rig_type="human", voice={"gender": "male", "age": "adult"})
+    cast = cast_voices([tinku, pinky, papa], {"tinku", "pinky", "papa"}, provider="kokoro", language="hi",
+                       settings=settings)
+    # A locked child keeps the full +20% pitch and their own faster pace; an unlocked child still sounds young.
+    assert (cast["tinku"].pitch_pct, cast["tinku"].rate_pct) == (20, 10)
+    assert cast["pinky"].pitch_pct >= 14 and cast["pinky"].rate_pct > 0
+    assert cast["papa"].rate_pct == 0
+    line = line_prosody(emotion="happy", intensity=1.0, pace="", story_beat=None, is_narrator=False,
+                        base_rate_pct=0, pitch_offset_pct=cast["tinku"].pitch_pct)
+    assert line.pitch_pct == 20  # never past the limit, however excited
+
+
+def test_owner_voice_lock_keeps_a_child_pitch_and_rate(db):
+    channel = current_channel(db)
+    kid = service.create_cast_member(db, channel, {
+        "name": "टिंकू", "kind": "person", "rig_type": "child",
+        "voice_locks": {"kokoro:hi": {"voice": "hm_psi", "pitch": 20, "rate": 10}}})
+    assert kid.voice_locks["kokoro:hi"]["pitch"] == 20 and kid.voice_locks["kokoro:hi"]["rate"] == 10
 
 
 def test_first_render_locks_cast_voices(db):

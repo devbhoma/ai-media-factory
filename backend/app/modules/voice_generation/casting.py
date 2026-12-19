@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from app.modules.voice_generation.direction import PITCH_LIMIT
 from app.schemas.script import CharacterSpec
 
 NARRATOR = "narrator"
@@ -54,7 +55,9 @@ _KOKORO_POOLS: dict[str, dict[tuple[str, str], list[str]]] = {
 _KOKORO_NARRATOR = {"en": "af_heart", "hi": "hf_alpha"}
 
 # Pitch nudges so a shared voice still sounds like a different person (child, elder, creature).
-_AGE_PITCH = {"child": 12, "young": 4, "adult": 0, "elder": -6}
+_AGE_PITCH = {"child": 14, "young": 4, "adult": 0, "elder": -6}
+# Children also talk a little faster.
+_AGE_RATE = {"child": 6}
 _RIG_PITCH = {"robot": -4, "alien": 6, "bear": -10, "elephant": -10, "lion": -8, "tiger": -8, "rabbit": 10,
               "bird": 12, "owl": -2, "frog": 6, "monkey": 8, "cat": 8, "dog": 2, "fox": 4, "deer": 4}
 
@@ -71,6 +74,7 @@ class CastVoice:
     voice_name: str
     pitch_pct: int = 0
     style: str = ""
+    rate_pct: int = 0
 
 
 def _profile_text(spec: CharacterSpec) -> str:
@@ -169,7 +173,7 @@ def new_voice_locks(characters: list[CharacterSpec], cast: dict[str, CastVoice],
             continue
         if not _usable(voice.voice_name, provider, language):
             continue
-        out[spec.cast_id] = {"voice": voice.voice_name, "pitch": voice.pitch_pct, "style": voice.style}
+        out[spec.cast_id] = {"voice": voice.voice_name, "pitch": voice.pitch_pct, "style": voice.style, "rate": voice.rate_pct}
     return out
 
 
@@ -206,7 +210,8 @@ def cast_voices(
     for spec in characters:
         lock = voice_lock(spec, provider, language)
         if spec.id in speakers and lock:
-            cast[spec.id] = CastVoice(spec.id, lock["voice"], int(lock.get("pitch") or 0), str(lock.get("style") or ""))
+            rate = int(lock["rate"]) if lock.get("rate") is not None else _AGE_RATE.get(infer_age(spec), 0)
+            cast[spec.id] = CastVoice(spec.id, lock["voice"], int(lock.get("pitch") or 0), str(lock.get("style") or ""), rate)
             used[lock["voice"]] = used.get(lock["voice"], 0) + 1
     alternate = ["female", "male"]
     for index, spec in enumerate(characters):
@@ -219,7 +224,7 @@ def cast_voices(
         pitch = _AGE_PITCH.get(age, 0) + _RIG_PITCH.get(spec.rig_type, 0)
         if spec.voice and spec.voice.pitch:
             pitch = int(spec.voice.pitch.rstrip("%"))
-        pitch = max(-15, min(15, pitch))
+        pitch = max(-PITCH_LIMIT, min(PITCH_LIMIT, pitch))
         style = spec.voice.style if spec.voice else ""
         explicit = spec.voice.voice_id if spec.voice else ""
         if explicit and _usable(explicit, provider, language):
@@ -232,9 +237,9 @@ def cast_voices(
             name = narrator
         if used.get(name, 0) and not (spec.voice and spec.voice.pitch):
             # Same timbre as someone else: shift pitch so the two remain distinguishable.
-            pitch = max(-15, min(15, pitch + (6 if used[name] % 2 else -6)))
+            pitch = max(-PITCH_LIMIT, min(PITCH_LIMIT, pitch + (6 if used[name] % 2 else -6)))
         used[name] = used.get(name, 0) + 1
-        cast[spec.id] = CastVoice(spec.id, name, pitch, style)
+        cast[spec.id] = CastVoice(spec.id, name, pitch, style, _AGE_RATE.get(age, 0))
     return cast
 
 

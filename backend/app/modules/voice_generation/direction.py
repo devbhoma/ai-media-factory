@@ -6,6 +6,9 @@ import re
 
 from app.modules.voice_generation.service import Prosody
 
+# Highest pitch shift either way, in %: enough for a child's voice, short of a chipmunk.
+PITCH_LIMIT = 20
+
 # emotion -> (rate %, pitch %, Azure speaking style). Unknown emotions fall back to neutral delivery.
 EMOTION_PROSODY: dict[str, tuple[int, int, str]] = {
     "neutral": (0, 0, ""),
@@ -91,7 +94,7 @@ def line_prosody(
     style_degree = round(0.7 + 0.8 * max(0.0, min(1.0, intensity)), 2)
     return Prosody(
         rate_pct=int(round(max(-20, min(30, rate)))),
-        pitch_pct=int(round(max(-15, min(15, pitch)))),
+        pitch_pct=int(round(max(-PITCH_LIMIT, min(PITCH_LIMIT, pitch)))),
         style=style_override or style,
         style_degree=style_degree,
     )

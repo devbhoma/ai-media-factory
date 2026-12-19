@@ -94,9 +94,11 @@ def _apply_cast_fields(character: Character, data: dict) -> None:
         for key, lock in locks.items():
             if not re.fullmatch(r"[a-z]+:(hi|en)", str(key)) or not isinstance(lock, dict) or not lock.get("voice"):
                 continue
-            clean[key] = {"voice": str(lock["voice"])[:64], "pitch": max(-15, min(15, int(lock.get("pitch") or 0))),
+            clean[key] = {"voice": str(lock["voice"])[:64], "pitch": max(-20, min(20, int(lock.get("pitch") or 0))),
                           "style": str(lock.get("style") or "")[:60], "locked_at": utcnow().isoformat(),
                           "source": "owner"}
+            if lock.get("rate") is not None:
+                clean[key]["rate"] = max(-10, min(15, int(lock["rate"])))
         character.voice_locks = clean
     if "look" in data and isinstance(data["look"], dict):
         character.palette = {**(character.palette or {}), **{k: v for k, v in data["look"].items() if k in LOOK_FIELDS}}
