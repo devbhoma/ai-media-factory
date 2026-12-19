@@ -957,6 +957,24 @@ def outdoor_structure_indoors(kind: str, theme: str) -> bool:
     return kind in _OUTDOOR_STRUCTURES and theme in INDOOR_THEMES
 
 
+def _indoors(theme: str) -> bool:
+    from app.modules.script_generation.lint import INDOOR_THEMES
+
+    return theme in INDOOR_THEMES
+
+
+def only_talked_about_here(kind: str, theme: str) -> bool:
+    """Named in an indoor scene's text but not to be drawn there unless the writer placed it: a house the
+    scene is inside of, or a vehicle that is in a game, on a radar or outside ("the red car in this game")."""
+
+    vehicle_talk = entity_group(kind) == "vehicle" and _indoors(theme) and theme not in _VEHICLE_ROOMS
+    return outdoor_structure_indoors(kind, theme) or vehicle_talk
+
+
+# Indoor sets where a vehicle does belong: a rocket on a space station's launch pad.
+_VEHICLE_ROOMS = {"space_station"}
+
+
 def _vehicle_misplaced(kind: str, action: str, theme: str, scene_kinds: list[str]) -> bool:
     """A vehicle that cannot be drawn on this background without breaking physics."""
 
@@ -1103,8 +1121,8 @@ def _reconcile_entity_props(
             "scale": 1.0,
         }
         group = entity_group(kind)
-        if outdoor_structure_indoors(kind, theme) and kind not in by_kind:
-            continue  # only mentioned in the text: the scene takes place inside it
+        if kind not in by_kind and only_talked_about_here(kind, theme):
+            continue  # only mentioned in the text: the scene is inside the house, the car is in the game
         if group == "vehicle":
             misplaced = _vehicle_misplaced(kind, action, theme, ordered_kinds)
             if misplaced:

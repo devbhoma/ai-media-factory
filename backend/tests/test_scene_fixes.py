@@ -114,6 +114,14 @@ def test_boat_indoors_and_car_underwater_are_listed_not_drawn():
     assert "car" in _place("city_street", [{"kind": "car"}], "a car drives")
 
 
+def test_a_vehicle_only_talked_about_indoors_is_not_parked_in_the_room():
+    text = "बेटा बंटी, इस गेम में वो लाल वाली गाड़ी कैसे दौड़ेगी?"
+    assert "car" not in _place("modern_room", [], text)
+    assert "airplane" not in _place("office", [], "तीनों फ्लाइट्स एक ही रनवे पर उतरना चाहती हैं")
+    assert "car" in _place("modern_room", [{"kind": "car", "label": "toy car"}], text)  # the writer asked for it
+    assert "car" in _place("city_street", [], "लाल गाड़ी दौड़ रही है")
+
+
 def _scene(lines=None, duration=9.0, props=None):
     return Scene.model_validate({
         "visual_prompt": "x", "narration": " ".join(l["text"] for l in lines) if lines else "One two three four five six.",

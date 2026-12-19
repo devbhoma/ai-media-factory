@@ -165,12 +165,12 @@ def validate_scene_spec(
     expected_entities = extract_scene_entities(
         scene_text_of(scene.model_dump()), limit=4, story_vehicle=story_vehicle_of(registry)
     )
-    from app.modules.video_types.scene_director import outdoor_structure_indoors
+    from app.modules.video_types.scene_director import only_talked_about_here
 
     theme = next((bg.theme for bg in payload.stage_backgrounds if bg.id == scene.background_id), "")
-    # "घर का ड्रॉइंग रूम" names a house, but the scene is inside it: nothing to show.
-    expected_entities = [k for k in expected_entities if not outdoor_structure_indoors(k, theme)]
     present_kinds = {p.kind for p in scene.props}
+    # "घर का ड्रॉइंग रूम" names a house the scene is inside; "इस गेम में लाल गाड़ी" a car in a game.
+    expected_entities = [k for k in expected_entities if k in present_kinds or not only_talked_about_here(k, theme)]
     covered = [
         k for k in expected_entities
         if k in present_kinds or (k in VEHICLE_KINDS and present_kinds & VEHICLE_KINDS)
