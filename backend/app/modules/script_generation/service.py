@@ -834,7 +834,7 @@ def _from_model(
     last_error = "The model did not return a valid script"
     result = None
     linted, linted_count = None, 0
-    for _attempt in range(2):
+    for _attempt in range(3):
         prompt = user if result is None else user + f"\n\nThe previous JSON failed validation: {last_error}. Return corrected JSON."
         report(("directing" if written is not None else "writing") if result is None else "revising")
         result = model.complete(system_prompt, prompt)
@@ -867,7 +867,9 @@ def _from_model(
         except ValidationError as exc:
             last_error = _validation_message(exc)
             continue
-        except (TypeError, ValueError, OverflowError):
+        except (TypeError, ValueError, OverflowError) as exc:
+            logger.warning("Unusable script data from the writing model (%s: %s); reply began: %.160r",
+                           type(exc).__name__, exc, result.text)
             last_error = "The writing model returned unusable script data."
             continue
         hindi_lines = [contains_devanagari(scene.narration) for scene in parsed.scenes]
