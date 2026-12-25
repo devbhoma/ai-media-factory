@@ -267,3 +267,9 @@ def test_same_premise_with_a_new_title_is_a_duplicate_across_topics():
     assert reworded.duplicate and "Same premise" in reworded.reason
     different = assess("Ember Bakes", "A tiny dragon who cannot breathe fire enters a baking contest and accidentally toasts the judges bread, winning first prize.", set(), known)
     assert not different.duplicate
+
+
+def test_an_invisible_thing_is_not_drawn():
+    assert "sword" in extract_scene_entities("कबीर तलवार घुमाता है")
+    assert extract_scene_entities("अदृश्य तलवार! दुनिया में सिर्फ़ एक!") == []
+    assert extract_scene_entities("He holds an invisible sword") == []

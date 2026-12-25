@@ -202,6 +202,9 @@ _KEYWORD_TABLE: list[tuple[str, str, re.Pattern[str]]] = sorted(
 _GROUP_ORDER = {"vehicle": 0, GENERIC_VEHICLE: 0, "structure": 1, "object": 2, "effect": 3}
 
 
+_INVISIBLE = re.compile(r"(?:invisible|अदृश्य|ग़ायब|गायब)\s+$")
+
+
 def _scan(text: str) -> list[tuple[int, str]]:
     """Return (position, kind) for every entity mention, longest keyword first, no overlapping spans."""
     lower = (text or "").lower()
@@ -213,7 +216,8 @@ def _scan(text: str) -> list[tuple[int, str]]:
             if any(start < c_end and end > c_start for c_start, c_end in claimed):
                 continue
             claimed.append((start, end))
-            found.append((start, kind))
+            if not _INVISIBLE.search(lower[:start]):  # drawing an "invisible sword" spoils the joke
+                found.append((start, kind))
     found.sort()
     return found
 
