@@ -421,6 +421,7 @@ def generate_for_topic(
     rule = vocabulary_rule(effective_type)
     config_brief = {**prompt_brief(resolved), **({"template": template_brief(template)} if template else {})}
     model = maybe_llm("story") if llm == "auto" else llm
+    local_rules = generator.LOCAL_ENDING_RULES if getattr(model, "provider", "") == "ollama" else ""
     accepted: list[dict] = []
     skipped = 0
     stopped = ""
@@ -447,7 +448,7 @@ def generate_for_topic(
                     avoid_titles=[k.title for k in known],
                     count=min(MAX_BATCH + 2, needed + 1 + attempt),
                     performance_notes=notes,
-                    guidance=guidance,
+                    guidance=" ".join(filter(None, [guidance, local_rules])),
                     series=series and {"name": series.name, "premise": series.premise, "lesson_focus": series.lesson_focus,
                                        "audience": series.audience},
                     cast=[{"name": c.name, "kind": c.kind, "description": c.description or c.appearance_prompt,

@@ -305,15 +305,23 @@ def prompt_names(cast: dict) -> dict[str, str]:
     """Names a picture model can read. In another script a name means nothing to it, and beside the same name in
     Latin letters it reads as one more person, so such a character goes by its id ("bal_krishna" -> "Bal Krishna")."""
 
-    return {cid: spec.name if _latin(spec.name) else cid.replace("_", " ").replace("-", " ").strip().title()
-            for cid, spec in cast.items()}
+    def by_id(cid: str) -> str:
+        return re.sub(r"^(char|character)[\s_-]+(?=\D)", "", cid).replace("_", " ").replace("-", " ").strip().title()
+
+    return {cid: spec.name if _latin(spec.name) else by_id(cid) for cid, spec in cast.items()}
+
+
+# A series cast member's look opens with the name in Hindi and ends with the drawing rig's colour codes.
+_RIG_COLOURS = re.compile(r"[;,]?\s*outfit #\w+(?:,\s*skin #\w+)?(?:,\s*[\w ]+)?\s*$", re.IGNORECASE)
+_OTHER_SCRIPT = re.compile(r"[^\x00-\u024F\u2010-\u2027]+(?:\s+[^\x00-\u024F\u2010-\u2027]+)*\s*,?\s*")
 
 
 def look(spec) -> str:
     """A character's look alone (no personality), short enough to repeat in every shot."""
 
     text = character_description(spec).split("; personality:")[0]
-    return text[:200]
+    readable = _OTHER_SCRIPT.sub("", _RIG_COLOURS.sub("", text)).strip(" ,;")
+    return (readable or text)[:200]
 
 
 def _once_each(shot: ShotPlan, names: dict[str, str], referenced: list[str]) -> str:

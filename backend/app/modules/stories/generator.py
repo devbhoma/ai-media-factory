@@ -8,6 +8,16 @@ from app.integrations.llm import extract_json
 
 STORY_PROMPT_VERSION = "story-v4"
 
+# A model on this Mac has good premises but lets stories fade out ("the boy is tired"): it needs the ending spelled out.
+LOCAL_ENDING_RULES = (
+    "Before anything else decide the ending, and make the story lead to it. For comedy: someone gives an order or shows "
+    "off, it is taken literally or tested, and in the last beat it comes back on THAT SAME person. climax says exactly "
+    "what happens to them; ending is the exact last line, in the story's language, one short comeback said by another "
+    "character that repeats or twists the first person's own words. Someone being tired, scared, shocked or confused is "
+    "not an ending, and a sound effect is not a joke. For devotional or moral stories: climax is the known event told "
+    "concretely, ending is one line with the lesson. Every item must have a different ending."
+)
+
 STORY_SYSTEM = (
     "You are the story developer for an original animated YouTube channel. Given one reusable topic, write "
     "N distinct story briefs that could each become its own video. Return a JSON array only, one object per story with: "

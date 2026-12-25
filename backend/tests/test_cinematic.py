@@ -155,6 +155,11 @@ def test_characters_are_named_in_letters_the_picture_model_reads_and_tied_to_the
     from types import SimpleNamespace
 
     names = cine.prompt_names({"bal_krishna": SimpleNamespace(name="बाल कृष्ण"), "meera": SimpleNamespace(name="Meera")})
+    assert cine.prompt_names({"char_ram": SimpleNamespace(name="श्री राम"), "char_1": SimpleNamespace(name="राजू")}) == \
+        {"char_ram": "Ram", "char_1": "Char 1"}
+    spec = CharacterSpec(id="ram", name="श्री राम", role="hero",
+                         appearance_prompt="श्री राम, Lord Rama, blue-skinned prince, golden crown; outfit #F2C230, skin #3E6FB5, casual")
+    assert cine.look(spec) == "Lord Rama, blue-skinned prince, golden crown"
     assert names == {"bal_krishna": "Bal Krishna", "meera": "Meera"}
     bible = cine.VisualBible("cel_2d", "golden-hour ambers", "golden hour backlight", 1)
     shot = cine.ShotPlan("medium", "push_in", 0, 1, ["meera", "bal_krishna"], moment="They smile")
