@@ -1,0 +1,13 @@
+# The bear is asleep, the others come on tiptoe; one cymbal, and he jumps up.
+title: "भालू, उठो!"
+bpm: 104
+sa: 65
+place: playground
+rhythm: drops
+mix: mela
+scene: wake
+play: [xylo]
+tunes: {tiptoe: "0 . 2 . 4 . 2 .  0 . 2 . 4 . . ."}
+parts:
+  - {bars: 2, tune: tiptoe, view: link}
+  - {bars: 2, do: finale, view: "link:near"}

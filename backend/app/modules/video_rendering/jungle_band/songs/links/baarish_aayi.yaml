@@ -1,0 +1,14 @@
+# Rain starts: everybody runs with a leaf over the head; the bear has his own small cloud.
+title: "बारिश आई!"
+bpm: 120
+sa: 64
+place: rain
+rhythm: drops
+mix: mela
+scene: run
+play: [tabla, xylo]
+tunes: {hurry: "0 2 4 2 0 2 4 7  9 7 4 7 4 2 0 .", slow: "0 . . . -3 . . ."}
+parts:
+  - {bars: 2, tune: hurry, sound: rain}
+  - {bars: 1, tune: slow, sound: rain}
+  - {bars: 1, do: finale, soft: true, sound: rain}

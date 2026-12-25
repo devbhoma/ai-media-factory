@@ -45,6 +45,7 @@ const tile = (c) => pattern(c, [c], 48, (g) => { g.strokeStyle = "rgba(255,255,2
 Object.assign(KINDS, { ice: mat({ map: ice }), snow: mat({ map: snow }), pine: mat({ map: pine }), rock: mat({ map: rock }), ember: new THREE.MeshBasicMaterial({ map: ember }), sand: mat({ map: sand }), brick: mat({ map: brick }), cactus: mat({ map: cactus }), candy: mat({ map: candy }), choco: mat({ map: choco }), mint: mat({ map: mint }), stripe: mat({ map: stripe }), moon: mat({ map: moon }), crater: mat({ map: crater }), metal: mat({ map: metal }), darkTop: mat({ map: darkTop }), web: mat({ map: web }), lamp: new THREE.MeshBasicMaterial({ color: "#ffd76a" }), red: mat({ map: tile("#ff5964") }), blue: mat({ map: tile("#4c8dff") }), yellow: mat({ map: tile("#ffd23f") }), green: mat({ map: tile("#3ecf8e") }), purple: mat({ map: tile("#9b6bff") }) });
 
 // Every place of the show: its light, its ground, and what stands there.
+const DOOR_Z = -14.42; // just before the castle wall
 const PLACES = {
   village: {},
   night: { sky: "#1c1f4a", fog: "#2c2f63", light: 1.7, sun: 1.7, sunColour: "#9db4ff", ground: "darkTop", under: "dirt", road: "stone", trees: ["web", "web"], stars: 1, clouds: 0 },
@@ -301,6 +302,7 @@ async function main() {
   { const p = world.place; if (p.sky) scene.background.set(p.sky); if (p.fog) scene.fog.color.set(p.fog); if (p.light) sky.intensity = p.light; if (p.sun) sun.intensity = p.sun; if (p.sunColour) sun.color.set(p.sunColour); }
   const people = Object.entries(plan.characters).map(([id, look]) => { const p = new Person(id, look); scene.add(p.root); return p; }), by = Object.fromEntries(people.map((p) => [p.id, p]));
   const magic = new THREE.Group(), core = box(0.8, 0.8, 0.8, mat({ map: pattern("#7b5cff", ["#9a82ff", "#6547ea"], 21, (g) => { g.fillStyle = "#ffe566"; g.fillRect(6, 3, 4, 10); g.fillRect(3, 6, 10, 4); g.fillRect(5, 5, 6, 6); }), emissive: "#7b5cff", emissiveIntensity: 0.55 })); magic.add(core); scene.add(magic);
+  let door = null; if (plan.door !== undefined && plan.place === "night") { const hole = box(3, 3, 0.04, new THREE.MeshBasicMaterial({ color: "#0b0914" })); hole.position.set(0, 1.5, DOOR_Z); door = new THREE.Group(); const leafs = box(3, 3, 0.3, mat({ map: bark })); leafs.position.set(0, 1.5, 0.2); door.add(leafs); door.position.set(0, 0.03, DOOR_Z); scene.add(hole, door); }
   const things = (plan.things || []).map((k) => { const m = thing(k.kind, k.colour), low = new THREE.Box3().setFromObject(m).min.y; scene.add(m); return { ...k, m, low }; });
   const food = samosa(); scene.add(food); const bits = sparks(scene, 900), out = document.createElement("canvas"); out.width = W; out.height = H; const g2 = out.getContext("2d");
   const info = renderer.getContext().getExtension("WEBGL_debug_renderer_info"); const gpu = info ? renderer.getContext().getParameter(info.UNMASKED_RENDERER_WEBGL) : "";
@@ -331,6 +333,7 @@ async function main() {
       if (k.kind === "rocket" && y > 0) for (let i = 0; i < 50; i++) { const q = (rand(i) + t * 2) % 1; spark(at[0] + (rand(i + 7) - 0.5) * 0.7, y - q * 1.6, at[2] + (rand(i + 9) - 0.5) * 0.7, 0.26 * (1 - q) + 0.05, WARM[Math.min(3, Math.floor(q * 4))], i); }
     }
     bits.count = n; bits.instanceMatrix.needsUpdate = true; if (bits.instanceColor) bits.instanceColor.needsUpdate = true;
+    if (door) { const u = span(t, plan.door, plan.door + 0.5); door.rotation.x = u * u * Math.PI * 0.49; }  // the castle's door falls out of its frame
     const shot = plan.shots.find((s) => s.start <= t && t < s.end) || plan.shots.at(-1), k = ease(span(t, shot.start, shot.end)), pos = shot.from.map((v, i) => mix(v, (shot.to || shot.from)[i], k)), look = shot.look.map((v, i) => mix(v, (shot.lookTo || shot.look)[i], k));
     let shake = 0; for (const e of list("shake", t)) shake = Math.max(shake, (e.power || 0.12) * (1 - (t - e.start) / (e.end - e.start)));
     cam.position.set(pos[0] + Math.sin(t * 61) * shake + Math.sin(t * 0.9) * 0.03, pos[1] + Math.sin(t * 73) * shake + Math.sin(t * 1.1) * 0.03, pos[2]); cam.fov = shot.fov || 50; cam.updateProjectionMatrix(); cam.lookAt(...look);
@@ -340,7 +343,7 @@ async function main() {
   }
   function outlined(text, x, y, size, fill, line = 0.2) { g2.font = `900 ${size}px "Kohinoor Devanagari","Devanagari MT",sans-serif`; g2.lineJoin = "round"; g2.lineWidth = size * line; g2.strokeStyle = "#15121c"; g2.strokeText(text, x, y); g2.fillStyle = fill; g2.fillText(text, x, y); }
   function words(t) {
-    const s = W / 1080; g2.textBaseline = "middle"; g2.textAlign = "left";
+    const s = Math.min(W, H) / 1080; g2.textBaseline = "middle"; g2.textAlign = "left";
     const c = plan.captions.find((c) => c.start <= t && t < c.end);
     if (c) { let size = 92 * s; g2.font = `900 ${size}px "Kohinoor Devanagari"`; const gap = size * 0.3, wide = () => c.words.reduce((a, w) => a + g2.measureText(w.text).width, 0) + gap * (c.words.length - 1); if (wide() > W * 0.86) { size *= (W * 0.86) / wide(); g2.font = `900 ${size}px "Kohinoor Devanagari"`; } const widths = c.words.map((w) => g2.measureText(w.text).width); let x = (W - widths.reduce((a, b) => a + b, 0) - gap * (widths.length - 1)) / 2; const y = H * (plan.captionY || 0.2); c.words.forEach((w, i) => { const on = w.start <= t && t < w.end; outlined(w.text, x, y - (on ? 6 * s : 0), size, on ? "#ffd21f" : "#ffffff"); x += widths[i] + gap; }); }
     const b = plan.banners.find((b) => b.start <= t && t < b.end);

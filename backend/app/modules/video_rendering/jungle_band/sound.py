@@ -71,7 +71,7 @@ class Player:
     def __init__(self, song: Song, mix: Mix):
         self.song, self.mix, self.rng = song, mix, np.random.default_rng(zlib.crc32(song.id.encode()))
         self.n = int((song.seconds + 2) * RATE)
-        self.dry, self.wet, self.level = np.zeros((self.n, 2)), np.zeros(self.n), dict(mix.levels)
+        self.dry, self.wet, self.level = np.zeros((self.n, 2)), np.zeros(self.n), {name: dict(mix.levels).get(name, 1.0) * song.levels.get(name, 1.0) for name in {*dict(mix.levels), *song.levels}}
         self._kept: dict = {}
 
     # ---- building blocks
@@ -158,6 +158,32 @@ class Player:
     def cymbal(self, v):
         return v * self.modes(1.2, 2350, [(1, .4, 5), (1.007, .4, 5), (1.52, .25, 7), (2.23, .2, 9), (2.76, .12, 12)])
 
+    def effect(self, kind, v):
+        """The small sounds of the places: (sound, loudness)."""
+
+        if kind == "rain":  # v is its length: soft hiss and single drops
+            t = _t(v)
+            x = .1 * _band(self.rng.normal(size=len(t)), 1800, 7000)
+            for at in self.rng.uniform(0, max(.1, v - .1), int(v * 16)):
+                f, a = self.rng.uniform(1500, 3800), int(at * RATE)
+                drop = self.fall(.05, f, f * 1.25, 60, 90) * self.rng.uniform(.1, .35)
+                x[a:a + len(drop)] += drop[:len(x) - a]
+            return x * np.clip(t / .4, 0, 1) * np.clip((v - t) / .6, 0, 1), .3
+        if kind == "whistle":  # two short calls of a wooden train whistle
+            out = np.zeros(int(1.15 * RATE))
+            for start, long in ((0, .28), (.38, .7)):
+                t = _t(long)
+                x = sum(np.sin(2 * np.pi * hz(self.song.sa + 12 + note) * t) for note in (0, 4, 7)) / 3 + .1 * _band(self.rng.normal(size=len(t)), 800, 4000)
+                a = int(start * RATE)
+                out[a:a + len(x)] += x * np.clip(t / .04, 0, 1) * np.clip((long - t) / .12, 0, 1)
+            return out, .2
+        if kind == "steam":
+            return self.noise(.16, 1200, 6000, 26) * v, .55
+        if kind == "splash":
+            return self.noise(.45, 500, 3800, 11) * v + .5 * self.fall(.45, 420, 900, 9, 12), .6
+        t = _t(.45)  # boing
+        return np.sin(2 * np.pi * np.cumsum(230 + 90 * np.sin(2 * np.pi * 11 * t) * np.exp(-t * 5)) / RATE) * np.exp(-t * 7), .35
+
     def clap(self):
         out = np.zeros(int(.26 * RATE))
         for later, level in ((0, .6), (.011, .7), (.023, 1), (.034, .6)):
@@ -216,6 +242,9 @@ class Player:
                 self.put(self.clap(), at + later, .85, side, .3)
         for at, v in score["cymbal"]:
             self.put(self.cymbal(v), at, .13, .35, .3)
+        for at, kind, v in score.get("sfx", ()):
+            x, gain = self.effect(kind, v)
+            self.put(x, at, gain * 1.8 * level("sfx"), 0, .15, 0)
         if score["flute"]:
             self.put(self.flute(score["flute"]), 0, .27 * level("flute"), .2, .38, 0)
             if self.mix.flute == "pair":  # the second flute a sixth or so lower, always on a note of the same scale
@@ -225,31 +254,31 @@ class Player:
         return self._master()
 
     def _extras(self):
-        beat, end = 60 / self.song.bpm, self.song.end
-        quiet = [(a, b) for a, b, _ in self.song.steps]
+        end, grid = self.song.end, [t for t in self.song.beats if t < self.song.end - 1e-6]
+        longs = [b - a for a, b in zip(self.song.beats, self.song.beats[1:])]
+        quiet = [(a, b) for a, b, _ in (*self.song.steps, *self.song.freezes)]
         free = lambda t: t < end and not any(a <= t < b for a, b in quiet)
-        third = sorted(self.song.enters.values())[min(2, len(self.song.enters) - 1)] + .25
+        third = max(0, sorted(self.song.enters.values())[min(2, len(self.song.enters) - 1)] + .25)
         if "tanpura" in self.mix.extra:
             strings = {note: self.string(hz(self.song.sa + note), 3.2, .35, .9985) for note in (-5, 0, -12)}
-            for k in range(int(end / beat)):
-                if free(k * beat):
-                    self.put(strings[(-5, 0, 0, -12)[k % 4]], k * beat, .30, (-.6, .6, .5, -.5)[k % 4], .5)
+            for k, at in enumerate(grid):
+                if free(at):
+                    self.put(strings[(-5, 0, 0, -12)[k % 4]], at, .30, (-.6, .6, .5, -.5)[k % 4], .5)
         if "ghungroo" in self.mix.extra:
-            for k in range(int(end / beat * 2)):
-                t = k * beat / 2
-                if t >= third and free(t) and k % 2:
+            for k, at in enumerate(grid):
+                t = at + longs[k] / 2
+                if t >= third and free(t):
                     for _ in range(5):
                         f = self.rng.uniform(3800, 7200)
                         self.put(self.modes(.18, f, [(1, .5, 26), (1.34, .3, 34)]), t + self.rng.uniform(0, .03), .10, self.rng.uniform(-.5, .5), .2)
         if "shaker" in self.mix.extra:
-            for k in range(int(end / beat * 4)):
-                t = k * beat / 4
+            for k, t in ((n, at + n * longs[i] / 4) for i, at in enumerate(grid) for n in range(4)):
                 if t >= third and free(t):
                     self.put(self.noise(.07, 5000, 11000, 60), t, (.42, .18, .32, .18)[k % 4], .55, .1)
         if "backbeat" in self.mix.extra:
-            for k in range(1, int(end / beat), 2):
-                if k * beat >= third and free(k * beat):
-                    self.put(self.clap(), k * beat, .42, 0, .3)
+            for at in grid[1::2]:
+                if at >= third and free(at):
+                    self.put(self.clap(), at, .42, 0, .3)
 
     def _master(self):
         t, sides = _t(self.mix.room), []

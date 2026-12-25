@@ -4,7 +4,7 @@ title: "जंगल बैंड आया! 🐘🎶"
 bpm: 120
 sa: 62            # MIDI note of Sa (62 = D)
 place: jungle
-mix: classic
+mix: mela
 tunes:
   a1: "7 - 9 7 4 - 2 -  4 2 0 2 4 - - -"
   a2: "7 - 9 12 9 - 7 -  4 7 4 2 0 - - -"
@@ -19,5 +19,22 @@ parts:
   - {bars: 2, join: peacock, tune: a1, by: [flute], under: under, fill: true}
   - {bars: 2, do: step, step: clap}
   - {bars: 2, tune: b1, by: [xylo, flute], chords: [5, 0], view: friends}
+  - {bars: 1, tune: end, by: [xylo, flute], chords: [7], fill: true}
+  - {bars: 1, do: finale}
+long:
+  - {bars: 2, join: elephant, fill: true}
+  - {bars: 2, join: monkey}
+  - {bars: 2, join: rabbit, tune: a1, by: [xylo], fill: true}
+  - {bars: 2, join: bear, tune: a2, by: [xylo]}
+  - {bars: 2, join: peacock, tune: a1, by: [flute], under: under, fill: true}
+  - {bars: 2, do: step, step: clap}
+  - {bars: 2, tune: b1, by: [xylo, flute], chords: [5, 0], view: friends}
+  - {bars: 2, tune: a2, by: [flute], under: under, view: pan, fill: true}
+  - {bars: 2, dance: [bear, peacock], view: monkey}
+  - {bars: 2, tune: a1, by: [xylo], dance: [bear, peacock], view: rabbit, fill: true}
+  - {bars: 2, tune: b1, by: [flute], under: under, chords: [5, 0], view: peacock}
+  - {bars: 2, do: step, step: clap}
+  - {bars: 2, tune: a1, by: [xylo, flute], view: friends}
+  - {bars: 2, tune: a2, by: [xylo, flute], view: wide}
   - {bars: 1, tune: end, by: [xylo, flute], chords: [7], fill: true}
   - {bars: 1, do: finale}

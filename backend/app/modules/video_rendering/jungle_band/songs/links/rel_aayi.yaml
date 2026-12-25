@@ -1,0 +1,14 @@
+# The paper train arrives, the bear is late and jumps on.
+title: "रेल आई!"
+bpm: 112
+sa: 60
+place: jungle
+rhythm: train
+mix: mela
+scene: train
+play: [dholak, xylo, tuba]
+tunes: {come: "0 . 4 . 7 . 4 .  0 . 4 . 7 . . .", late: "0 2 4 7 9 12 . ."}
+parts:
+  - {bars: 2, tune: come, sound: whistle, view: "link:far"}
+  - {bars: 1, tune: late, view: "link:far"}
+  - {bars: 1, do: finale, sound: whistle, view: "link:far"}

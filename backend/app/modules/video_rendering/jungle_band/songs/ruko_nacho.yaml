@@ -1,0 +1,40 @@
+# Freeze dance: when the music stops, everybody is a statue. Somebody always moves.
+title: "रुको-नाचो! 🕺🛑"
+bpm: 124
+sa: 65
+place: playground
+rhythm: disco
+mix: mela
+start: [elephant, rabbit]
+levels: {dholak: .75, xylo: 1.5, tuba: 1.3}
+tunes:
+  jump1: "0 . 0 4 . 4 7 .  9 - 7 - 4 - . ."
+  jump2: "0 . 0 4 . 4 7 .  9 7 4 2 0 - . ."
+  high: "12 . 9 . 12 . 9 .  7 9 7 4 2 - . ."
+  end: "12 9 7 9 7 4 2 0"
+  under: "0 . 4 . 7 . 4 .  0 . 4 . 7 . 4 ."
+parts:
+  - {bars: 2, join: monkey, tune: jump1, dance: [monkey]}
+  - {bars: 3, tune: jump2, dance: [monkey], stop: 1, view: wide}
+  - {bars: 2, join: bear, tune: high, dance: [monkey, bear], fill: true}
+  - {bars: 3, tune: jump2, dance: [monkey, bear], stop: 1, moves: bear, view: wide}
+  - {bars: 2, join: peacock, tune: high, dance: [monkey, bear, peacock], fill: true}
+  - {bars: 3, tune: jump2, dance: [monkey, bear, peacock], stop: 1, moves: monkey, view: wide}
+  - {bars: 2, tune: jump1, by: [xylo, flute], chords: [0, 5], view: friends}
+  - {bars: 1, tune: end, by: [xylo, flute], chords: [7], fill: true}
+  - {bars: 1, do: finale}
+long:
+  - {bars: 2, join: monkey, tune: jump1, dance: [monkey]}
+  - {bars: 3, tune: jump2, dance: [monkey], stop: 1, view: wide}
+  - {bars: 2, join: bear, tune: high, dance: [monkey, bear], fill: true}
+  - {bars: 3, tune: jump2, dance: [monkey, bear], stop: 1, moves: bear, view: wide}
+  - {bars: 2, join: peacock, tune: high, dance: [monkey, bear, peacock], fill: true}
+  - {bars: 3, tune: jump2, dance: [monkey, bear, peacock], stop: 1, moves: monkey, view: wide}
+  - {bars: 2, tune: jump1, by: [flute], under: under, chords: [0, 5], view: pan}
+  - {bars: 2, tune: high, by: [flute], under: under, view: friends, fill: true}
+  - {bars: 3, tune: jump2, by: [flute], dance: [elephant, rabbit], stop: 1, moves: elephant, view: wide}
+  - {bars: 2, do: step, step: clap}
+  - {bars: 2, tune: high, by: [xylo, flute], chords: [5, 0], view: pan}
+  - {bars: 3, tune: jump2, by: [xylo], dance: [monkey, bear, peacock], stop: 1, moves: rabbit, view: wide}
+  - {bars: 1, tune: end, by: [xylo, flute], chords: [7], fill: true}
+  - {bars: 1, do: finale}

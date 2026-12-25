@@ -1,0 +1,13 @@
+# The sun goes down, the stars come out on strings, everybody yawns.
+title: "शाम हुई"
+bpm: 72
+sa: 60
+place: dusk
+rhythm: drops
+mix: mitti
+scene: dusk
+play: [xylo, flute]
+tunes: {down: "12 - 9 - 7 - 4 -  2 - 4 - 0 - - -"}
+parts:
+  - {bars: 2, tune: down, by: [flute], view: "link:sky"}
+  - {bars: 1, do: finale, soft: true, view: "link:sky"}

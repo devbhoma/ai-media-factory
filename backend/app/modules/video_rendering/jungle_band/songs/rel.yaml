@@ -1,0 +1,42 @@
+# The train song: it starts slowly, like a train, and gets faster. At the end the bear keeps playing.
+title: "छुक-छुक रेल! 🚂💨"
+bpm: 90
+sa: 60
+place: train
+rhythm: train
+mix: mela
+levels: {xylo: 1.3}
+tunes:
+  go1: "0 2 4 . 4 2 4 .  7 - 4 - 2 - - -"
+  go2: "0 2 4 . 4 2 4 .  7 9 7 4 0 - - -"
+  fast1: "7 7 9 7 4 4 7 4  2 2 4 2 0 - - -"
+  high: "12 - 9 - 7 - 9 -  12 12 14 12 9 - 7 -"
+  end: "7 7 9 7 4 2 0 -3"
+  under: "0 7 4 7 0 7 4 7  0 7 4 7 0 7 4 7"
+parts:
+  - {bars: 2, join: bear, sound: whistle}
+  - {bars: 2, join: elephant, bpm: 96}
+  - {bars: 2, join: rabbit, tune: go1, by: [xylo], bpm: 104}
+  - {bars: 2, join: monkey, tune: go2, by: [xylo], bpm: 112, fill: true}
+  - {bars: 2, do: step, step: wheels, bpm: 120}
+  - {bars: 2, join: peacock, tune: high, by: [flute], under: under, bpm: 130, sound: whistle}
+  - {bars: 2, tune: fast1, by: [xylo, flute], chords: [0, 5], view: friends}
+  - {bars: 1, tune: end, by: [xylo, flute], chords: [7], fill: true}
+  - {bars: 2, do: finale, encore: true, view: bear}
+long:
+  - {bars: 2, join: bear, sound: whistle}
+  - {bars: 2, join: elephant, bpm: 96}
+  - {bars: 2, join: rabbit, tune: go1, by: [xylo], bpm: 104}
+  - {bars: 2, join: monkey, tune: go2, by: [xylo], bpm: 112, fill: true}
+  - {bars: 2, do: step, step: wheels, bpm: 120}
+  - {bars: 2, join: peacock, tune: high, by: [flute], under: under, bpm: 130, sound: whistle}
+  - {bars: 2, tune: fast1, by: [xylo, flute], chords: [0, 5], view: friends}
+  - {bars: 2, tune: go1, by: [flute], under: under, view: pan}
+  - {bars: 2, tune: go2, by: [xylo], dance: [monkey, peacock], view: monkey, fill: true}
+  - {bars: 2, tune: go1, by: [flute], bpm: 100, view: elephant}
+  - {bars: 2, tune: high, by: [xylo], bpm: 112, view: wide}
+  - {bars: 2, do: step, step: wheels, bpm: 124}
+  - {bars: 2, tune: high, by: [flute, xylo], bpm: 134, chords: [5, 0], sound: whistle, view: friends}
+  - {bars: 2, tune: fast1, by: [xylo, flute], view: wide}
+  - {bars: 1, tune: end, by: [xylo, flute], chords: [7], fill: true}
+  - {bars: 2, do: finale, encore: true, view: bear}

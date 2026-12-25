@@ -48,6 +48,7 @@ GROWN, SHRUNK, MAX_PEOPLE = 2.3, 0.4, 5  # how tall somebody becomes (scale), wh
 HEIGHT = 1.98  # of a person of scale 1, hair included
 _VIEW = math.tan(math.radians(25))  # half of the camera's upright angle
 SHORTEST_SHOT, LONGEST_SHOT = 0.9, 3.2
+WIDE_ROOM = 1.45  # a wide picture has room at the sides: people stand this much further apart, so nobody hides a friend
 
 
 def place_of(background, scene=None) -> str:
@@ -274,6 +275,9 @@ def scene_plan(scene, *, cast: dict, background, frames: int, fps: int, width: i
             largest[e["who"]] = max(largest[e["who"]], 1.0)
     spots = _stand(people, looks, largest, {who: actors[who].x if who in actors else 0.5 + n * 0.01 for n, who in enumerate(people)},
                    {who for who, a in actors.items() if _DO.get(a.pose) == "fall"})
+    if width > height:
+        for spot in spots.values():
+            spot[0] = round(spot[0] * WIDE_ROOM, 3)
     tall = {who: HEIGHT * float(looks[who].get("scale") or 1) * largest[who] for who in people}
 
     actions: list[dict] = []

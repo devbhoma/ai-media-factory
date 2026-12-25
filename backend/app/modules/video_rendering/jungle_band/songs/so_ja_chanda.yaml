@@ -1,0 +1,35 @@
+# Lullaby in three beats: the friends fall asleep one by one, the bansuri stays until the end.
+title: "सो जा चंदा 🌙😴"
+bpm: 66
+beats: 3
+sa: 60
+place: night
+mix: mitti
+start: [elephant, monkey, rabbit, bear, peacock]
+levels: {xylo: 1.3, tuba: 1.2, dholak: 1.3}
+tunes:
+  moon1: "4 - - - 7 -  9 - 7 - 4 -"
+  moon2: "2 - - - 4 -  2 - 0 - - -"
+  star1: "7 - - - 9 -  12 - 9 - 7 -"
+  star2: "4 - 2 - 4 -  0 - - - - -"
+  under: "0 - 4 - 7 -  0 - 4 - 7 -"
+parts:
+  - {bars: 2, tune: moon1, by: [flute], view: peacock}
+  - {bars: 2, tune: moon2, by: [flute], under: under, view: rabbit}
+  - {bars: 2, tune: star1, by: [flute], under: under, dance: [elephant, monkey, bear], step: sway, view: step}
+  - {bars: 2, tune: moon2, by: [flute], under: under, sleep: bear, view: bear}
+  - {bars: 2, tune: star1, by: [flute, xylo], sleep: [monkey, elephant], view: monkey}
+  - {bars: 2, tune: star2, by: [flute], sleep: rabbit, view: rabbit}
+  - {bars: 2, do: finale, soft: true, sleep: peacock, view: last}
+long:
+  - {bars: 2, tune: moon1, by: [flute], view: peacock}
+  - {bars: 2, tune: moon2, by: [flute], under: under, view: rabbit}
+  - {bars: 2, tune: star1, by: [xylo], chords: [0, 5], view: pan}
+  - {bars: 2, tune: star2, by: [flute], under: under, view: elephant}
+  - {bars: 2, tune: star1, by: [flute], under: under, dance: [elephant, monkey, bear], step: sway, view: step}
+  - {bars: 2, tune: moon2, by: [flute], under: under, dance: [elephant, monkey, bear], step: sway, view: wide}
+  - {bars: 2, tune: moon1, by: [flute], under: under, sleep: bear, view: bear}
+  - {bars: 2, tune: moon2, by: [xylo], sleep: monkey, view: monkey}
+  - {bars: 2, tune: star1, by: [flute, xylo], sleep: elephant, view: elephant}
+  - {bars: 2, tune: star2, by: [flute], sleep: rabbit, view: rabbit}
+  - {bars: 2, do: finale, soft: true, sleep: peacock, view: last}

@@ -8,6 +8,7 @@ The password comes from the environment or a prompt, so it is never written to a
 import argparse
 import getpass
 import os
+import uuid
 
 from sqlalchemy import select
 
@@ -190,6 +191,10 @@ def main() -> None:
     jungle = sub.add_parser("jungle-song", help="put a jungle band song (a sheet in jungle_band/songs) into the portal and make its video")
     jungle.add_argument("song")
     jungle.add_argument("--mix", help="sound version (default: the one in the sheet)")
+    concert = sub.add_parser("jungle-concert", help="put a jungle band concert (jungle_band/concerts) into the portal and make the long video")
+    concert.add_argument("concert")
+    story = sub.add_parser("block-story", help="put a long block-world story (block_world/stories) into the portal and make the video; again: new words, same episode")
+    story.add_argument("story")
     sub.add_parser("audit-published", help="published videos whose title, description or tags name a franchise")
     sub.add_parser("audience-audit", help="videos whose 'made for kids' setting on YouTube differs from the platform's, "
                                           "and uploads the platform has no record of")
@@ -206,18 +211,24 @@ def main() -> None:
             print(f"  {name:<20} {g['rows']:>5} rows  ${g['before']:.4f} -> ${g['after']:.4f}  ({g['how']})")
         print(f"{'Updated' if args.apply else 'Dry run'}: ${result['before']:.2f} -> ${result['after']:.2f}")
         return
-    if args.command == "jungle-song":
+    if args.command in ("jungle-song", "jungle-concert", "block-story"):
         from app.models import Series
-        from app.modules.video_rendering.jungle_band.episode import SHOW, add_song
+        from app.modules.video_rendering.block_world import long as stories
+        from app.modules.video_rendering.jungle_band.episode import SHOW, add_concert, add_song
         from app.modules.video_rendering.service import begin_render, execute_render
 
         with get_session() as db:
-            show = db.scalars(select(Series).where(Series.name == SHOW)).first()
+            wanted = stories.SHOW if args.command == "block-story" else SHOW
+            show = db.scalars(select(Series).where(Series.name == wanted)).first()
             if show is None:
-                raise SystemExit(f"There is no show called {SHOW}")
+                raise SystemExit(f"There is no show called {wanted}")
             channel = db.get(Channel, show.channel_id)
             bind_channel(db, channel)
-            episode = begin_render(db, add_song(db, channel, show, args.song, args.mix).script_id)
+            if args.command == "block-story":
+                added = stories.add_story(db, channel, show, args.story)
+            else:
+                added = add_song(db, channel, show, args.song, args.mix) if args.command == "jungle-song" else add_concert(db, channel, show, args.concert)
+            episode = begin_render(db, added.script_id)
             made = str(episode.id)
         execute_render(made)
         with get_session() as db:

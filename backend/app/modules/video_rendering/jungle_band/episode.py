@@ -10,6 +10,7 @@ from app.core.errors import AppError
 from app.core.tenant import ai_settings
 from app.models import Asset, Episode, SceneRender, Script, Series, Story, TopicIdea
 from app.modules.video_rendering import jungle_band
+from app.modules.video_rendering.jungle_band import concert as concerts
 from app.modules.video_rendering.jungle_band import sound
 from app.modules.video_rendering.jungle_band.song import SongError, load
 from app.modules.video_rendering.progress import render_progress
@@ -66,12 +67,44 @@ def payload(song, title: str, audience: str, mix: str | None = None) -> dict:
                        for start, until, text in song.parts]}
 
 
-def check(song, made: dict, probe) -> list[str]:
+def add_concert(db, channel, show: Series, name: str) -> Episode:
+    """The rows of a long video: several songs of the show with short scenes between them."""
+
+    try:
+        concert = concerts.load(name)
+    except SongError as exc:
+        raise AppError(str(exc), 422) from exc
+    key = f"jungle-band-concert-{name}"
+    if db.scalar(select(TopicIdea.id).where(TopicIdea.channel_id == channel.id, TopicIdea.cluster_key == key)):
+        raise AppError(f"The concert {name} is already in the portal", 409)
+    title = f"{concert.title} | {SHOW}"
+    config = {**CONFIG, "aspect_ratio": "16:9", "width": 1920, "height": 1080}
+    topic = TopicIdea(channel_id=channel.id, cluster_key=key, title=concert.title, angle=ABOUT, description=ABOUT, series="kids_music",
+                      format_hint="long", status="compilation", series_id=show.id)
+    db.add(topic)
+    db.flush()
+    script = Script(channel_id=channel.id, topic_id=topic.id, status="approved", title=title[:100], narration="", video_type=jungle_band.VIDEO_TYPE,
+                    render_config=config, payload={**payload(concert.songs[0][1], title[:100], show.audience or "बच्चे 2-6 साल"), "song": "", "mix": "",
+                                                   "concert": name, "format": "long", "topic": concert.title, "render_config": config,
+                                                   "description": f"{ABOUT}\n\n{concert.chapters()}",
+                                                   "scenes": [{"narration": "", "duration_seconds": round(part.seconds, 2), "visual_prompt": part.title, "action": part.title}
+                                                              for _, part in concert.parts]})
+    db.add(script)
+    db.flush()
+    episode = Episode(channel_id=channel.id, script_id=script.id, topic_id=topic.id, state="script_approved", format="long",
+                      video_type=jungle_band.VIDEO_TYPE, render_config=config)
+    db.add(episode)
+    db.commit()
+    db.refresh(episode)
+    return episode
+
+
+def check(seconds: float, made: dict, probe) -> list[str]:
     """What is wrong with the finished video (nothing, if it is good)."""
 
     failures = []
-    if abs(probe.duration - song.seconds) > .15:
-        failures.append(f"The video is {probe.duration:.1f}s long, the song {song.seconds:.1f}s")
+    if abs(probe.duration - seconds) > .15:
+        failures.append(f"The video is {probe.duration:.1f}s long, the music {seconds:.1f}s")
     if not probe.has_audio:
         failures.append("The video has no sound")
     if abs(made["loudness"] - sound.LOUDNESS) > 1:
@@ -93,9 +126,16 @@ def render_song(db, episode: Episode, script: Script, root, work) -> None:
     settings = ai_settings()
     ffmpeg = settings.resolved_ffmpeg
     try:
-        song = load(str((script.payload or {}).get("song") or ""))
-        service._report(db, episode, "scenes", completed=0, total=1)
-        made = jungle_band.make(ffmpeg, song, work, mix=(script.payload or {}).get("mix"))
+        if name := (script.payload or {}).get("concert"):
+            concert = concerts.load(name)
+            song = concert.songs[0][1]
+            made = concerts.make(ffmpeg, concert, work, report=lambda done, total: service._report(db, episode, "scenes", completed=done, total=total))
+            seconds, music = concert.seconds, {"concert": name, "songs": [part.id for _, part in concert.songs]}
+        else:
+            song = load(str((script.payload or {}).get("song") or ""))
+            service._report(db, episode, "scenes", completed=0, total=1)
+            made = jungle_band.make(ffmpeg, song, work, mix=(script.payload or {}).get("mix"))
+            seconds, music = song.seconds, {"song": song.id, "mix": (script.payload or {}).get("mix") or song.mix, "bpm": song.bpm}
         service._report(db, episode, "assembly")
         wide, tall = jungle_band.covers(song)
         service._report(db, episode, "quality")
@@ -106,10 +146,10 @@ def render_song(db, episode: Episode, script: Script, root, work) -> None:
         logger.exception("jungle band render failed")
         service._fail(db, episode, f"Render failed: {exc}")
         return
-    failures = check(song, made, probe)
+    failures = check(seconds, made, probe)
     report = {"passed": not failures, "failures": failures,
               "warnings": ["Kids video: publish it on the kids channel, not on VibeNova"],
-              "music": {"song": song.id, "mix": (script.payload or {}).get("mix") or song.mix, "bpm": song.bpm, "loudness": made["loudness"], "peak": made["peak"]},
+              "music": {**music, "loudness": made["loudness"], "peak": made["peak"]},
               "audio_licences": {"files": [], "unlicensed": []},
               "pipeline": {"video_type": jungle_band.VIDEO_TYPE, "render_engine": "three_js_in_local_chrome", "cost_tier": "free"}}
     video, audio = root / "rendered" / f"{episode.id}.mp4", root / "audio" / f"{episode.id}.wav"
