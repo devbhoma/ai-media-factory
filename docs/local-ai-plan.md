@@ -204,7 +204,17 @@ come partly from Microsoft Edge, which is free but needs the internet.
 **Recommendation:** use local AI for Bunty and Gaming Squad. For Bhakti, one person per picture fixed the wrong people
 in the first episode tried. Look at each Bhakti video before publishing, because the check passes most mistakes.
 
-In progress: drawing the three older Bhakti episodes again for a before/after comparison.
+**Three older Bhakti episodes drawn again, one person per picture** (26 Dec; judged from 24 frames of each video;
+sheets and videos in `storage/local-ai-test/`, names ending `-before`, `-after`, `-new`):
+
+| Episode | Time | Better | Still wrong |
+|---|---|---|---|
+| Shabari | 14 min | Ram no longer drawn twice, no extra head | Ram is never seen eating the berries; the person in the last picture is unclear |
+| Sita's ring | 34 min | Hanuman now sits in the tree | Hanuman drawn twice in two pictures, a loose hand in one, the ring is not clearly shown |
+| Krishna | 25 min | No neon signs, no double Krishna, no broken mouth picture | Yashoda hugs an ordinary baby, not blue Krishna; the universe is behind him, not in his mouth |
+
+All three passed the automatic check, with warnings on two. Result: cleaner, but the most important moment of each story
+is missing or wrong. Not ready to publish without fixing those pictures.
 
 ## 10. Decisions needed
 
