@@ -143,34 +143,6 @@ def cover(image: Image.Image, size: tuple[int, int]) -> Image.Image:
     return resized.crop((left, top, left + target_width, top + target_height))
 
 
-def render_thumbnail(path: Path, hook: str, series: str, background: Path | None = None) -> None:
-    if background and background.exists():
-        image = cover(Image.open(background), (1280, 720))
-    else:
-        background_color, _accent = _palette(hook or series)
-        image = Image.new("RGB", (1280, 720), background_color)
-    draw = ImageDraw.Draw(image)
-    accent = (212, 83, 43)
-    eyebrow = load_font(28)
-    headline = load_font(58, hook)
-    label = series.replace("_", " ").upper()
-    lines = wrap_text(draw, hook, headline, 1120, 3)
-    block_height = 48 + 70 * len(lines)
-    top = 720 - block_height - 36
-    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    overlay_draw = ImageDraw.Draw(overlay)
-    overlay_draw.rectangle((36, top, 1244, top + block_height), fill=(18, 22, 28, 186))
-    image = Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
-    draw = ImageDraw.Draw(image)
-    draw.text((64, top + 16), label, font=eyebrow, fill=accent)
-    y = top + 52
-    for line in lines:
-        draw.text((64, y), line, font=headline, fill=(255, 248, 240))
-        y += 68
-    path.parent.mkdir(parents=True, exist_ok=True)
-    image.save(path, format="JPEG", quality=90)
-
-
 class PlaceholderImages:
     """Text cards. Only for formats that don't need pictures; picture formats refuse to render with it."""
 

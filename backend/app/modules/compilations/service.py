@@ -262,10 +262,10 @@ def render_compilation(episode_id: str) -> None:
             probe = probe_media(ffprobe, ffmpeg, out)
             thumb = root / "thumbnails" / f"{episode.id}.jpg"
             thumb.parent.mkdir(parents=True, exist_ok=True)
-            from app.modules.image_generation.service import render_thumbnail
+            from app.modules.video_rendering.thumbnail import make_thumbnail
 
             first_thumb = next((Path(s.thumbnail_path) for s in sources if s.thumbnail_path and Path(s.thumbnail_path).is_file()), None)
-            render_thumbnail(thumb, script.title, info.get("series_id", ""), background=first_thumb)
+            make_thumbnail(ffmpeg, thumb, script.title, first_thumb)
             payload = dict(script.payload or {})
             payload["description"] = f"{payload.get('description', '')}\n\n{chapters(titles, durations)}".strip()
             script.payload = payload

@@ -26,7 +26,6 @@ from app.modules.image_generation.service import (
     image_provider_for,
     punch_in,
     render_caption_overlay,
-    render_thumbnail,
 )
 from app.modules.video_rendering.audio_library import episode_mood, pick_music, pick_sfx_variant
 from app.modules.video_rendering.cache import ArtifactCache, engine_code_version, file_hash, stable_hash
@@ -1000,7 +999,27 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             # Classic pipeline without a fixed bed: this episode's own track, else the mood library.
             bed, music_choice = _episode_music(root, ffmpeg, settings, parsed, episode, None, timeline_frames / FPS)
         _run(audio_command(ffmpeg, str(picture), str(audio), str(video), str(bed) if bed else None, timeline_frames, sfx_tracks=sfx_tracks))
-        render_thumbnail(thumbnail, parsed.title, parsed.series, background=first_picture)
+        from app.modules.video_rendering.thumbnail import drawn_thumbnail, make_thumbnail
+
+        def wide_place(scene_obj, width: int, height: int) -> Path | None:
+            """The scene's place for the wide thumbnail: a drawn stage is drawn again at that shape."""
+            place = next((b for b in parsed.stage_backgrounds if b.id == scene_obj.background_id), None) or (
+                parsed.stage_backgrounds[0] if parsed.stage_backgrounds else StageBackground(id="default", theme="park"))
+            if director_flat(parsed.template):
+                return painted_background(None, place, work, width=width, height=height, seed_key=str(channel.id), **place_style())
+            kept = image_dir / f"place-{place.id}.png"  # painted for an earlier render of this episode
+            return painted_places.get(place.id) or (kept if kept.is_file() else None)
+
+        font = getattr(settings, "caption_font", "") or ""
+        try:
+            drawn = drawn_thumbnail(ffmpeg, thumbnail, parsed, config,
+                                    lambda scene_obj: resolve_scene_engine(resolved_type, scene_obj.engine, scene_obj.visual_role),
+                                    wide_place, sprites=sprites, toon_heads=toon_heads(), toon_style=toon_style(), font=font)
+        except Exception:  # the video is finished: a thumbnail is never a reason to lose it
+            logger.exception("Drawing the thumbnail of episode %s failed", episode.id)
+            drawn = False
+        if not drawn:
+            make_thumbnail(ffmpeg, thumbnail, parsed.title, first_picture, font)
         _report(db, episode, "quality")
         probe = probe_media(ffprobe, ffmpeg, video)
     except RenderSuperseded:
