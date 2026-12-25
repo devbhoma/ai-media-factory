@@ -25,6 +25,9 @@ logger = logging.getLogger(__name__)
 # Calibrated loosely: paraphrases score ~0.9+, different stories in the same niche ~0.6-0.8.
 DUPLICATE_ACROSS_TOPICS = 0.88
 DUPLICATE_SAME_TOPIC = 0.92
+# Retellings of one canon (a show about the Ramayan) share names and tone by design; a different topic is a
+# different episode, so only a near-copy counts as a duplicate across topics.
+DUPLICATE_ACROSS_TOPICS_CANON = 0.95
 BACKFILL_LIMIT = 200
 BATCH = 100
 
@@ -101,11 +104,12 @@ def closest(vector: list[float], known: list[tuple]) -> tuple[float, object, str
     return best
 
 
-def is_duplicate(score: float, same_topic: bool) -> bool:
-    return score >= (DUPLICATE_SAME_TOPIC if same_topic else DUPLICATE_ACROSS_TOPICS)
+def is_duplicate(score: float, same_topic: bool, canon: bool = False) -> bool:
+    across = DUPLICATE_ACROSS_TOPICS_CANON if canon else DUPLICATE_ACROSS_TOPICS
+    return score >= (DUPLICATE_SAME_TOPIC if same_topic else across)
 
 
-def screen_briefs(db, channel_id, topic_id, briefs: list[dict], embed) -> tuple[list[dict], int]:
+def screen_briefs(db, channel_id, topic_id, briefs: list[dict], embed, *, canon: bool = False) -> tuple[list[dict], int]:
     """Drop briefs that mean the same as a known story or an earlier brief. Attaches `_embedding`.
 
     Returns (kept briefs, dropped count). Any embedding failure keeps every brief (the word checks ran already)."""
@@ -122,7 +126,7 @@ def screen_briefs(db, channel_id, topic_id, briefs: list[dict], embed) -> tuple[
     kept, dropped = [], 0
     for brief, vector in zip(briefs, vectors):
         score, sid, title, same_topic = closest(vector, known)
-        if is_duplicate(score, same_topic):
+        if is_duplicate(score, same_topic, canon):
             dropped += 1
             logger.info("Dropped story %r: means the same as %r (%.2f)", brief["title"], title, score)
             continue

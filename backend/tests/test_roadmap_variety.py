@@ -114,3 +114,11 @@ def test_series_topics_skip_same_idea_in_other_words(db, monkeypatch):
     assert [t.title for t in result["created"]] == ["Where do kites go at night?"]
     assert result["rejected"][0]["reason"].startswith("same idea as")
     assert result["created"][0].embedding
+
+
+def test_retellings_of_one_canon_are_not_duplicates_across_topics():
+    # Episodes of a show about one scripture share names and tone by design: 0.89 is a different episode there.
+    assert meaning.is_duplicate(0.89, False)
+    assert not meaning.is_duplicate(0.89, False, canon=True)
+    assert meaning.is_duplicate(0.96, False, canon=True)
+    assert meaning.is_duplicate(0.93, True, canon=True)  # the same topic is still screened as before
