@@ -44,6 +44,30 @@ WRITER_SYSTEM = (
     "this channel's real viewer data: follow it for the first scenes."
 )
 
+# "narrator" is asked for in English, but smaller models translate it.
+_NARRATOR_NAMES = {"", "narrator", "नरेटर", "नैरेटर", "कथावाचक", "सूत्रधार", "वाचक"}
+
+
+def _speaker(name) -> str:
+    name = str(name or "").strip()
+    return "narrator" if name.lower() in _NARRATOR_NAMES else name[:40]
+
+
+# A model on this Mac writes correct Hindi but thin stories: the key event happens on screen and nobody says it
+# ("a miracle happened!"). Its calls are free, so its first draft is always edited once.
+POLISH_SYSTEM = (
+    "You are the script editor of a Hindi YouTube Short. You get the story brief and a first draft. Return one JSON "
+    "object: {\"weak\": [each line number that is vague, filler or a one-word cry, and each event of the brief that no "
+    "line tells], \"title\", \"hook\", \"scenes\": [...]}. Fill in weak first, then rewrite the scenes so that nothing in "
+    "it remains; returning the draft unchanged is a failure. Read the lines as someone who only listens: every important event of the brief must be "
+    "said in concrete words (who does what, with what), never vague words like 'a miracle happened' or 'something "
+    "strange'. Each line must follow from the one before it. Give every named character lines only they would say. "
+    "Replace filler lines with story. For comedy, the last line is one short, surprising comeback that uses something "
+    "set up earlier. For devotional stories keep the known events exactly, speak of the deities respectfully, and end "
+    "with one clear lesson. Keep the scene count, total length, language, speakers' exact names ('narrator' stays "
+    "'narrator') and every field. Natural spoken Hindi, correct gender and verb forms, no Latin letters."
+)
+
 REPAIR_SYSTEM = (
     "You fix the language of a YouTube Short script. Return the same JSON object with the same structure, the same "
     "scenes and the same meaning, but rewrite the listed words so that every title, hook and line is in the requested "
@@ -84,7 +108,7 @@ def _validate_written(written) -> dict:
             # A reply with plain narration instead of lines: one narrator line, same words.
             scene["lines"] = [{"speaker": "narrator", "text": scene["narration"]}]
         lines = [
-            {"speaker": str(line.get("speaker") or "narrator")[:40], "text": " ".join(str(line.get("text") or "").split())[:400],
+            {"speaker": _speaker(line.get("speaker")), "text": " ".join(str(line.get("text") or "").split())[:400],
              "emotion": str(line.get("emotion") or "")[:30], "intensity": line.get("intensity", 0.5), "pace": line.get("pace") or ""}
             for line in scene.get("lines") or [] if isinstance(line, dict) and str(line.get("text") or "").strip()
         ]
@@ -97,6 +121,25 @@ def _validate_written(written) -> dict:
         raise ValueError("The writer returned no title")
     written["hook"] = str(written.get("hook") or clean[0]["lines"][0]["text"])
     return written
+
+
+def _polish(db, channel_id, topic, writer, context: dict, draft: dict) -> dict:
+    """One editing pass over a local model's draft; the draft is kept when the edit is unusable."""
+
+    try:
+        result = writer.complete(POLISH_SYSTEM, json.dumps(
+            {"story_brief": context.get("story") or context.get("topic"), "language": context.get("language"),
+             "draft": draft}, ensure_ascii=False), temperature=0.5)
+        _usage(db, channel_id, result, "script.polish", topic.id)
+        reply = extract_json(result.text)
+        edited = _validate_written({**draft, **(reply.get("draft") or reply)})
+    except (LLMError, ValueError, TypeError, AttributeError) as exc:
+        logger.warning("Script edit skipped: %s", exc)
+        return draft
+    for scene in edited["scenes"]:
+        if scene.get("story_beat") not in {"intro", "inciting", "rising", "climax", "resolution"}:
+            scene.pop("story_beat", None)  # the director step fills it in
+    return edited if abs(len(edited["scenes"]) - len(draft["scenes"])) <= 2 else draft
 
 
 def write_lines(db, channel_id, topic, writer, context: dict, *, language: str, video_type: str, report) -> dict:
@@ -123,6 +166,9 @@ def write_lines(db, channel_id, topic, writer, context: dict, *, language: str, 
             written = None
     if written is None:
         raise AppError(f"Script writing failed: {last_error}")
+    if result.provider == "ollama":
+        report("revising")
+        written = _polish(db, channel_id, topic, writer, context, written)
 
     problems = language_problems(written, language)
     if problems:
@@ -174,7 +220,7 @@ def merge_written(payload: dict, written: dict) -> dict:
         for line in source["lines"]:
             speaker = line["speaker"].strip()
             key = speaker.lower()
-            lines.append({**line, "speaker": "narrator" if key in ("narrator", "") else ids.get(key, speaker)})
+            lines.append({**line, "speaker": "narrator" if key in _NARRATOR_NAMES else ids.get(key, speaker)})
         scene["lines"] = lines
         scene["narration"] = " ".join(line["text"] for line in lines)
         try:

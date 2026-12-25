@@ -231,3 +231,28 @@ def test_busy_story_model_falls_back_and_rests():
 
     with pytest.raises(LLMError, match="bad key"):
         FallbackLLM(Broken(), Fine()).complete("s", "u")
+
+
+def test_a_local_draft_is_edited_once_and_a_bad_edit_changes_nothing():
+    from types import SimpleNamespace
+
+    from app.modules.script_generation import writer as module
+
+    draft = module._validate_written(json.loads(json.dumps(WRITTEN)))
+    better = json.loads(json.dumps(WRITTEN))
+    better["scenes"][2]["lines"][0].update(text="उल्लू दादा ने समझाया, चाँद लाखों किलोमीटर दूर है।", speaker="नरेटर")
+    better["scenes"][2]["story_beat"] = "चमत्कार"
+
+    def edit(reply):
+        llm = SimpleNamespace(complete=lambda *a, **k: SimpleNamespace(
+            text=reply, input_tokens=1, output_tokens=1, model="m", provider="ollama"))
+        old, module._usage = module._usage, lambda *a, **k: None
+        try:
+            return module._polish(None, None, None, llm, {"topic": "t"}, draft)
+        finally:
+            module._usage = old
+
+    good = edit(json.dumps({"weak": [3], "scenes": better["scenes"]}, ensure_ascii=False))
+    assert "लाखों" in good["scenes"][2]["lines"][0]["text"] and good["title"] == WRITTEN["title"]
+    assert good["scenes"][2]["lines"][0]["speaker"] == "narrator" and "story_beat" not in good["scenes"][2]
+    assert edit("not json") is draft and edit('{"scenes": []}') is draft

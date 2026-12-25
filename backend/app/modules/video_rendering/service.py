@@ -461,22 +461,12 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             )
             return shots
 
-        def cinematic_scene(scene_obj, scene_index: int, frames: int, bg_obj, clip_path: Path, start_s: float):
-            """Cinematic format: per-video look and characters, a new picture every ~2.5 s. Returns (cost, first picture)."""
+        def design_sheets(shots: list) -> float:
+            """A reference picture for each character that has none yet."""
             from app.modules.video_rendering import cinematic as cine
 
-            if "bible" not in cine_state:
-                cine_state["bible"] = cine.choose_bible(str(episode.script_id), _recent_bibles(db, channel.id, episode.id),
-                                                        template_spec=(parsed.template or {}).get("spec"))
-                cine_state["sheets"] = {}
             bible, sheets = cine_state["bible"], cine_state["sheets"]
-            spent = 0.0
-            size = (config.width, config.height)
-            if "plans" not in cine_state:
-                # Every scene at once, so a local text model loads once instead of taking turns with the picture model.
-                _report(db, episode, "scenes", completed=index, total=total, activity="designing")
-                cine_state["plans"] = {n: planned_shots(parsed.scenes[n], n, beat_n.frames) for n, beat_n in enumerate(timeline)}
-            shots = cine_state["plans"].get(scene_index) or planned_shots(scene_obj, scene_index, frames)
+            size, spent = (config.width, config.height), 0.0
             for cid in [c for shot in shots for c in shot.subjects]:
                 if cid in sheets or cid not in cast:
                     continue
@@ -490,17 +480,99 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 sheets[cid] = sheet
                 cine_state["designed"] += 1
                 cine_state["designs"][cid] = diversity.picture_signature(sheet)
+            return spent
+
+        def shot_request(scene_obj, bg_obj, shot) -> tuple[str, list]:
+            """The prompt of one shot, and the reference pictures that go with it."""
+            from app.modules.video_rendering import cinematic as cine
+
+            sheets = cine_state["sheets"]
             place = ((bg_obj.description or bg_obj.prompt) if bg_obj else "") or scene_obj.setting_description
-            names = cine.prompt_names(cast)
+            shown = [c for c in shot.subjects if c in sheets][:4]
+            prompt = cine.shot_prompt(scene_obj, shot, cine_state["bible"], cine.prompt_names(cast), place,
+                                      {cid: cine.look(spec) for cid, spec in cast.items()}, referenced=shown)
+            return prompt, [sheets[c] for c in shown]  # the characters only: a place reference makes every
+            # shot of the scene the same picture again
+
+        def draw_and_check_all(checker) -> float:
+            """With a checker on this Mac: draw every shot, check them together, redraw the bad ones, keep the best.
+            In rounds, because the picture model and the checking model do not fit in memory at the same time."""
+            from app.modules.video_rendering import cinematic as cine
+
+            size, spent, jobs = (config.width, config.height), 0.0, []
+            for n, shots in cine_state["plans"].items():
+                scene_n = parsed.scenes[n]
+                if resolve_scene_engine(resolved_type, scene_n.engine, scene_n.visual_role) != "image_to_video":
+                    continue
+                bg_n = next((b for b in parsed.stage_backgrounds if b.id == scene_n.background_id), None)
+                spent += design_sheets(shots)
+                jobs += [{"scene": n, "shot": k, "plan": shot, "bg": bg_n, "best": None, "redrawn": 0,
+                          "path": image_dir / f"scene-{n}-shot-{k}.png"} for k, shot in enumerate(shots)]
+            pending = jobs
+            for attempt in range(1 + pc.LOCAL_MAX_ROUNDS):
+                for job in pending:
+                    _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
+                    prompt, refs = shot_request(parsed.scenes[job["scene"]], job["bg"], job["plan"])
+                    job["try"] = job["path"] if attempt == 0 else job["path"].with_name(job["path"].stem + "-try.png")
+                    drawn = time.monotonic()
+                    spent += provider.generate(prompt, job["try"], size, references=refs,
+                                               seed=cine_state["bible"].seed + job["scene"] * 101 + job["shot"] + attempt * 7919)
+                    cine_state["picture_seconds"] += time.monotonic() - drawn
+                names = cine.prompt_names(cast)
+                for job in pending:
+                    _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
+                    with Image.open(job["try"]) as image:
+                        jpeg = pc.image_jpeg(image)
+                    bg_n = job["bg"]
+                    check = pc.check_shot_locally(
+                        checker, jpeg, [{"name": names[c], "look": cine.look(cast[c])} for c in job["plan"].subjects if c in cast],
+                        ((bg_n.description or bg_n.prompt) if bg_n else "") or parsed.scenes[job["scene"]].setting_description).as_dict()
+                    job["redrawn"] = attempt
+                    if attempt and check["score"] <= job["best"]["score"]:
+                        job["try"].unlink(missing_ok=True)  # the earlier picture was no worse
+                    else:
+                        if attempt:
+                            job["try"].replace(job["path"])
+                        job["best"] = check
+                pending = [job for job in pending if not job["best"]["passed"]]
+                if not pending:
+                    break
+                if attempt < pc.LOCAL_MAX_ROUNDS:
+                    cine_state["redraws"] += len(pending)
+            for job in jobs:
+                cine_state["checks"].append({"scene_index": job["scene"], "shot": job["shot"], "kind": job["plan"].kind,
+                                             "redrawn": job["redrawn"], **job["best"]})
+            cine_state["drawn"] = {(job["scene"], job["shot"]) for job in jobs}
+            return spent
+
+        def cinematic_scene(scene_obj, scene_index: int, frames: int, bg_obj, clip_path: Path, start_s: float):
+            """Cinematic format: per-video look and characters, a new picture every ~2.5 s. Returns (cost, first picture)."""
+            from app.modules.video_rendering import cinematic as cine
+
+            if "bible" not in cine_state:
+                cine_state["bible"] = cine.choose_bible(str(episode.script_id), _recent_bibles(db, channel.id, episode.id),
+                                                        template_spec=(parsed.template or {}).get("spec"))
+                cine_state["sheets"] = {}
+            bible = cine_state["bible"]
+            spent = 0.0
+            size = (config.width, config.height)
+            if "plans" not in cine_state:
+                # Every scene at once, so a local text model loads once instead of taking turns with the picture model.
+                _report(db, episode, "scenes", completed=index, total=total, activity="designing")
+                cine_state["plans"] = {n: planned_shots(parsed.scenes[n], n, beat_n.frames) for n, beat_n in enumerate(timeline)}
+                checker = pc.local_checker(settings)
+                if checker is not None:
+                    spent += draw_and_check_all(checker)
+            shots = cine_state["plans"].get(scene_index) or planned_shots(scene_obj, scene_index, frames)
+            spent += design_sheets(shots)
             pictures = []
             _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
             for n, shot in enumerate(shots):
                 path = image_dir / f"scene-{scene_index}-shot-{n}.png"
-                shown = [c for c in shot.subjects if c in sheets][:4]
-                refs = [sheets[c] for c in shown]  # the characters only: a place reference makes every
-                # shot of the scene the same picture again
-                prompt = cine.shot_prompt(scene_obj, shot, bible, names, place,
-                                          {cid: cine.look(spec) for cid, spec in cast.items()}, referenced=shown)
+                if (scene_index, n) in cine_state.get("drawn", ()) and path.is_file():
+                    pictures.append((path, shot))
+                    continue
+                prompt, refs = shot_request(scene_obj, bg_obj, shot)
                 for attempt in range(1 + max(0, settings.vision_qc_max_repaints)):
                     drawn = time.monotonic()
                     spent += provider.generate(prompt, path, size, references=refs,

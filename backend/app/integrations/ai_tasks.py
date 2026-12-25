@@ -20,6 +20,7 @@ TASKS = {
     "localize": "Title and description translation",
     "translate": "Hindi narration translation",
     "shot.moments": "Shot descriptions for the illustrator",
+    "picture.check": "Checking finished pictures",
 }
 # Creative writing: uses the stronger cloud model.
 STORY_TASKS = {"story", "series", "script.write"}

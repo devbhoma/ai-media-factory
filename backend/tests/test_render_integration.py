@@ -199,3 +199,65 @@ def test_cinematic_shot_that_fails_its_check_is_redrawn_within_the_cap(db, monke
     assert len(seeds) == report["cinematic"]["pictures"] + 1 and seeds[0] != seeds[1]
     assert report["shot_checks"][0]["redrawn"] == 1 and report["shot_checks"][0]["passed"]
     assert report["cinematic"]["shot_checks"]["checked"] == report["cinematic"]["pictures"]
+
+
+def test_checked_on_this_mac_all_shots_are_drawn_first_and_only_a_better_redraw_replaces_one(db, monkeypatch):
+    import shutil
+
+    from app.modules.image_generation.service import PlaceholderImages
+    from app.modules.video_rendering import picture_check as pc
+
+    if not shutil.which(get_settings().resolved_ffmpeg) and not Path(get_settings().resolved_ffmpeg).exists():
+        return
+    channel = current_channel(db)
+    snapshot = open_snapshot(db, channel.id)
+    run_snapshot(db, snapshot.id, collectors=[FixtureCollector()], llm=None)
+    topic = db.scalars(select(TopicIdea).where(TopicIdea.title.ilike("%robot%"))).one()
+    topic.status = "accepted"
+    db.commit()
+    script = generate_script(db, topic.id, llm=None, video_type="image_to_video")
+    approve_script(db, script.id, facts_acknowledged=True)
+    log = []
+
+    class Recording(PlaceholderImages):
+        name = "stand-in"
+        real = True
+        supports_references = True
+
+        def generate(self, prompt, out_path, size=(1080, 1920), references=None, seed=None):
+            if "Character design reference" not in prompt:
+                log.append("draw")
+            return super().generate(prompt, out_path, size)
+
+    scores = {0: 10, 1: 40}  # the first two shots fail; everything else is fine
+    checked = []
+
+    def judge(llm, jpeg, characters, place):
+        log.append("check")
+        n = len(checked)
+        first_round = log.count("draw") if not checked else judge.first
+        judge.first = first_round
+        checked.append(n)
+        if n < first_round:
+            score = scores.get(n, 100)
+        else:  # redraws: shot 0 comes out right at once, shot 1 never gets better
+            score = 100 if n == first_round else 20
+        return pc.PictureCheck(score=score, passed=score >= 70)
+
+    monkeypatch.setattr(render_service, "image_provider_for", lambda channel, on_wait=None: Recording())
+    monkeypatch.setattr(pc, "checker", lambda settings: None)
+    monkeypatch.setattr(pc, "local_checker", lambda settings: object())
+    monkeypatch.setattr(pc, "check_shot_locally", judge)
+    episode = begin_render(db, script.id)
+    execute_render(str(episode.id), iso(episode.render_started_at))
+    db.expire_all()
+    episode = db.get(Episode, episode.id)
+    report = episode.qc_report
+    assert episode.state == "qc_passed", report or episode.error
+    total = report["cinematic"]["pictures"]
+    assert log[:2 * total] == ["draw"] * total + ["check"] * total  # one model at a time
+    assert log[2 * total:] == ["draw", "draw", "check", "check", "draw", "check"]
+    first, second = report["shot_checks"][:2]
+    assert first["score"] == 100 and first["redrawn"] == 1 and second["score"] == 40 and second["redrawn"] == 2
+    assert len(report["shot_checks"]) == total and report["cinematic"]["redrawn"] == 3
+    assert not list(get_settings().storage_path.glob("images/*/*-try.png"))

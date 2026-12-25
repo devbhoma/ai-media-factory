@@ -162,3 +162,68 @@ def summarise(checks: list[dict]) -> dict:
         "repainted": sum(int(c.get("repaints", 0)) for c in checks),
         "skipped": len(checks) - len(done),
     }
+
+
+LOCAL_SYSTEM = "You check illustrations for drawing mistakes. Report only what is really visible."
+LOCAL_MAX_ROUNDS = 2  # redraws of one shot; they cost time, not money
+
+
+def local_checker(settings):
+    """The checker on this Mac when the channel routes "picture.check" to it, else None (the cloud checks)."""
+
+    from app.core.tenant import ai_routes
+    from app.integrations.ai_tasks import LOCAL_FIRST, LOCAL_ONLY
+
+    if not settings.vision_qc_enabled or not settings.local_llm_enabled \
+            or ai_routes().get("picture.check") not in {LOCAL_FIRST, LOCAL_ONLY}:
+        return None
+    from app.integrations.ollama import OllamaLLM
+
+    return OllamaLLM()
+
+
+def check_shot_locally(llm, jpeg: bytes, characters: list[dict], place: str) -> PictureCheck:
+    """One drawn shot, judged by a small model: it answers narrow questions well (who is there, is anyone there
+    twice, is a body broken) and overall scores badly, so the score is worked out here."""
+
+    who = "; ".join(f"{c['name']}: {c['look'][:140]}" for c in characters) or "nobody"
+    prompt = (
+        f"This picture should show exactly these characters, once each: {who}.\n"
+        f"The place: {place[:200] or 'any'}.\nCount carefully, then return one JSON object:\n"
+        '{"people": [short description of every person, head or face you can see, one entry each],\n'
+        ' "same_character_twice": true/false,\n'
+        ' "missing_or_changed": [names of characters that are absent or look like someone else],\n'
+        ' "broken_body": true if a head has no body, two bodies are merged, or limbs are extra,\n'
+        ' "wrong_things": [things that clearly cannot be in this place or its time, such as neon signs in an ancient village],\n'
+        ' "stray_text": true if letters or words are drawn in the picture,\n'
+        ' "other_mistake": "one short sentence, or empty"}'
+    )
+    try:
+        data = extract_json(llm.complete(LOCAL_SYSTEM, prompt, images=[jpeg], temperature=0.0).text)
+    except (LLMError, ValueError) as exc:
+        logger.warning("Local picture check unavailable: %s", exc)
+        return PictureCheck(passed=True, skipped=f"local check unavailable: {str(exc)[:120]}")
+    if not isinstance(data, dict):
+        return PictureCheck(passed=True, skipped="local check reply was not an object")
+
+    def items(key: str) -> list[str]:
+        value = data.get(key)
+        return [str(v)[:120] for v in value if str(v).strip().lower() not in {"", "none"}] if isinstance(value, list) else []
+
+    names = [c["name"] for c in characters]
+    missing = [n for n in names if any(n.casefold() in m.casefold() for m in items("missing_or_changed"))]
+    problems, score = [], 100
+    for bad, points, text in (
+        (data.get("same_character_twice") is True, 45, "the same character is there twice"),
+        (bool(missing), 45, "missing or changed: " + ", ".join(missing)),
+        (data.get("broken_body") is True, 45, "a broken body"),
+        (bool(items("wrong_things")), 45, "does not belong here: " + ", ".join(items("wrong_things")[:3])),
+        (data.get("stray_text") is True, 35, "letters in the picture"),
+        (len(items("people")) > len(names) > 0, 20, "more people than asked for"),
+    ):
+        if bad:
+            score -= points
+            problems.append(text[:120])
+    score = max(0, score)
+    return PictureCheck(score=score, passed=score >= 70, visible=[n for n in names if n not in missing], missing=missing,
+                        place_matches=not items("wrong_things"), stray_text=data.get("stray_text") is True, problems=problems[:3])

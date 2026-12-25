@@ -162,3 +162,32 @@ def test_characters_are_named_in_letters_the_picture_model_reads_and_tied_to_the
     assert "Meera is the character in reference picture 1 and Bal Krishna is the character in reference picture 2" in prompt
     assert "each appears only once" in prompt and "कृष्ण" not in prompt
     assert "reference picture 1" not in cine.shot_prompt(_scene(), shot, bible, names, "a lane")
+
+
+class _Judge:
+    def __init__(self, **answer):
+        self.answer = answer
+
+    def complete(self, system, user, **options):
+        import json
+
+        return SimpleNamespace(text=json.dumps(self.answer), input_tokens=1, output_tokens=1, model="m", provider="ollama")
+
+
+def test_the_local_check_fails_doubles_strangers_and_things_of_another_time():
+    from app.modules.video_rendering import picture_check as pc
+
+    cast = [{"name": "Rama", "look": "blue prince"}, {"name": "Lakshmana", "look": "fair prince"}]
+    good = {"people": ["a", "b"], "same_character_twice": False, "missing_or_changed": [], "broken_body": False, "wrong_things": []}
+    judge = lambda **change: pc.check_shot_locally(_Judge(**{**good, **change}), b"x", cast, "a forest")  # noqa: E731
+    assert judge().passed and judge().score == 100
+    assert not judge(same_character_twice=True).passed
+    assert judge(missing_or_changed=["Rama looks older"]).missing == ["Rama"]
+    assert not judge(wrong_things=["neon signs"]).passed and judge(wrong_things=["none"]).passed
+    assert judge(people=["a", "b", "c"]).passed  # a passer-by alone is no reason to draw again
+
+    class Broken:
+        def complete(self, *a, **k):
+            from app.integrations.llm import LLMError
+            raise LLMError("off", provider="ollama")
+    assert pc.check_shot_locally(Broken(), b"x", cast, "").skipped  # never fails a render
