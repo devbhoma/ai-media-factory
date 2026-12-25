@@ -248,7 +248,7 @@ def test_a_local_draft_is_edited_once_and_a_bad_edit_changes_nothing():
             text=reply, input_tokens=1, output_tokens=1, model="m", provider="ollama"))
         old, module._usage = module._usage, lambda *a, **k: None
         try:
-            return module._polish(None, None, None, llm, {"topic": "t"}, draft)
+            return module._polish(None, None, SimpleNamespace(id="t"), llm, {"topic": "t"}, draft)
         finally:
             module._usage = old
 
