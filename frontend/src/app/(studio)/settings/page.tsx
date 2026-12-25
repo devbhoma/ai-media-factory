@@ -178,7 +178,9 @@ function SettingsForm() {
           <label className="text-sm">
             Image provider
             <select className="field mt-1" value={settings.image_provider} onChange={(event) => setSettings({ ...settings, image_provider: event.target.value })}>
-              <option value="illustrated">Illustrated scenes</option>
+              <option value="illustrated">Gemini first (paid), free illustrators as backup</option>
+              <option value="local_first">This Mac first (free), Gemini as backup</option>
+              <option value="local">This Mac only (free)</option>
               <option value="placeholder">Text cards</option>
               <option value="openai">OpenAI images</option>
             </select>

@@ -98,7 +98,7 @@ class Settings(BaseSettings):
     # Days the video of a rejected episode stays on disk before it is deleted (no backup).
     rejected_video_keep_days: int = 7
     # Hard ceilings for Celery tasks (seconds); the sweeper recovers anything that dies silently.
-    render_task_time_limit_s: int = 2700
+    render_task_time_limit_s: int = 5400  # about 30 local pictures can take 20-60 minutes
     llm_task_time_limit_s: int = 1200
     llm_input_cost_per_million: float = 0.15
     llm_output_cost_per_million: float = 0.60
@@ -122,6 +122,12 @@ class Settings(BaseSettings):
     local_image_steps: int = 4
     local_image_timeout_s: int = 300
     local_image_load_timeout_s: int = 900
+    # "Local first": below this much available memory the picture goes to Gemini instead of making the Mac swap.
+    local_image_min_free_gb: float = 6.0
+    # One large local model at a time across all processes: unload after this idle time; how long others wait.
+    local_model_idle_s: int = 90
+    gpu_wait_s: int = 900
+    gpu_lock_path: str = ""  # default: a file in the system temp folder
     ffmpeg_bin: str = ""
     ffprobe_bin: str = ""
     # H.264 encoder: auto = h264_videotoolbox on a Mac when FFmpeg has it, otherwise libx264.

@@ -61,6 +61,7 @@ class SeriesBody(BaseModel):
     cast: list[CastBody] | None = Field(default=None, max_length=6)
     template_id: uuid.UUID | None = None
     schedule: dict | None = None
+    image_provider: str | None = Field(default=None, max_length=32)
 
 
 class CountBody(BaseModel):
@@ -100,7 +101,7 @@ def series_out(series: Series) -> dict:
         "lesson_focus": series.lesson_focus, "audience": series.audience, "language": series.language,
         "content_nature": series.content_nature, "status": series.status, "seed_keywords": series.seed_keywords or [],
         "cast_ids": series.cast_ids or [], "template_id": str(series.template_id) if series.template_id else None,
-        "schedule": series.schedule or None,
+        "schedule": series.schedule or None, "image_provider": series.image_provider,
         "updated_at": iso(series.updated_at),
     }
 

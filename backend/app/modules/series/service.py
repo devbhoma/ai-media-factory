@@ -213,6 +213,11 @@ def _apply_series_fields(db, channel: Channel, series: Series, data: dict) -> No
         if data["status"] not in ("active", "paused"):
             raise AppError("Status must be active or paused", 422)
         series.status = data["status"]
+    if "image_provider" in data:
+        from app.modules.channels.service import checked_image_provider
+
+        choice = data["image_provider"]
+        series.image_provider = checked_image_provider(db, channel, choice) if choice else None
     if "schedule" in data:
         from app.modules.autopilot.show_schedule import normalize_schedule
 

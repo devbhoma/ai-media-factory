@@ -44,3 +44,14 @@ def test_an_empty_gemini_answer_is_tried_again_without_references(monkeypatch, t
     assert provider.generate("Hanuman lifts the mountain", out, (1080, 1920), references=[ref]) == 0.04
     assert out.is_file() and provider.last_source == "gemini"
     assert calls == [[ref], []]
+
+
+def test_used_up_credit_moves_on_to_the_next_illustrator(monkeypatch, tmp_path):
+    from app.modules.image_generation import local, service
+
+    monkeypatch.setattr(service.httpx, "post", lambda *a, **k: SimpleNamespace(status_code=402, text="credits are depleted"))
+    monkeypatch.setattr(local, "local_available", lambda settings=None: True)
+    monkeypatch.setattr(local.LocalImages, "generate", lambda self, prompt, out, *a, **k: 0.0)
+    provider = service.IllustratedImages(api_key="k-402-test", cost=0.04)
+    assert provider.generate("a kite", tmp_path / "a.png") == 0.0
+    assert provider.last_source == "local" and provider.gemini_blocked

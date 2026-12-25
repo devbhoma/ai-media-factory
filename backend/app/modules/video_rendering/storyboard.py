@@ -64,7 +64,7 @@ def build_storyboard(db, script_id: uuid.UUID) -> dict:
     from app.modules.image_generation.storybook import painted_background
     from app.modules.video_rendering.cache import ArtifactCache
     from app.modules.video_rendering.engines.puppet_2d import build_stage_background, render_puppet_scene, scene_shots
-    from app.modules.video_rendering.service import _CachedImages, require_pictures
+    from app.modules.video_rendering.service import _CachedImages, pictures_for, require_pictures
 
     script = _script(db, script_id)
     channel = current_channel(db)
@@ -87,10 +87,11 @@ def build_storyboard(db, script_id: uuid.UUID) -> dict:
     notes: list[str] = []
     painted: dict[str, Path] = {}
     if video_type == "storybook":
-        require_pictures(channel, video_type)
+        source = pictures_for(db, channel, script)
+        require_pictures(source, video_type)
         settings = get_settings()
         cache = ArtifactCache(ensure_storage(), enabled=settings.render_cache_enabled)
-        provider = image_provider_for(channel)
+        provider = image_provider_for(source)
         if cache.enabled:
             provider = _CachedImages(provider, cache)
 

@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 from app.core.config import get_settings
+from app.core.gpu import GpuLock, available_memory_gb
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,16 @@ def saved_model(settings=None) -> Path | None:
     return path if path.is_dir() and any(path.iterdir()) else None
 
 
+def memory_problem(settings) -> str:
+    """Why a local picture should not start now; empty when it can. A loaded model already has its memory."""
+    if _Worker.loaded():
+        return ""
+    free = available_memory_gb()
+    if free is not None and free < settings.local_image_min_free_gb:
+        return f"only {free:.1f} GB of memory is available (needs {settings.local_image_min_free_gb:.0f} GB)"
+    return ""
+
+
 def model_size(size: tuple[int, int], long_side: int = 1344) -> tuple[int, int]:
     """The model's drawing size for an output size: same shape, multiples of 16, long side `long_side`."""
     w, h = size
@@ -65,10 +76,14 @@ class _Worker:
     _lock = threading.Lock()
     _proc: subprocess.Popen | None = None
     _key: tuple | None = None
+    _gpu: GpuLock | None = None
+    _idle: threading.Timer | None = None
 
     @classmethod
     def request(cls, job: dict, *, settings) -> dict:
         with cls._lock:
+            if cls._idle is not None:
+                cls._idle.cancel()
             proc = cls._ensure(settings)
             assert proc.stdin and proc.stdout
             proc.stdin.write(json.dumps(job) + "\n")
@@ -77,7 +92,26 @@ class _Worker:
             if line is None:
                 cls._stop()
                 raise RuntimeError(f"Local picture took longer than {settings.local_image_timeout_s} s")
+            cls._unload_when_idle(getattr(settings, "local_model_idle_s", 90))
             return json.loads(line)
+
+    @classmethod
+    def _unload_when_idle(cls, seconds: float) -> None:
+        """Give the memory back soon after the last picture (the saved copy loads again in seconds)."""
+        timer = threading.Timer(seconds, lambda: cls.unload(only=timer))
+        timer.daemon = True
+        cls._idle = timer
+        timer.start()
+
+    @classmethod
+    def unload(cls, only: threading.Timer | None = None) -> None:
+        with cls._lock:
+            if only is None or cls._idle is only:  # a newer picture restarted the clock
+                cls._stop()
+
+    @classmethod
+    def loaded(cls) -> bool:
+        return cls._proc is not None and cls._proc.poll() is None
 
     @classmethod
     def _ensure(cls, settings) -> subprocess.Popen:
@@ -89,6 +123,9 @@ class _Worker:
         python = local_python(settings)
         if python is None:
             raise RuntimeError("The local picture model is not installed (make local-images)")
+        gpu = GpuLock(getattr(settings, "gpu_lock_path", "") or None)
+        gpu.acquire("drawing pictures", getattr(settings, "gpu_wait_s", 900))
+        cls._gpu = gpu
         started = time.monotonic()
         cls._proc = subprocess.Popen(
             [str(python), str(WORKER), settings.local_image_model, str(settings.local_image_quantize),
@@ -110,7 +147,10 @@ class _Worker:
                 cls._proc.kill()
             except OSError:
                 pass
-        cls._proc, cls._key = None, None
+            cls._proc.wait()  # the memory is only free once the process is gone
+        if cls._gpu is not None:
+            cls._gpu.release()
+        cls._proc, cls._key, cls._gpu = None, None, None
 
 
 def _readline(proc: subprocess.Popen, timeout: float) -> str | None:

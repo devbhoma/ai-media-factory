@@ -18,7 +18,7 @@ from app.core.db import get_session
 from app.core.errors import AppError
 from app.core.storage_guard import StorageUnavailable, require_storage
 from app.core.time import as_utc, iso, ist_day_start, utcnow
-from app.models import Asset, Episode, SceneRender, Script, TopicIdea
+from app.models import Asset, Episode, SceneRender, Script, Series, TopicIdea
 from app.modules.channels.service import current_channel
 from app.integrations.llm import llm_cost
 from app.modules.costs.service import record_usage
@@ -68,6 +68,16 @@ class RenderSuperseded(RuntimeError):
     pass
 
 
+def pictures_for(db, channel, script):
+    """The channel, or the show's own picture setting, for image_provider_for."""
+
+    from app.modules.image_generation.service import picture_source
+
+    topic = db.get(TopicIdea, script.topic_id) if script is not None and script.topic_id else None
+    series = db.get(Series, topic.series_id) if topic is not None and topic.series_id else None
+    return picture_source(channel, series)
+
+
 def require_pictures(channel, video_type: str | None) -> None:
     """Picture formats never fall back to text cards: refuse before rendering, with what to change."""
 
@@ -94,7 +104,7 @@ def begin_render(db, script_id: uuid.UUID) -> Episode:
     parsed = ScriptPayload.model_validate(script.payload)
     if parsed.format != "short":
         raise AppError("Long-form rendering is not in this version", 400)
-    require_pictures(channel, script.video_type or parsed.video_type)
+    require_pictures(pictures_for(db, channel, script), script.video_type or parsed.video_type)
     episode = db.scalars(
         select(Episode).where(Episode.script_id == script.id).with_for_update().execution_options(populate_existing=True)
     ).first()
@@ -368,7 +378,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             ]
             return " ".join(p for p in parts if p).strip()
 
-        provider = image_provider_for(channel, on_wait=report_image_wait)
+        provider = image_provider_for(pictures_for(db, channel, script), on_wait=report_image_wait)
         # Pictures are always cached (any pipeline): a painted place or a storyboard picture is never paid for twice.
         picture_cache = ArtifactCache(root, enabled=settings.render_cache_enabled)
         if picture_cache.enabled:

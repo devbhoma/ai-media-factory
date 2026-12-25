@@ -33,7 +33,8 @@ def fake_worker(tmp_path, monkeypatch):
     settings = SimpleNamespace(local_images_enabled=True, local_image_python=sys.executable, local_image_model="m",
                                local_image_quantize=8, local_image_steps=4, local_image_timeout_s=30,
                                local_image_load_timeout_s=30, local_image_long_side=1344,
-                               local_image_model_path="")
+                               local_image_model_path="", local_image_min_free_gb=0,
+                               gpu_lock_path=str(tmp_path / "gpu.lock"), gpu_wait_s=0.6, local_model_idle_s=60)
     yield settings
     local._Worker._stop()
 
@@ -68,3 +69,56 @@ def test_not_installed_or_disabled(tmp_path):
     assert not local.local_available(off)
     missing = SimpleNamespace(local_images_enabled=True, local_image_python=str(tmp_path / "nope"))
     assert not local.local_available(missing)
+
+
+def test_the_model_unloads_when_idle_and_lets_others_in(fake_worker, tmp_path):
+
+
+    from app.core.gpu import GpuBusy, GpuLock
+
+    provider = local.LocalImages(fake_worker)
+    provider.generate("a kite", tmp_path / "a.png", (512, 512))
+    other = GpuLock(fake_worker.gpu_lock_path)
+    with pytest.raises(GpuBusy, match="drawing pictures"):
+        other.acquire("writing", 0)
+    fake_worker.local_model_idle_s = 0.1
+    provider.generate("a kite again", tmp_path / "b.png", (512, 512))
+    other.acquire("writing", 5)
+    assert not local._Worker.loaded()
+    with pytest.raises(GpuBusy):
+        provider.generate("must wait", tmp_path / "c.png", (512, 512))
+    other.release()
+    provider.generate("free again", tmp_path / "d.png", (512, 512))
+
+
+
+class _Gemini:
+    model = "g"
+    last_source = "gemini"
+
+    def generate(self, prompt, out_path, size=(1080, 1920), references=None, seed=None):
+        Image.new("RGB", (9, 16)).save(out_path)
+        return 0.03
+
+
+def test_local_first_uses_gemini_only_when_the_mac_cannot(fake_worker, tmp_path, monkeypatch):
+    from app.modules.image_generation.service import LocalFirstImages
+
+    provider = LocalFirstImages(local.LocalImages(fake_worker), _Gemini(), fake_worker)
+    assert provider.generate("a kite", tmp_path / "a.png", (512, 512)) == 0 and provider.last_source == "local"
+    assert provider.generate("please fail", tmp_path / "b.png", (512, 512)) == 0.03 and provider.last_source == "gemini"
+    local._Worker._stop()
+    fake_worker.local_image_min_free_gb = 6
+    monkeypatch.setattr(local, "available_memory_gb", lambda: 2.0)
+    assert provider.generate("a kite", tmp_path / "c.png", (512, 512)) == 0.03
+    alone = LocalFirstImages(local.LocalImages(fake_worker), None, fake_worker)
+    with pytest.raises(RuntimeError, match="boom"):
+        alone.generate("please fail", tmp_path / "d.png", (512, 512))
+
+
+def test_a_show_can_have_its_own_picture_source():
+    from app.modules.image_generation.service import picture_source
+
+    channel = SimpleNamespace(id=1, image_provider="illustrated")
+    assert picture_source(channel, SimpleNamespace(image_provider=None)) is channel
+    assert picture_source(channel, SimpleNamespace(image_provider="local")).image_provider == "local"

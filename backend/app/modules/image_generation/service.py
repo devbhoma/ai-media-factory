@@ -4,6 +4,7 @@ import logging
 import time
 import urllib.parse
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 from PIL import Image, ImageDraw, ImageFont
@@ -338,8 +339,8 @@ class IllustratedImages:
             },
             timeout=120,
         )
-        if response.status_code == 429:
-            raise RuntimeError(f"429 quota: {response.text[:240]}")
+        if response.status_code in (402, 429):  # 402: the prepaid credit is used up
+            raise RuntimeError(f"{response.status_code} quota: {response.text[:240]}")
         if response.status_code >= 400:
             raise RuntimeError(f"Gemini image failed ({response.status_code}): {response.text[:240]}")
         body = response.json()
@@ -393,9 +394,62 @@ class IllustratedImages:
         raise RuntimeError(f"The free illustration service didn't return a picture after several tries: {last_error[:160]}")
 
 
+class LocalFirstImages:
+    """Draws on this Mac; Gemini only when the local model can't (missing, failed, or too little memory)."""
+
+    name = "local_first"
+    real = True
+    supports_references = True
+
+    def __init__(self, local, gemini: IllustratedImages | None, settings):
+        self.local = local
+        self.gemini = gemini
+        self.settings = settings
+        self.model = f"{local.model}+{gemini.model if gemini else 'none'}"
+        self.last_source = ""
+
+    def generate(self, prompt: str, out_path: Path, size: tuple[int, int] = (1080, 1920), references=None, seed=None) -> float:
+        from app.modules.image_generation.local import local_available, memory_problem
+
+        problem = "the local picture model is not installed" if not local_available(self.settings) \
+            else memory_problem(self.settings)
+        if not problem or self.gemini is None:
+            try:
+                cost = self.local.generate(prompt, out_path, size, references=references, seed=seed)
+                self.last_source = "local"
+                return cost
+            except RuntimeError as exc:
+                if self.gemini is None:
+                    raise
+                problem = str(exc)
+        logger.warning("Drawing with Gemini: %s", problem)
+        cost = self.gemini.generate(prompt, out_path, size, references=references, seed=seed)
+        self.last_source = self.gemini.last_source
+        return cost
+
+
+IMAGE_PROVIDERS = ("illustrated", "local_first", "local", "gemini", "openai", "placeholder")
+
+
+def picture_source(channel, series=None):
+    """The channel, or a stand-in with the show's own picture setting when it has one."""
+    override = getattr(series, "image_provider", None) if series is not None else None
+    if not override or override == getattr(channel, "image_provider", None):
+        return channel
+    return SimpleNamespace(id=getattr(channel, "id", None), image_provider=override)
+
+
 def image_provider_for(channel, *, on_wait=None):
     settings = ai_settings()
     choice = getattr(channel, "image_provider", "placeholder") or "placeholder"
+    if choice == "local_first":
+        from app.modules.image_generation.local import LocalImages
+
+        gemini = IllustratedImages(
+            api_key=settings.gemini_api_key, model=settings.gemini_image_model,
+            cost=image_price(settings.gemini_image_model, settings.image_cost_usd), on_wait=on_wait,
+        ) if settings.gemini_api_key else None
+        return LocalFirstImages(LocalImages(settings), gemini, settings)
     if choice == "local":
         from app.modules.image_generation.local import LocalImages
 

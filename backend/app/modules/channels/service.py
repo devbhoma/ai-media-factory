@@ -134,6 +134,23 @@ def _note_audience_change(db, channel: Channel) -> None:
         resolve_alerts(db, kind=AUDIENCE, channel_id=channel.id, commit=False)
 
 
+def checked_image_provider(db, channel: Channel, choice: str) -> str:
+    """A valid picture setting. Local models run on the owner's Mac, so only the owner's workspace may use them."""
+
+    from app.modules.image_generation.local import local_available
+    from app.modules.image_generation.service import IMAGE_PROVIDERS
+
+    if choice not in IMAGE_PROVIDERS:
+        raise AppError(f"Image provider must be one of: {', '.join(IMAGE_PROVIDERS)}")
+    if choice in ("local", "local_first"):
+        workspace = db.get(Workspace, channel.workspace_id)
+        if workspace is None or not workspace.uses_env_keys:
+            raise AppError("Local pictures are only available in the owner's workspace", 403)
+        if not local_available():
+            raise AppError("The local picture model is not installed on this computer", 422)
+    return choice
+
+
 def update_settings(db, payload: dict) -> Channel:
     channel = current_channel(db)
     if payload.get("made_for_kids") is not None and bool(payload["made_for_kids"]) != bool(channel.made_for_kids):
@@ -161,9 +178,7 @@ def update_settings(db, payload: dict) -> Channel:
     if payload.get("daily_render_cap") is not None:
         channel.daily_render_cap = int(payload["daily_render_cap"])
     if payload.get("image_provider"):
-        if payload["image_provider"] not in {"placeholder", "openai", "gemini", "illustrated"}:
-            raise AppError("Image provider must be illustrated, placeholder, or openai")
-        channel.image_provider = payload["image_provider"]
+        channel.image_provider = checked_image_provider(db, channel, payload["image_provider"])
     voice_provider = payload.get("voice_provider") or channel.voice_provider
     if voice_provider not in {"auto", "piper", "espeak", "hindi", "azure", "kokoro", "edge"}:
         raise AppError("Choose a supported voice provider")

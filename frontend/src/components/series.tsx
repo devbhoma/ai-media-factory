@@ -52,6 +52,7 @@ export type Series = {
   cast_ids: string[];
   template_id?: string | null;
   schedule?: { days: number[]; times: string[] } | null;
+  image_provider?: string | null;
 };
 type Idea = Omit<Series, "id" | "status" | "cast_ids" | "language" | "content_nature"> & { cast: Array<Partial<CastMember>> };
 type Listing = { series: Series[]; cast: CastMember[]; pillars: string[]; kinds: string[] };
@@ -354,6 +355,14 @@ function SeriesForm({ series, cast, pillars, busy, onSave, onCancel, onDelete }:
       <label className="block text-sm">Video template (every episode of the series looks this way)
         <TemplateSelect value={values.template_id || ""} onChange={(id) => set({ template_id: id || null })}
           templates={templates.filter((row) => row.status === "active" || row.id === values.template_id)} noneLabel={defaultLabel(templates)} />
+      </label>
+      <label className="block text-sm">Pictures for this show
+        <select className="field mt-1" value={values.image_provider || ""} onChange={(e) => set({ image_provider: e.target.value || null })}>
+          <option value="">Channel setting</option>
+          <option value="local_first">This Mac first (free), Gemini as backup</option>
+          <option value="local">This Mac only (free)</option>
+          <option value="illustrated">Gemini first (paid)</option>
+        </select>
       </label>
       <label className="block text-sm">Premise (the world, and what happens in every episode)
         <textarea className="field mt-1" rows={2} value={values.premise || ""} onChange={(e) => set({ premise: e.target.value })} />
