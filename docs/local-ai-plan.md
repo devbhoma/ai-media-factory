@@ -218,8 +218,9 @@ is missing or wrong. Not ready to publish without fixing those pictures.
 
 ## 10. Decisions needed
 
-1. Turn on local AI for Bunty and Gaming Squad on the live channel? *(Recommended.)*
-2. Bhakti: are one-person pictures good enough to publish, or go back to Gemini pictures later?
+1. **Decided 26 Dec 2026:** every show on the live channel uses local AI, with no Gemini top-up planned.
+   Old settings: `storage/backups/channel-ai-before-20261226.json`.
+2. Bhakti also stays on local AI. Look at each Bhakti video before publishing.
 3. Merge the `hybrid-ai` branch?
 
 ## Sources
