@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -172,14 +173,30 @@ def _edge_or_offline(text: str, out_path: Path, settings, name: str, rate: str, 
 
     The returned name starts with FALLBACK_PREFIX so the render can flag the episode for a listen."""
 
-    try:
-        _edge_neural(text, out_path, settings, name, rate, prosody)
-        return name
-    except Exception as exc:
-        if not kokoro_available(settings):
-            raise
-        logger.warning("Edge voice failed (%s); using the offline Kokoro voice", exc)
-        return FALLBACK_PREFIX + _kokoro(text, out_path, settings, language, None, prosody)
+    for pause in (*EDGE_RETRY_PAUSES, None):  # the service drops single lines now and then
+        try:
+            _edge_neural(text, out_path, settings, name, rate, prosody)
+            return name
+        except Exception as exc:
+            if pause is not None:
+                logger.info("Edge voice failed; trying again in %s s", pause)
+                time.sleep(pause)
+                continue
+            if not kokoro_available(settings):
+                raise
+            logger.warning("Edge voice failed (%s); using the offline Kokoro voice", exc)
+    return FALLBACK_PREFIX + _kokoro(text, out_path, settings, language, _offline_voice(name, language), prosody)
+
+
+EDGE_RETRY_PAUSES = (2, 6)
+# Microsoft's male voices the app casts (casting.py): their offline stand-in must be a man too.
+_MALE_VOICES = ("Madhur", "Guy", "Davis", "Tony", "Prabhat", "Jason")
+
+
+def _offline_voice(name: str, language: str) -> str | None:
+    if not any(word in name for word in _MALE_VOICES):
+        return None  # Kokoro's default is a woman
+    return "hm_omega" if language.lower().startswith("hi") else "am_michael"
 
 
 def _hindi_neural(text: str, out_path: Path, settings, rate: str) -> None:
