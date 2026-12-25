@@ -6,6 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
+import { EpisodeRail } from "@/components/EpisodeRail";
 import { episodeStateLabel, scriptStatusLabel } from "@/lib/labels";
 import {
   ActorBeat,
@@ -402,6 +403,7 @@ export default function ScriptEditorPage() {
 
   return (
     <div>
+      <EpisodeRail kind="script" id={params.id} active="script" />
       <PageHeader
         kicker={`Script · ${scriptStatusLabel(script.status)}${script.episode_state ? ` · ${episodeStateLabel(script.episode_state)}` : ""}`}
         title={payload.title || "Script"}

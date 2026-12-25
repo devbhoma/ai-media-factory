@@ -892,12 +892,15 @@ def list_stories(
     status: str | None = None,
     stage: str | None = None,
     query: str | None = None,
+    series_id: uuid.UUID | None = None,
     limit: int = 200,
 ) -> list[dict]:
     channel = current_channel(db)
     statement = select(Story).where(Story.channel_id == channel.id)
     if topic_id:
         statement = statement.where(Story.topic_id == topic_id)
+    if series_id:
+        statement = statement.where(Story.topic_id.in_(select(TopicIdea.id).where(TopicIdea.series_id == series_id)))
     if category_id:
         index = CategoryIndex.load(db, channel.id)
         topic_ids = select(TopicIdea.id).where(TopicIdea.category_id.in_(index.subtree_ids(category_id)))

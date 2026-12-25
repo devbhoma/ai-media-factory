@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Banner, EmptyState, GhostButton, PrimaryButton, StatusBadge } from "@/components/Shell";
 import { CategoryPicker, DraftStatusLine, flagLabel, PredictionBadge, STAGE_LABELS, StoryStatusBadges, useCategories } from "@/components/content";
+import { ShowChip, useShow } from "@/components/ShowFilter";
 import { api, approveStory, ScriptDraftRun, Story, StoryStage, withReviewOverride } from "@/lib/api";
 import { useScriptDraftUpdates, useStoryUpdates } from "@/lib/realtime";
 
@@ -89,9 +90,11 @@ export function StoryList({
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
 
+  const [show] = useShow();
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: "300" });
     if (topicId) params.set("topic_id", topicId);
+    else if (show) params.set("series_id", show);
     if (status) params.set("status", status);
     if (stage) params.set("stage", stage);
     if (categoryId && !topicId) params.set("category_id", categoryId);
@@ -99,7 +102,7 @@ export function StoryList({
     const rows = await api<Story[]>(`/api/stories?${params.toString()}`);
     setStories(rows);
     setSelected((current) => current.filter((id) => rows.some((row) => row.id === id)));
-  }, [topicId, status, stage, categoryId, query]);
+  }, [topicId, status, stage, categoryId, query, show]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -284,6 +287,7 @@ export function StoryList({
               <Link href={`/stories/${story.id}`} className="block text-base font-semibold leading-snug hover:underline">
                 {story.title}
               </Link>
+              {story.show ? <div className="mt-1"><ShowChip show={story.show} /></div> : null}
               {story.hook ? <p className="mt-0.5 text-sm italic text-ink/80">“{story.hook}”</p> : null}
               {story.summary ? <p className="mt-1 line-clamp-2 text-sm text-muted">{story.summary}</p> : null}
               <div className="mt-2 flex flex-wrap items-center gap-1.5">

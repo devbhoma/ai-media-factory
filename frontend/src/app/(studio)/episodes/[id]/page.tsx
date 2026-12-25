@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
+import { EpisodeRail } from "@/components/EpisodeRail";
 import { Tabs, flagLabel } from "@/components/content";
 import { Storyboard } from "@/components/storyboard";
 import { draftStoryScript, storyAction } from "@/components/stories";
@@ -82,6 +83,7 @@ export default function EpisodePage() {
 
   return (
     <div>
+      <EpisodeRail kind="story" id={id} active="story" />
       <PageHeader kicker={topic?.title ? `Episode · ${topic.title}` : "Episode"} title={story.title}
         action={<Link className="rounded-full border border-line px-3 py-1.5 text-xs" href="/episodes">← All episodes</Link>} />
       {error ? <Banner tone="bad">{error}</Banner> : null}

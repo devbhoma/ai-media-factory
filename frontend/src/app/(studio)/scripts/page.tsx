@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Banner, EmptyState, PageHeader, PrimaryButton, StatusBadge, VIDEO_TYPE_LABELS } from "@/components/Shell";
+import { ShowChip, ShowFilter, useShow, withShow } from "@/components/ShowFilter";
 import { api, ScriptDraftRun, ScriptRecord, Topic, VideoType } from "@/lib/api";
 import { episodeStateLabel, episodeStateTone, scriptStatusLabel } from "@/lib/labels";
 import { useConnectionStatus, useScriptDraftUpdates } from "@/lib/realtime";
@@ -45,14 +46,15 @@ export default function ScriptsPage() {
       ? "Live connection interrupted. Reconnecting…"
       : "";
 
+  const [show] = useShow();
   const loadContent = useCallback(async (signal?: AbortSignal) => {
     const [scriptRows, topicRows] = await Promise.all([
-      api<ScriptRecord[]>("/api/scripts", { signal }),
-      api<Topic[]>("/api/topics?status=accepted&limit=100", { signal }),
+      api<ScriptRecord[]>(withShow("/api/scripts", show), { signal }),
+      api<Topic[]>(withShow("/api/topics?status=accepted&limit=100", show), { signal }),
     ]);
     setScripts(scriptRows);
     setAccepted(topicRows);
-  }, []);
+  }, [show]);
 
   const syncAll = useCallback(async (signal?: AbortSignal) => {
     const [, latest] = await Promise.all([
@@ -133,6 +135,7 @@ export default function ScriptsPage() {
         kicker="Pipeline · Scripts"
         title="Scripts"
         subtitle="Draft scripts from accepted topics, then open any draft to configure video type, render settings, and beats."
+        action={<ShowFilter />}
       />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {progressError ? <Banner>{progressError}</Banner> : null}
@@ -259,7 +262,7 @@ export default function ScriptsPage() {
                     </span>
                   ) : null}
                 </div>
-                <h2 className="text-xl font-semibold">{script.title}</h2>
+                <div className="flex flex-wrap items-center gap-2"><h2 className="text-xl font-semibold">{script.title}</h2><ShowChip show={script.show} /></div>
               </div>
               <span className="text-sm font-medium text-accent">Edit storyboard →</span>
             </Link>

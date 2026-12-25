@@ -18,6 +18,7 @@ import {
 import { defaultLabel, TemplateSelect } from "@/components/templates";
 import { api, bulkTopics, ContentConfig, ContentTemplate, restoreTopic, StoryRun, Topic } from "@/lib/api";
 import { useResearchUpdates, useStoryUpdates } from "@/lib/realtime";
+import { ShowChip, ShowFilter, useShow } from "@/components/ShowFilter";
 
 import { EpisodeTabs } from "@/components/ChannelTabs";
 const DECISIONS: Record<string, string> = {
@@ -73,8 +74,10 @@ function TopicsView() {
   const [selected, setSelected] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
 
+  const [show] = useShow();
   const load = useCallback(async () => {
     const params = new URLSearchParams({ limit: "300" });
+    if (show) params.set("series_id", show);
     if (statusFilter !== "all") params.set("status", statusFilter);
     if (categoryFilter) params.set("category_id", categoryFilter);
     if (automatedFilter) params.set("automated", automatedFilter);
@@ -82,7 +85,7 @@ function TopicsView() {
     const rows = await api<Topic[]>(`/api/topics?${params.toString()}`);
     setTopics(rows);
     setSelected((current) => current.filter((id) => rows.some((row) => row.id === id)));
-  }, [statusFilter, categoryFilter, automatedFilter, queryText]);
+  }, [statusFilter, categoryFilter, automatedFilter, queryText, show]);
 
   useEffect(() => {
     const timer = setTimeout(() => load().catch((err) => setError(err.message)), 200);
@@ -201,6 +204,7 @@ function TopicsView() {
         subtitle="Reusable story themes. Each topic can produce many unique stories, organised under your category tree and production preferences."
         action={
           <>
+            <ShowFilter />
             <PrimaryButton onClick={() => setAdding((v) => !v)}>{adding ? "Close form" : "+ New topic"}</PrimaryButton>
             <Link className="rounded-full border border-line bg-card px-4 py-2 text-sm hover:border-ink/40" href="/stories">
               Stories library →
@@ -309,7 +313,7 @@ function TopicsView() {
                     <input type="checkbox" aria-label={`Select ${topic.title}`} checked={selected.includes(topic.id)} onChange={(e) => toggle(topic.id, e.target.checked)} />
                   </td>
                   <td className="px-4 py-2.5">
-                    <Link className="font-medium hover:underline" href={`/topics/${topic.id}`}>{topic.title}</Link>
+                    <Link className="font-medium hover:underline" href={`/topics/${topic.id}`}>{topic.title}</Link> <ShowChip show={topic.show} />
                   </td>
                   <td className="px-3 py-2.5 text-xs text-muted">{pathLabel(topic.category_path)}</td>
                   <td className="px-3 py-2.5"><StatusBadge tone={statusTone(topic.status)}>{topic.status}</StatusBadge></td>
@@ -346,6 +350,7 @@ function TopicsView() {
                   <Link href={`/topics/${topic.id}`} className="text-lg font-semibold leading-snug hover:underline">
                     {topic.title}
                   </Link>
+                  {topic.show ? <div className="mt-1"><ShowChip show={topic.show} /></div> : null}
                 </div>
                 <div className="shrink-0 text-right">
                   <p className="font-display text-3xl leading-none">{Math.round(topic.latest_score || 0)}</p>

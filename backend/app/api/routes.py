@@ -331,6 +331,7 @@ def list_topics(
     category_id: uuid.UUID | None = None,
     q: str | None = None,
     automated: bool | None = None,
+    series_id: uuid.UUID | None = None,
     limit: int = Query(default=100, ge=1, le=300),
     db=Depends(get_db),
     _user: str = Depends(get_current_user),
@@ -347,6 +348,8 @@ def list_topics(
         query = query.where(TopicIdea.status != "dismissed")
     if category_id:
         query = query.where(TopicIdea.category_id.in_(CategoryIndex.load(db, channel.id).subtree_ids(category_id)))
+    if series_id:
+        query = query.where(TopicIdea.series_id == series_id)
     if q:
         needle = f"%{q.strip().lower()}%"
         query = query.where(func.lower(TopicIdea.title).like(needle) | func.lower(TopicIdea.angle).like(needle))
@@ -354,7 +357,9 @@ def list_topics(
     rows = list(db.scalars(query.order_by(manual_first, TopicIdea.latest_score.desc(), TopicIdea.last_seen_at.desc()).limit(limit)).all())
     if automated is not None:
         rows = [row for row in rows if bool((row.automation or {}).get("enabled")) == automated]
-    return enrich_topics(db, channel.id, rows, topic_out)
+    from app.modules.episodes.chain import attach_show
+
+    return attach_show(db, enrich_topics(db, channel.id, rows, topic_out), topic_key="id")
 
 
 @router.post("/topics", status_code=201)
@@ -433,16 +438,21 @@ def list_script_draft_runs(
 @router.get("/scripts")
 def list_scripts(
     status: str | None = None,
+    series_id: uuid.UUID | None = None,
     db=Depends(get_db),
     _user: str = Depends(get_current_user),
 ):
+    from app.modules.episodes.chain import attach_show, topics_of_show
+
     channel = current_channel(db)
     query = select(Script).where(Script.channel_id == channel.id)
     if status:
         query = query.where(Script.status == status)
+    if series_id:
+        query = query.where(Script.topic_id.in_(topics_of_show(series_id)))
     rows = db.scalars(query.order_by(Script.created_at.desc())).all()
     episodes = episodes_by_script(db, [row.id for row in rows])
-    return [script_out(row, episodes.get(row.id)) for row in rows]
+    return attach_show(db, [script_out(row, episodes.get(row.id)) for row in rows])
 
 
 @router.get("/scripts/{script_id}")
@@ -516,14 +526,19 @@ def post_render(
 
 
 @router.get("/episodes")
-def list_episodes(state: str | None = None, db=Depends(get_db), _user: str = Depends(get_current_user)):
+def list_episodes(state: str | None = None, series_id: uuid.UUID | None = None, db=Depends(get_db),
+                  _user: str = Depends(get_current_user)):
+    from app.modules.episodes.chain import attach_show, topics_of_show
+
     channel = current_channel(db)
     query = select(Episode).where(Episode.channel_id == channel.id)
     if state:
         query = query.where(Episode.state == state)
+    if series_id:
+        query = query.where(Episode.topic_id.in_(topics_of_show(series_id)))
     rows = db.scalars(query.order_by(Episode.created_at.desc())).all()
     titles = _titles(db, [row.script_id for row in rows])
-    return [episode_out(row, titles.get(row.script_id)) for row in rows]
+    return attach_show(db, [episode_out(row, titles.get(row.script_id)) for row in rows])
 
 
 @router.get("/episodes/{episode_id}")
@@ -663,13 +678,15 @@ def post_publish(episode_id: uuid.UUID, body: PublishBody, db=Depends(get_db), _
 
 
 @router.get("/publishing/jobs")
-def list_jobs(db=Depends(get_db), _user: str = Depends(get_current_user)):
+def list_jobs(series_id: uuid.UUID | None = None, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    from app.modules.episodes.chain import attach_show, topics_of_show
+
     channel = current_channel(db)
-    rows = db.scalars(
-        select(PublishingJob)
-        .where(PublishingJob.channel_id == channel.id)
-        .order_by(PublishingJob.created_at.desc())
-    ).all()
+    query = select(PublishingJob).where(PublishingJob.channel_id == channel.id)
+    if series_id:
+        query = query.where(PublishingJob.episode_id.in_(
+            select(Episode.id).where(Episode.topic_id.in_(topics_of_show(series_id)))))
+    rows = db.scalars(query.order_by(PublishingJob.created_at.desc())).all()
     episodes = {
         ep.id: ep
         for ep in db.scalars(select(Episode).where(Episode.channel_id == channel.id)).all()
@@ -687,7 +704,10 @@ def list_jobs(db=Depends(get_db), _user: str = Depends(get_current_user)):
                 stage=live.get("stage") if live and row.status == "uploading" else None,
             )
         )
-    return result
+    for entry, row in zip(result, rows):
+        ep = episodes.get(row.episode_id)
+        entry["topic_id"] = str(ep.topic_id) if ep else None
+    return attach_show(db, result)
 
 
 @router.get("/youtube/status")

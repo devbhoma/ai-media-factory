@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { PublishPanel } from "@/components/PublishPanel";
 import { Banner, EmptyState, PageHeader, StatusBadge, VIDEO_TYPE_LABELS } from "@/components/Shell";
+import { ShowChip, ShowFilter, useShow, withShow } from "@/components/ShowFilter";
 import { api, Episode, PublishJob } from "@/lib/api";
 import { useEpisodeUpdates, usePublishUpdates } from "@/lib/realtime";
 
@@ -34,10 +35,11 @@ function PublishingWorkspace() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const [show] = useShow();
   const load = useCallback(async () => {
     const [rows, jobRows, status] = await Promise.all([
-      api<Episode[]>("/api/episodes?state=approved_for_upload"),
-      api<PublishJob[]>("/api/publishing/jobs"),
+      api<Episode[]>(withShow("/api/episodes?state=approved_for_upload", show)),
+      api<PublishJob[]>(withShow("/api/publishing/jobs", show)),
       api<{ connected: boolean }>("/api/youtube/status"),
     ]);
     setEpisodes(rows);
@@ -52,7 +54,7 @@ function PublishingWorkspace() {
       }
       return rows[0]?.id ?? null;
     });
-  }, [requestedEpisode]);
+  }, [requestedEpisode, show]);
 
   useEffect(() => {
     load()
@@ -104,9 +106,12 @@ function PublishingWorkspace() {
         title="Publishing"
         subtitle="Publish approved videos directly to YouTube or schedule them for a future date and time."
         action={
-          <Link className="rounded-full border border-line bg-card px-4 py-2 text-sm hover:border-ink/40" href="/settings">
-            {connected ? "YouTube Connected" : "Connect YouTube"}
-          </Link>
+          <>
+            <ShowFilter />
+            <Link className="rounded-full border border-line bg-card px-4 py-2 text-sm hover:border-ink/40" href="/settings">
+              {connected ? "YouTube Connected" : "Connect YouTube"}
+            </Link>
+          </>
         }
       />
       {error ? <Banner tone="bad">{error}</Banner> : null}
@@ -193,7 +198,7 @@ function PublishingWorkspace() {
                           </span>
                         ) : null}
                       </div>
-                      <p className="mt-1.5 line-clamp-1 text-sm font-semibold text-ink">{job.title || "Episode"}</p>
+                      <p className="mt-1.5 line-clamp-1 text-sm font-semibold text-ink">{job.title || "Episode"}</p><div className="mt-1"><ShowChip show={job.show} /></div>
                       {job.error ? <p className="mt-1 text-bad">{job.error}</p> : null}
                       {job.detail ? <p className="mt-1 text-warn">{job.detail}</p> : null}
                       {ytUrl ? (

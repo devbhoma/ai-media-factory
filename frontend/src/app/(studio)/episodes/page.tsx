@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ShowFilter, useShow, withShow } from "@/components/ShowFilter";
 import { useCallback, useEffect, useState } from "react";
 import { Banner, GhostButton, PageHeader, StatusBadge } from "@/components/Shell";
 import { api } from "@/lib/api";
@@ -30,14 +31,15 @@ export default function EpisodesPage() {
   const [onlyMine, setOnlyMine] = useState(false);
   const [error, setError] = useState("");
 
+  const [show] = useShow();
   const load = useCallback(async () => {
     try {
-      setBoard(await api<Board>("/api/episodes-board"));
+      setBoard(await api<Board>(withShow("/api/episodes-board", show)));
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load the board");
     }
-  }, []);
+  }, [show]);
 
   useEffect(() => {
     load();
@@ -55,7 +57,7 @@ export default function EpisodesPage() {
         kicker="Pipeline"
         title="Episodes"
         subtitle="Every idea, story, script and video in one place. Open a card to see that episode from idea to video."
-        action={<GhostButton onClick={() => setOnlyMine((value) => !value)}>{onlyMine ? "Show everything" : `Only what needs you${board ? ` (${board.needs_you})` : ""}`}</GhostButton>}
+        action={<><ShowFilter /><GhostButton onClick={() => setOnlyMine((value) => !value)}>{onlyMine ? "Show everything" : `Only what needs you${board ? ` (${board.needs_you})` : ""}`}</GhostButton></>}
       />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       <div className="-mx-1 flex snap-x gap-3 overflow-x-auto px-1 pb-3 lg:grid lg:grid-cols-5 lg:overflow-visible">

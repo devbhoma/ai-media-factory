@@ -92,6 +92,7 @@ def test_no_route_reaches_another_workspace(client, db, two_users):
         for name in PARAMS:
             path = path.replace("{" + name + "}", ids[name])
         path = path.replace("{kind}", "video").replace("{action}", "approve").replace("{name}", "s0-0.jpg")
+        path = path.replace("{item_id}", ids["topic_id"])
         assert "{" not in path, f"add an id for {template}"
         for method in methods:
             body = {"ids": [ids["topic_id"]], "action": "dismiss"} if method in {"POST", "PATCH", "PUT"} else None
@@ -102,6 +103,10 @@ def test_no_route_reaches_another_workspace(client, db, two_users):
                 accepted.append(f"{method} {template} {response.text[:120]}")
             checked += 1
     assert checked > 80
+    # The chain endpoint answers for every kind of id, and none of them reaches the other workspace.
+    for kind, key in (("topic", "topic_id"), ("story", "story_id"), ("script", "script_id"), ("episode", "episode_id")):
+        response = client.get(f"/api/chain/{kind}/{ids[key]}", headers=admin)
+        assert response.status_code == 404 and SECRET not in response.text, f"chain/{kind} reached another workspace"
     assert not accepted, "routes that accepted another workspace's id:\n" + "\n".join(accepted)
 
     # Nothing of the second user's changed.

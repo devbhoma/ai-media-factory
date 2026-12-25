@@ -5,6 +5,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { defaultLabel, TemplateSelect } from "@/components/templates";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
+import { EpisodeRail } from "@/components/EpisodeRail";
 import {
   ActualBadge,
   CategoryPicker,
@@ -174,6 +175,7 @@ function TopicDetail() {
       <p className="mb-2 text-sm">
         <Link className="text-muted underline" href="/topics">← Topics</Link>
       </p>
+      <EpisodeRail kind="topic" id={id} active="idea" />
       <PageHeader
         kicker={pathLabel(topic.category_path)}
         title={topic.title}

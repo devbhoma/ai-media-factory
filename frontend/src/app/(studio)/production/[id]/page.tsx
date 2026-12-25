@@ -9,6 +9,7 @@ import { ReviewChecklist } from "@/components/ReviewChecklist";
 import { playsOnYouTube, YouTubePlayer } from "@/components/YouTubePlayer";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge, VIDEO_TYPE_LABELS } from "@/components/Shell";
+import { EpisodeRail } from "@/components/EpisodeRail";
 import { api, discardEpisode, Episode, mediaBlob, SceneRenderRow } from "@/lib/api";
 import { episodeStateLabel } from "@/lib/labels";
 import { useConnectionStatus, useEpisodeUpdates } from "@/lib/realtime";
@@ -220,6 +221,7 @@ export default function ProductionDetailPage() {
 
   return (
     <div>
+      <EpisodeRail kind="episode" id={id} active="video" />
       <PageHeader
         kicker={`Video · ${episodeStateLabel(episode.state)}`}
         title={episode.title || "Short"}

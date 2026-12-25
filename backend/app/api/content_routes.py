@@ -425,10 +425,10 @@ def _story_payload(db, story) -> dict:
 
 
 @router.get("/episodes-board")
-def episodes_board(db=Depends(get_db), _user: str = Depends(get_current_user)):
+def episodes_board(series_id: uuid.UUID | None = None, db=Depends(get_db), _user: str = Depends(get_current_user)):
     from app.modules.episodes.board import build_board
 
-    return build_board(db)
+    return build_board(db, series_id)
 
 
 @router.get("/stories")
@@ -438,11 +438,25 @@ def get_stories(
     status: str | None = None,
     stage: str | None = None,
     q: str | None = None,
+    series_id: uuid.UUID | None = None,
     limit: int = Query(default=200, ge=1, le=500),
     db=Depends(get_db),
     _user: str = Depends(get_current_user),
 ):
-    return stories.list_stories(db, topic_id=topic_id, category_id=category_id, status=status, stage=stage, query=q, limit=limit)
+    from app.modules.episodes.chain import attach_show
+
+    rows = stories.list_stories(db, topic_id=topic_id, category_id=category_id, status=status, stage=stage, query=q,
+                                series_id=series_id, limit=limit)
+    return attach_show(db, rows)
+
+
+@router.get("/chain/{kind}/{item_id}")
+def get_chain(kind: str, item_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """Where a video is in the pipeline: show, episode number and the five stages, from any id in the chain."""
+
+    from app.modules.episodes.chain import build_chain
+
+    return build_chain(db, current_channel(db).id, kind, item_id)
 
 
 @router.get("/topics/{topic_id}/stories")

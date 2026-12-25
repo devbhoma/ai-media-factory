@@ -24,6 +24,8 @@ export type Breakdown = {
 };
 
 export type Topic = {
+  /** The show this row belongs to (null: not part of a show). */
+  show?: { id: string; name: string } | null;
   id: string;
   title: string;
   angle: string;
@@ -210,6 +212,8 @@ export type StoryStage =
   | "published";
 
 export type Story = {
+  /** The show this row belongs to (null: not part of a show). */
+  show?: { id: string; name: string } | null;
   id: string;
   topic_id: string;
   topic_title: string | null;
@@ -457,6 +461,8 @@ export type AutomationRun = {
 };
 
 export type ScriptRecord = {
+  /** The show this row belongs to (null: not part of a show). */
+  show?: { id: string; name: string } | null;
   id: string;
   topic_id: string;
   status: string;
@@ -643,6 +649,8 @@ export type SceneRenderRow = {
 };
 
 export type Episode = {
+  /** The show this row belongs to (null: not part of a show). */
+  show?: { id: string; name: string } | null;
   id: string;
   script_id: string;
   topic_id: string;
@@ -689,6 +697,8 @@ export type YouTubeCategory = {
 };
 
 export type PublishJob = {
+  /** The show this row belongs to (null: not part of a show). */
+  show?: { id: string; name: string } | null;
   id: string;
   episode_id: string;
   title?: string | null;

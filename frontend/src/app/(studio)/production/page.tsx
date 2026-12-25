@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { renderLabel } from "@/components/RenderProgress";
 import { Banner, EmptyState, PageHeader, StatusBadge, VIDEO_TYPE_LABELS } from "@/components/Shell";
+import { ShowChip, ShowFilter, useShow, withShow } from "@/components/ShowFilter";
 import { api, Episode } from "@/lib/api";
 import { episodeStateLabel, episodeStateTone } from "@/lib/labels";
 import { useEpisodeUpdates } from "@/lib/realtime";
@@ -40,9 +41,10 @@ function ProductionList() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  const [show] = useShow();
   const loadEpisodes = useCallback(async (signal?: AbortSignal) => {
     try {
-      const rows = await api<Episode[]>("/api/episodes", { signal });
+      const rows = await api<Episode[]>(withShow("/api/episodes", show), { signal });
       if (signal?.aborted) return;
       setEpisodes(rows);
       setError("");
@@ -100,9 +102,12 @@ function ProductionList() {
         title="Videos"
         subtitle="Render approved scripts, watch live progress, preview finished videos, and approve them for upload."
         action={
-          <Link className="rounded-full border border-line bg-card px-4 py-2 text-sm hover:border-ink/40" href="/publishing">
-            Go to Publishing →
-          </Link>
+          <>
+            <ShowFilter />
+            <Link className="rounded-full border border-line bg-card px-4 py-2 text-sm hover:border-ink/40" href="/publishing">
+              Go to Publishing →
+            </Link>
+          </>
         }
       />
       {error ? <Banner tone="bad">{error}</Banner> : null}
@@ -142,7 +147,7 @@ function ProductionList() {
             className="desk-card flex flex-wrap items-center justify-between gap-3 p-4 transition hover:border-ink/40"
           >
             <div>
-              <h2 className="text-xl font-semibold">{episode.title || "Untitled short"}</h2>
+              <div className="flex flex-wrap items-center gap-2"><h2 className="text-xl font-semibold">{episode.title || "Untitled short"}</h2><ShowChip show={episode.show} /></div>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
                 <StatusBadge>{VIDEO_TYPE_LABELS[episode.video_type || "2d_animated"] || episode.video_type}</StatusBadge>
                 {episode.duration_seconds ? <span>{episode.duration_seconds.toFixed(1)}s</span> : null}

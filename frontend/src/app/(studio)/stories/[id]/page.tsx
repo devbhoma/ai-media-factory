@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { Banner, GhostButton, PageHeader, PrimaryButton } from "@/components/Shell";
+import { EpisodeRail } from "@/components/EpisodeRail";
 import { ContentConfigForm, flagLabel, PredictionBadge, ProductionProgress, StoryStatusBadges, useContentOptions } from "@/components/content";
 import { draftStoryScript, LanguageSuggestionBadge, storyAction, withDraft } from "@/components/stories";
 import { TemplateSelect, TemplateThumb } from "@/components/templates";
@@ -201,6 +202,7 @@ export default function StoryDetailPage() {
         <span className="mx-2 text-muted">·</span>
         <Link className="text-muted underline" href="/stories">Stories library</Link>
       </p>
+      <EpisodeRail kind="story" id={id} active="story" />
       <PageHeader
         kicker={`Story · ${story.source === "ai" ? `AI (${story.gen_model || "template"})` : story.source}`}
         title={story.title}
