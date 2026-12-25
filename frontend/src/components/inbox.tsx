@@ -22,7 +22,7 @@ import {
   sendEpisodeBack,
   startYoutubeOAuth,
 } from "@/lib/api";
-import { formatIST, fromISTInput, privacyLabel, toISTInput, Tone } from "@/lib/labels";
+import { plainError, formatIST, fromISTInput, privacyLabel, toISTInput, Tone } from "@/lib/labels";
 
 export type InboxActions = {
   /** Run an action for an item; shows errors and reloads the inbox afterwards. */
@@ -47,7 +47,7 @@ const TYPE_LABEL: Record<InboxItem["type"], string> = {
   review_video: "Video ready",
   approve_script: "Script to approve",
   approve_story: "Story to approve",
-  triage_topics: "New topics",
+  triage_topics: "New ideas",
   failed_render: "Render failed",
   failed_upload: "Upload failed",
   failed_draft: "Draft failed",
@@ -247,7 +247,7 @@ function ReleaseForm({
 
   return (
     <form
-      className="mt-3 grid gap-3 rounded-2xl border border-line bg-black/[0.02] p-3 sm:grid-cols-2"
+      className="mt-3 grid grid-cols-1 gap-3 rounded-2xl border border-line bg-black/[0.02] p-3 sm:grid-cols-2"
       onSubmit={(event) => {
         event.preventDefault();
         if (!tooSoon) onSubmit(privacy, publishAt);
@@ -336,7 +336,7 @@ function ReviewVideoCard({ item, actions }: { item: ItemOf<"review_video">; acti
   async function discard() {
     const ok = await actions.confirm({
       title: "Discard this video?",
-      message: "The video, its script and its story are closed and it is never uploaded. The topic can get a new story.",
+      message: "The video, its script and its story are closed and it is never uploaded. The idea can get a new story.",
       confirmLabel: "Discard",
       tone: "danger",
     });
@@ -357,7 +357,7 @@ function ReviewVideoCard({ item, actions }: { item: ItemOf<"review_video">; acti
       {held ? (
         <p className="mt-2 rounded-xl border border-warn/30 bg-[#fff6e8] px-3 py-2 text-sm text-warn">
           <span className="font-semibold">Held: </span>
-          {item.detail}
+          {plainError(item.detail)}
         </p>
       ) : null}
       {meta.qc_warnings.length ? (
@@ -431,7 +431,7 @@ function ApproveScriptCard({ item, actions }: { item: ItemOf<"approve_script">; 
 
   return (
     <CardShell item={item}>
-      <p className="mt-1 text-sm text-muted">{item.detail}</p>
+      <p className="mt-1 text-sm text-muted">{plainError(item.detail)}</p>
       {scriptId ? <StoryboardStrip scriptId={scriptId} /> : null}
       {claims.length ? (
         <div className="mt-3 rounded-2xl border border-line bg-black/[0.02] p-3 text-sm">
@@ -475,7 +475,7 @@ function ApproveStoryCard({ item, actions }: { item: ItemOf<"approve_story">; ac
   const storyId = item.entity_id || "";
   return (
     <CardShell item={item}>
-      {item.detail ? <p className="mt-1 line-clamp-3 text-sm text-muted">{item.detail}</p> : null}
+      {item.detail ? <p className="mt-1 line-clamp-3 text-sm text-muted">{plainError(item.detail)}</p> : null}
       <div className="mt-2 flex flex-wrap gap-1.5">
         {item.meta.language === "en" ? <StatusBadge tone="accent">EN suggested</StatusBadge> : null}
         <span className="text-xs text-muted">Priority {Math.round(item.meta.priority || 0)}</span>
@@ -527,19 +527,19 @@ function TriageTopicsCard({ item, actions }: { item: ItemOf<"triage_topics">; ac
 
   async function act(ids: string[], action: "accept" | "dismiss") {
     if (!ids.length) return;
-    await actions.run(item, action === "accept" ? "Accept topics" : "Dismiss topics", async () => {
+    await actions.run(item, action === "accept" ? "Accept ideas" : "Dismiss ideas", async () => {
       const result = await bulkTopics(ids, action);
       const ok = result.results.filter((row) => row.ok).map((row) => row.id);
       setHandled((current) => [...current, ...ok]);
       const failed = result.results.length - ok.length;
-      if (failed) throw new Error(result.results.find((row) => !row.ok)?.error || `${failed} topic(s) could not be updated`);
-      return `${ok.length} topic${ok.length === 1 ? "" : "s"} ${action === "accept" ? "accepted" : "dismissed"}.`;
+      if (failed) throw new Error(result.results.find((row) => !row.ok)?.error || `${failed} idea(s) could not be updated`);
+      return `${ok.length} idea${ok.length === 1 ? "" : "s"} ${action === "accept" ? "accepted" : "dismissed"}.`;
     });
   }
 
   return (
     <CardShell item={item}>
-      <p className="mt-1 text-sm text-muted">{item.detail}</p>
+      <p className="mt-1 text-sm text-muted">{plainError(item.detail)}</p>
       <ul className="mt-3 divide-y divide-line rounded-2xl border border-line">
         {topics.map((topic) => (
           <li key={topic.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
@@ -557,7 +557,7 @@ function TriageTopicsCard({ item, actions }: { item: ItemOf<"triage_topics">; ac
             </div>
           </li>
         ))}
-        {!topics.length ? <li className="px-3 py-2 text-sm text-muted">All shown topics handled.</li> : null}
+        {!topics.length ? <li className="px-3 py-2 text-sm text-muted">All shown ideas handled.</li> : null}
       </ul>
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
         <PrimaryButton className={BIG} disabled={busy || !topics.length} onClick={() => act(topics.map((t) => t.id), "accept")}>
@@ -567,7 +567,7 @@ function TriageTopicsCard({ item, actions }: { item: ItemOf<"triage_topics">; ac
           Dismiss all
         </GhostButton>
         <Link className="text-center text-sm underline" href={item.link || "/topics?status=new"}>
-          See all new topics
+          See all new ideas
         </Link>
       </div>
     </CardShell>
@@ -586,7 +586,7 @@ function FailedRenderCard({ item, actions }: { item: ItemOf<"failed_render">; ac
   const failures = item.meta.episode.qc_report?.failures || [];
   return (
     <CardShell item={item}>
-      <ErrorText text={item.detail} />
+      <ErrorText text={plainError(item.detail)} />
       {failures.length && !failures.includes(item.detail) ? (
         <ul className="mt-2 list-disc pl-5 text-xs text-bad">
           {failures.map((failure) => (
@@ -624,7 +624,7 @@ function FailedUploadCard({ item, actions }: { item: ItemOf<"failed_upload">; ac
   const privacy = item.meta.privacy as PublishPrivacy | undefined;
   return (
     <CardShell item={item}>
-      <ErrorText text={item.detail} />
+      <ErrorText text={plainError(item.detail)} />
       <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
         <PrimaryButton
           className={BIG}
@@ -649,7 +649,7 @@ function FailedUploadCard({ item, actions }: { item: ItemOf<"failed_upload">; ac
 function FailedDraftCard({ item }: { item: ItemOf<"failed_draft"> }) {
   return (
     <CardShell item={item}>
-      <ErrorText text={item.detail} />
+      <ErrorText text={plainError(item.detail)} />
       <div className="mt-4 flex flex-col gap-2 sm:flex-row">
         {item.meta.story_id ? (
           <Link className="rounded-full bg-accent px-4 py-3 text-center text-base font-semibold text-white sm:py-2 sm:text-sm" href={`/stories/${item.meta.story_id}`}>
@@ -660,7 +660,7 @@ function FailedDraftCard({ item }: { item: ItemOf<"failed_draft"> }) {
           className="rounded-full border border-line bg-card px-4 py-3 text-center text-base hover:border-ink/40 sm:py-2 sm:text-sm"
           href={`/topics/${item.meta.topic_id}`}
         >
-          Open topic
+          Open the idea
         </Link>
       </div>
     </CardShell>
@@ -670,7 +670,7 @@ function FailedDraftCard({ item }: { item: ItemOf<"failed_draft"> }) {
 function EmptySlotsCard({ item }: { item: ItemOf<"empty_slots"> }) {
   return (
     <CardShell item={item}>
-      <p className="mt-1 text-sm text-muted">{item.detail}</p>
+      <p className="mt-1 text-sm text-muted">{plainError(item.detail)}</p>
       <ul className="mt-2 flex flex-wrap gap-1.5 text-xs">
         {item.meta.slots.map((slot) => <li key={slot} className="rounded-full border border-line px-2.5 py-1">{slot}</li>)}
       </ul>
@@ -691,7 +691,7 @@ function AlertCard({ item, actions }: { item: ItemOf<"alert">; actions: InboxAct
   const [oauthError, setOauthError] = useState("");
   return (
     <CardShell item={item}>
-      <p className="mt-1 text-sm text-muted">{item.detail}</p>
+      <p className="mt-1 text-sm text-muted">{plainError(item.detail)}</p>
       {oauthError ? <ErrorText text={oauthError} /> : null}
       <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
         {item.meta.kind === "youtube_auth" ? (

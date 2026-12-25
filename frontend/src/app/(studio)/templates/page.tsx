@@ -6,7 +6,7 @@ import { ConfigSummary, ContentConfigForm, Tabs, useContentOptions } from "@/com
 import { CAPTION_LABELS, engineLabel, isTemplate, performanceLine, renderTimeLabel, TemplateThumb, versusChannel } from "@/components/templates";
 import { api, ContentConfig, ContentTemplate, TemplateSpec } from "@/lib/api";
 
-import { ChannelTabs } from "@/components/ChannelTabs";
+import { SettingsTabs } from "@/components/ChannelTabs";
 
 type Tab = "templates" | "profiles";
 type Filter = "all" | "builtin" | "mine";
@@ -30,11 +30,11 @@ export default function TemplatesPage() {
 
   return (
     <div>
-      <ChannelTabs />
+      <SettingsTabs />
       <PageHeader
-        kicker="Library"
-        title="Video templates"
-        subtitle="A template is the whole look of a video: characters, places, camera, captions, voice and story style. Pick a default for the channel; a series, topic or story can choose another."
+        kicker="Settings"
+        title="Video looks"
+        subtitle="A template is the whole look of a video: characters, places, camera, captions, voice and story style. Pick a default for the channel; a show, idea or story can choose another."
       />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}
@@ -87,7 +87,7 @@ function TemplateGallery({ templates, reload, onError, onMessage }: {
 
   const makeDefault = (row: ContentTemplate) => act(
     () => api("/api/channel/default-template", { method: "PUT", body: JSON.stringify({ template_id: row.id }) }),
-    `New videos now use “${row.name}” unless a series, topic or story picks another.`,
+    `New videos now use “${row.name}” unless a show, idea or story picks another.`,
   );
   const copy = (row: ContentTemplate, name: string) => act(async () => {
     const made = await api<ContentTemplate>(`/api/templates/${row.id}/copy`, { method: "POST", body: JSON.stringify({ name: name || null }) });
@@ -112,7 +112,7 @@ function TemplateGallery({ templates, reload, onError, onMessage }: {
         <p>
           Channel default:{" "}
           {defaultTemplate ? <strong>{defaultTemplate.name}</strong> : <span className="text-muted">none chosen</span>}
-          <span className="text-muted"> · used when the series, topic and story don&apos;t pick one.</span>
+          <span className="text-muted"> · used when the show, idea and story don&apos;t pick one.</span>
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {(["all", "builtin", "mine"] as Filter[]).map((key) => (
@@ -185,7 +185,7 @@ function Chips({ items }: { items?: string[] }) {
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="grid gap-1 border-t border-line py-2 text-sm sm:grid-cols-[150px_1fr]">
+    <div className="grid grid-cols-1 gap-1 border-t border-line py-2 text-sm sm:grid-cols-[150px_1fr]">
       <dt className="text-muted">{label}</dt>
       <dd>{children}</dd>
     </div>
@@ -364,14 +364,14 @@ function SpecEditor({ template, busy, onCancel, onSave }: {
 
   return (
     <form className="mt-4 space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="text-sm">Name<input className="field mt-1" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="text-sm">When to use it<input className="field mt-1" maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
       </div>
       <label className="block text-sm">Art style (how every picture should look)
         <textarea className="field mt-1" rows={2} value={artStyle} onChange={(e) => setArtStyle(e.target.value)} />
       </label>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="text-sm">Colour moods (one per line; each video picks one it hasn&apos;t used lately)
           <textarea className="field mt-1" rows={4} value={palettes} onChange={(e) => setPalettes(e.target.value)} />
         </label>
@@ -382,7 +382,7 @@ function SpecEditor({ template, busy, onCancel, onSave }: {
       <label className="block text-sm">Places (how backgrounds are painted)
         <textarea className="field mt-1" rows={2} value={placeStyle} onChange={(e) => setPlaceStyle(e.target.value)} />
       </label>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <label className="text-sm">Captions
           <select className="field mt-1" value={captions} onChange={(e) => setCaptions(e.target.value as typeof captions)}>
             {Object.entries(CAPTION_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -454,7 +454,7 @@ function ProfilesPanel({ profiles, reload, onError, onMessage }: {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-2xl text-sm text-muted">
-          Profiles are the older way to set production preferences (format, length, voice) without a full look. They still work on topics;
+          Profiles are the older way to set production preferences (format, length, voice) without a full look. They still work on ideas;
           templates are the better choice for new work.
         </p>
         <PrimaryButton onClick={() => setEditing({ id: null, name: "", description: "", config: {} })}>+ New profile</PrimaryButton>
@@ -462,7 +462,7 @@ function ProfilesPanel({ profiles, reload, onError, onMessage }: {
       {editing ? (
         <section className="desk-card space-y-4 p-5">
           <h2 className="font-display text-2xl">{editing.id ? "Edit profile" : "New profile"}</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block text-sm">
               Name
               <input className="field mt-1" maxLength={120} placeholder="e.g. Kids 3D adventure" value={editing.name}
@@ -484,7 +484,7 @@ function ProfilesPanel({ profiles, reload, onError, onMessage }: {
       {profiles.length === 0 ? (
         <EmptyState title="No profiles" description="Nothing to do here: use a video template instead." />
       ) : (
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {profiles.map((profile) => (
             <article key={profile.id} className={`desk-card p-4 ${profile.status === "archived" ? "opacity-60" : ""}`}>
               <div className="flex items-start justify-between gap-2">
@@ -494,7 +494,7 @@ function ProfilesPanel({ profiles, reload, onError, onMessage }: {
                 </div>
                 <div className="flex shrink-0 gap-1.5">
                   {profile.status === "archived" ? <StatusBadge tone="bad">archived</StatusBadge> : null}
-                  <StatusBadge>{profile.topic_count} topic{profile.topic_count === 1 ? "" : "s"}</StatusBadge>
+                  <StatusBadge>{profile.topic_count} idea{profile.topic_count === 1 ? "" : "s"}</StatusBadge>
                 </div>
               </div>
               <p className="mt-2 text-sm"><ConfigSummary config={profile.config} options={options} /></p>

@@ -55,7 +55,7 @@ class SeriesBody(BaseModel):
     audience: str | None = Field(default=None, max_length=200)
     language: Literal["hi", "en", ""] | None = None
     content_nature: Literal["fiction", "factual", "mixed"] | None = None
-    status: Literal["active", "paused"] | None = None
+    status: Literal["active", "paused", "archived"] | None = None
     seed_keywords: list[str] | None = Field(default=None, max_length=12)
     cast_ids: list[uuid.UUID] | None = Field(default=None, max_length=6)
     cast: list[CastBody] | None = Field(default=None, max_length=6)
@@ -111,6 +111,15 @@ def _payload(body: BaseModel) -> dict:
     if "cast_ids" in data and data["cast_ids"] is not None:
         data["cast_ids"] = [str(cid) for cid in data["cast_ids"]]
     return data
+
+
+@router.get("/shows")
+def get_shows(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """Every show with its counts, next slots and what waits for the owner; "other" holds videos without a show."""
+
+    from app.modules.episodes.shows import shows_overview
+
+    return {"shows": shows_overview(db)}
 
 
 @router.get("/series")

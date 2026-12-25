@@ -1,12 +1,12 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
 export type ShowRef = { id: string; name: string } | null | undefined;
 type SeriesRow = { id: string; name: string; status: string };
 
-const KEY = "studio.show";
 const EVENT = "studio-show-change";
 
 function fromUrl(): string | null {
@@ -14,9 +14,8 @@ function fromUrl(): string | null {
   return new URLSearchParams(window.location.search).get("show");
 }
 
-/** Remember a show choice, put it in the address and tell every list. "" means all shows. */
+/** Put a show choice in the address and tell every list on the page. "" means all shows. */
 export function chooseShow(id: string) {
-  window.localStorage.setItem(KEY, id);
   const url = new URL(window.location.href);
   if (id) url.searchParams.set("show", id);
   else url.searchParams.delete("show");
@@ -24,15 +23,14 @@ export function chooseShow(id: string) {
   window.dispatchEvent(new Event(EVENT));
 }
 
-/** The show the lists are narrowed to ("" = every show). A `?show=` link wins; the choice is remembered across pages. */
+/** The show the lists are narrowed to ("" = every show). It lives only in the address, so a list is never
+ *  filtered by a choice made earlier on another page. */
 export function useShow(): [string, (id: string) => void] {
   const [show, setShowState] = useState("");
 
   useEffect(() => {
-    const linked = fromUrl();
-    if (linked !== null) window.localStorage.setItem(KEY, linked);
-    setShowState(linked ?? window.localStorage.getItem(KEY) ?? "");
-    const sync = () => setShowState(window.localStorage.getItem(KEY) ?? "");
+    const sync = () => setShowState(fromUrl() ?? "");
+    sync();
     window.addEventListener(EVENT, sync);
     return () => window.removeEventListener(EVENT, sync);
   }, []);
@@ -77,8 +75,9 @@ export function ShowFilter({ className = "" }: { className?: string }) {
   );
 }
 
-/** The show a row belongs to, as a small clickable tag that narrows every list to that show. */
+/** The show a row belongs to, as a small tag that opens that show. A button, because rows are links themselves. */
 export function ShowChip({ show }: { show: ShowRef }) {
+  const router = useRouter();
   if (!show) return null;
   return (
     <button
@@ -86,9 +85,9 @@ export function ShowChip({ show }: { show: ShowRef }) {
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        chooseShow(show.id);
+        router.push(`/shows/${show.id}`);
       }}
-      title={`Show only ${show.name}`}
+      title={`Open ${show.name}`}
       className="rounded-full border border-line bg-black/[0.03] px-2 py-0.5 text-[11px] text-muted hover:border-ink/40 hover:text-ink"
     >
       {show.name}

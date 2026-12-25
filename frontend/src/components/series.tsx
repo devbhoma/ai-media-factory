@@ -2,11 +2,10 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Banner, GhostButton, PrimaryButton, StatusBadge } from "@/components/Shell";
+import { Banner, GhostButton, PrimaryButton, SHOWS_CHANGED } from "@/components/Shell";
 import { AuthedImage } from "@/components/media";
-import { SeriesVideos } from "@/components/SeriesVideos";
 import { defaultLabel, TemplateSelect } from "@/components/templates";
-import { api, ContentTemplate, Episode } from "@/lib/api";
+import { api, ContentTemplate } from "@/lib/api";
 
 export type Look = {
   costume?: string;
@@ -48,16 +47,16 @@ export type Series = {
   audience: string;
   language: string;
   content_nature: string;
-  status: "active" | "paused";
+  status: "active" | "paused" | "archived";
   seed_keywords: string[];
   cast_ids: string[];
   template_id?: string | null;
   schedule?: { days: number[]; times: string[] } | null;
   image_provider?: string | null;
 };
-type Idea = Omit<Series, "id" | "status" | "cast_ids" | "language" | "content_nature"> & { cast: Array<Partial<CastMember>> };
+export type ShowIdea = Omit<Series, "id" | "status" | "cast_ids" | "language" | "content_nature"> & { cast: Array<Partial<CastMember>> };
 type Listing = { series: Series[]; cast: CastMember[]; pillars: string[]; kinds: string[] };
-type TopicResult = { created: Array<{ id: string; title: string }>; rejected: Array<{ title: string; reason: string }>; searches: number };
+export type TopicResult = { created: Array<{ id: string; title: string }>; rejected: Array<{ title: string; reason: string }>; searches: number };
 
 const RIGS = [
   "human", "child", "elder", "doctor", "scientist", "detective", "stylized_hero", "robot", "alien", "bear", "rabbit",
@@ -65,28 +64,22 @@ const RIGS = [
 ];
 const COSTUMES = ["casual", "doctor_coat", "lab_coat", "detective_coat", "uniform", "cape", "apron", "armor", "scarf_outfit", "none"];
 const ACCESSORIES = ["none", "glasses", "backpack", "scarf", "headphones", "hat", "cape", "stethoscope", "tie"];
-const label = (value: string) => value.replace(/_/g, " ");
+export const label = (value: string) => value.replace(/_/g, " ");
 
 function Swatch({ color }: { color?: string }) {
   return <span className="inline-block h-3 w-3 rounded-full border border-ink/20 align-middle" style={{ background: color || "transparent" }} />;
 }
 
-/** Series (recurring shows) and the channel's character bible. Used on the Channel page. */
-export function SeriesManager() {
+/** The shows and characters, with one place to run an action, show its result and reload. */
+export function useStudioShows() {
   const [data, setData] = useState<Listing | null>(null);
-  const [ideas, setIdeas] = useState<Idea[]>([]);
-  const [editing, setEditing] = useState<Partial<Series> | null>(null);
-  const [castEdit, setCastEdit] = useState<Partial<CastMember> | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [lastTopics, setLastTopics] = useState<TopicResult | null>(null);
-  const [episodes, setEpisodes] = useState<Episode[] | null>(null);
 
   const load = useCallback(async () => setData(await api<Listing>("/api/series")), []);
   useEffect(() => {
     load().catch((err) => setError(err.message));
-    api<Episode[]>("/api/episodes").then(setEpisodes).catch(() => undefined);
   }, [load]);
   // While a sprite set is being painted, refresh every few seconds to show progress.
   const making = (data?.cast || []).some((member) => member.sprites?.status === "making");
@@ -103,6 +96,7 @@ export function SeriesManager() {
     try {
       const result = await action();
       await load();
+      window.dispatchEvent(new Event(SHOWS_CHANGED));
       if (done) setMessage(done(result));
       return result;
     } catch (err) {
@@ -111,161 +105,61 @@ export function SeriesManager() {
       setBusy("");
     }
   }
-
-  const castById = Object.fromEntries((data?.cast || []).map((member) => [member.id, member]));
-
-  return (
-    <div className="space-y-6">
+  const notice = (
+    <>
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}
+    </>
+  );
+  return { data, busy, run, notice };
+}
 
-      <section className="desk-card space-y-3 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-2xl">Series</h2>
-            <p className="text-sm text-muted">
-              Recurring shows with the same characters. New topics are written inside a series, and autopilot uses
-              series topics instead of trend research while any series is active.
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <GhostButton disabled={!!busy} onClick={() => setEditing({ name: "", pillar: "stories", status: "active", cast_ids: [], seed_keywords: [] })}>
-              New series
-            </GhostButton>
-            <PrimaryButton disabled={!!busy} onClick={() => run("suggest", async () => {
-              const result = await api<{ ideas: Idea[] }>("/api/series/suggest", { method: "POST", body: JSON.stringify({ count: 4 }) });
-              setIdeas(result.ideas);
-              return result;
-            }, (result) => (result.ideas.length ? `${result.ideas.length} ideas below. Pick the ones you like.` : "No usable ideas came back. Try again."))}>
-              {busy === "suggest" ? "Thinking…" : "Suggest series"}
-            </PrimaryButton>
-          </div>
-        </div>
+/** The characters: of the whole channel, or (`show`) the ones in one show. */
+export function CastManager({ show, studio }: { show?: Series; studio: ReturnType<typeof useStudioShows> }) {
+  const { data, busy, run } = studio;
+  const [castEdit, setCastEdit] = useState<Partial<CastMember> | null>(null);
+  const all = data?.cast || [];
+  const showsOf = (id: string) => (data?.series || []).filter((row) => row.cast_ids.includes(id) && row.status !== "archived");
+  // Everyone in a running show first, then the characters of archived shows.
+  const shown = show ? all.filter((member) => show.cast_ids.includes(member.id))
+    : [...all.filter((member) => showsOf(member.id).length), ...all.filter((member) => !showsOf(member.id).length)];
 
-        {ideas.length ? (
-          <div className="grid gap-3 md:grid-cols-2">
-            {ideas.map((idea, index) => (
-              <article key={index} className="rounded-2xl border border-dashed border-ink/25 p-4">
-                <div className="flex items-center gap-2">
-                  <StatusBadge>Idea</StatusBadge>
-                  <span className="text-xs uppercase tracking-wide text-muted">{label(idea.pillar)}</span>
-                </div>
-                <h3 className="mt-1 font-semibold">{idea.name}</h3>
-                <p className="text-sm">{idea.premise}</p>
-                <p className="text-xs text-muted">Each episode: {idea.lesson_focus}</p>
-                <p className="mt-2 text-xs text-muted">Cast: {idea.cast.map((c) => `${c.name} (${label(c.rig_type || "")})`).join(", ") || "none"}</p>
-                <div className="mt-3 flex gap-2">
-                  <PrimaryButton disabled={!!busy} onClick={() => run("create-idea", async () => {
-                    await api("/api/series", { method: "POST", body: JSON.stringify(idea) });
-                    setIdeas((list) => list.filter((_, i) => i !== index));
-                  }, () => `Created “${idea.name}” with its cast.`)}>Create</PrimaryButton>
-                  <GhostButton onClick={() => setIdeas((list) => list.filter((_, i) => i !== index))}>Dismiss</GhostButton>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : null}
-
-        {data && data.series.length === 0 && !ideas.length ? (
-          <p className="text-sm text-muted">No series yet. Press Suggest series for original ideas with a cast, or create one yourself.</p>
-        ) : null}
-
-        <div className="space-y-3">
-          {data?.series.map((series) => (
-            <article key={series.id} className="rounded-2xl border border-line p-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="font-semibold">{series.name}</h3>
-                    <StatusBadge tone={series.status === "active" ? "good" : "neutral"}>{series.status}</StatusBadge>
-                    <span className="text-xs uppercase tracking-wide text-muted">{label(series.pillar)}</span>
-                  </div>
-                  <p className="text-sm">{series.premise}</p>
-                  {series.lesson_focus ? <p className="text-xs text-muted">Each episode: {series.lesson_focus}</p> : null}
-                  {describeSchedule(series.schedule) ? <p className="mt-1 text-xs text-muted">Goes live: {describeSchedule(series.schedule)}</p> : null}
-                  <p className="mt-1 text-xs text-muted">
-                    Cast: {series.cast_ids.map((id) => castById[id]?.name).filter(Boolean).join(", ") || "none yet"}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <PrimaryButton disabled={!!busy} onClick={() => run(`topics-${series.id}`, async () => {
-                    const result = await api<TopicResult>(`/api/series/${series.id}/topics`, { method: "POST", body: JSON.stringify({ count: 6 }) });
-                    setLastTopics(result);
-                    return result;
-                  }, (result) => `Added ${result.created.length} topics to “${series.name}”.` + (result.rejected.length ? ` Skipped ${result.rejected.length}.` : ""))}>
-                    {busy === `topics-${series.id}` ? "Writing…" : "New topics"}
-                  </PrimaryButton>
-                  <GhostButton disabled={!!busy} onClick={() => run(`long-${series.id}`, async () => {
-                    const ready = await api<{ episodes: { episode_id: string }[]; min_episodes: number }>(`/api/series/${series.id}/compilation`);
-                    if (ready.episodes.length < ready.min_episodes) {
-                      throw new Error(`A long video needs ${ready.min_episodes} finished Shorts of this series; ${ready.episodes.length} are ready.`);
-                    }
-                    if (!window.confirm(`Make one 16:9 long video from ${ready.episodes.length} finished Shorts of “${series.name}”?`)) return null;
-                    return api<{ episode_id: string }>(`/api/series/${series.id}/compilation`, { method: "POST", body: JSON.stringify({}) });
-                  }, (result) => (result ? "Building the long video. It appears in Episodes for approval when ready." : ""))}>
-                    {busy === `long-${series.id}` ? "Starting…" : "Long video"}
-                  </GhostButton>
-                  <GhostButton onClick={() => setEditing(series)}>Edit</GhostButton>
-                  <GhostButton disabled={!!busy} onClick={() => run("status", () => api(`/api/series/${series.id}`, {
-                    method: "PATCH", body: JSON.stringify({ status: series.status === "active" ? "paused" : "active" }),
-                  }))}>{series.status === "active" ? "Pause" : "Resume"}</GhostButton>
-                </div>
-              </div>
-              {episodes ? <SeriesVideos episodes={episodes.filter((row) => row.show?.id === series.id)} /> : null}
-            </article>
-          ))}
-        </div>
-
-        {lastTopics ? (
-          <div className="rounded-2xl bg-black/[0.03] p-4 text-sm">
-            <p className="font-medium">Latest topics {lastTopics.searches ? "(using real search phrases)" : ""}</p>
-            <ul className="mt-1 list-disc pl-5">
-              {lastTopics.created.map((topic) => (
-                <li key={topic.id}><Link className="underline" href={`/topics/${topic.id}`}>{topic.title}</Link></li>
-              ))}
-            </ul>
-            {lastTopics.rejected.length ? (
-              <details className="mt-2 text-xs text-muted">
-                <summary>Skipped ideas</summary>
-                <ul className="list-disc pl-5">{lastTopics.rejected.map((item, i) => <li key={i}>{item.title}: {item.reason}</li>)}</ul>
-              </details>
-            ) : null}
-          </div>
-        ) : null}
-      </section>
-
-      {editing ? (
-        <SeriesForm
-          series={editing}
-          cast={data?.cast || []}
-          pillars={data?.pillars || []}
+  return (
+    <div className="space-y-4">
+      {castEdit ? (
+        <CastForm
+          key={castEdit.id || "new"}
+          member={castEdit}
+          kinds={data?.kinds || []}
           busy={!!busy}
-          onCancel={() => setEditing(null)}
-          onSave={(values) => run("save-series", async () => {
-            if (values.id) await api(`/api/series/${values.id}`, { method: "PATCH", body: JSON.stringify(values) });
-            else await api("/api/series", { method: "POST", body: JSON.stringify(values) });
-            setEditing(null);
-          }, () => "Series saved.")}
-          onDelete={editing.id ? () => run("delete-series", async () => {
-            await api(`/api/series/${editing.id}`, { method: "DELETE" });
-            setEditing(null);
-          }, () => "Series deleted. Its topics stay.") : undefined}
+          onCancel={() => setCastEdit(null)}
+          onSave={(values) => run("save-cast", async () => {
+            if (values.id) await api(`/api/cast/${values.id}`, { method: "PATCH", body: JSON.stringify(values) });
+            else {
+              const made = await api<CastMember>("/api/cast", { method: "POST", body: JSON.stringify(values) });
+              // Added from a show's page: the new character joins that show.
+              if (show) await api(`/api/series/${show.id}`, { method: "PATCH", body: JSON.stringify({ cast_ids: [...show.cast_ids, made.id] }) });
+            }
+            setCastEdit(null);
+          }, () => "Character saved.")}
+          onDelete={castEdit.id ? () => {
+            if (!window.confirm(`Remove ${castEdit.name} from the channel? The character leaves every show.`)) return;
+            run("delete-cast", async () => {
+              await api(`/api/cast/${castEdit.id}`, { method: "DELETE" });
+              setCastEdit(null);
+            }, () => "Character removed.");
+          } : undefined}
         />
       ) : null}
-
-      <section className="desk-card space-y-3 p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-2xl">Cast</h2>
-            <p className="text-sm text-muted">
-              Your recurring characters. Their look and voice are fixed: scripts can&apos;t change them, so they look the same in every video.
-            </p>
-          </div>
-          <GhostButton onClick={() => setCastEdit({ name: "", kind: "animal", rig_type: "monkey", look: {}, voice: {} })}>Add character</GhostButton>
-        </div>
-        <div className="grid gap-3 md:grid-cols-3">
-          {data?.cast.map((member) => (
-            <article key={member.id} className="rounded-2xl border border-line p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="max-w-2xl text-sm text-muted">Look and voice are fixed: scripts can&apos;t change them, so a character is the same in every video.</p>
+        {!show || show.cast_ids.length < 6 ? (
+          <GhostButton onClick={() => setCastEdit({ name: "", kind: "animal", rig_type: "monkey", look: {}, voice: {} })}>+ Add character</GhostButton>
+        ) : null}
+      </div>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          {shown.map((member) => (
+            <article key={member.id} className="rounded-2xl border border-line bg-card p-4 text-sm">
               {member.reference_image ? (
                 <AuthedImage path={member.reference_image} alt={`${member.name} reference`} version={member.updated_at}
                   className="mb-2 aspect-[9/16] w-full max-w-[9rem] rounded-xl border border-line object-cover" />
@@ -279,6 +173,13 @@ export function SeriesManager() {
                 <Swatch color={member.look.outfit_color} /> outfit <Swatch color={member.look.skin_color} /> skin
                 {member.voice?.gender ? ` · ${member.voice.gender} ${member.voice.age || ""} voice` : ""}
               </p>
+              {!show ? (
+                <p className="mt-1 flex flex-wrap gap-x-2 text-xs text-muted">
+                  In: {showsOf(member.id).length ? showsOf(member.id).map((row) => (
+                    <Link key={row.id} className="underline" href={`/shows/${row.id}?tab=characters`}>{row.name}</Link>
+                  )) : "no running show"}
+                </p>
+              ) : null}
               <div className="mt-2 flex flex-wrap gap-2">
                 <GhostButton onClick={() => setCastEdit(member)}>Edit</GhostButton>
                 <GhostButton disabled={!!busy} onClick={() => run(`ref-${member.id}`, () => api(`/api/cast/${member.id}/reference`, { method: "POST" }),
@@ -298,25 +199,8 @@ export function SeriesManager() {
             </article>
           ))}
         </div>
-        {data && data.cast.length === 0 ? <p className="text-sm text-muted">No characters yet. Series ideas come with a cast.</p> : null}
-      </section>
-
-      {castEdit ? (
-        <CastForm
-          member={castEdit}
-          kinds={data?.kinds || []}
-          busy={!!busy}
-          onCancel={() => setCastEdit(null)}
-          onSave={(values) => run("save-cast", async () => {
-            if (values.id) await api(`/api/cast/${values.id}`, { method: "PATCH", body: JSON.stringify(values) });
-            else await api("/api/cast", { method: "POST", body: JSON.stringify(values) });
-            setCastEdit(null);
-          }, () => "Character saved.")}
-          onDelete={castEdit.id ? () => run("delete-cast", async () => {
-            await api(`/api/cast/${castEdit.id}`, { method: "DELETE" });
-            setCastEdit(null);
-          }, () => "Character removed from the cast.") : undefined}
-        />
+      {data && shown.length === 0 ? (
+        <p className="text-sm text-muted">{show ? "No characters in this show yet. Add one here, or pick existing ones under Show settings." : "No characters yet."}</p>
       ) : null}
     </div>
   );
@@ -329,7 +213,7 @@ export function describeSchedule(schedule?: Series["schedule"]) {
   return `${days} at ${(schedule.times || []).join(", ")} IST`;
 }
 
-function SeriesForm({ series, cast, pillars, busy, onSave, onCancel, onDelete }: {
+export function SeriesForm({ series, cast, pillars, busy, onSave, onCancel, onDelete }: {
   series: Partial<Series>;
   cast: CastMember[];
   pillars: string[];
@@ -347,8 +231,8 @@ function SeriesForm({ series, cast, pillars, busy, onSave, onCancel, onDelete }:
   }, []);
   return (
     <form className="desk-card space-y-3 p-5" onSubmit={(event) => { event.preventDefault(); onSave(values); }}>
-      <h2 className="font-display text-2xl">{values.id ? "Edit series" : "New series"}</h2>
-      <div className="grid gap-3 md:grid-cols-2">
+      <h2 className="font-display text-2xl">{values.id ? "Show settings" : "New show"}</h2>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <label className="text-sm">Name<input className="field mt-1" required value={values.name || ""} onChange={(e) => set({ name: e.target.value })} /></label>
         <label className="text-sm">Kind
           <select className="field mt-1" value={values.pillar || "stories"} onChange={(e) => set({ pillar: e.target.value })}>
@@ -356,7 +240,7 @@ function SeriesForm({ series, cast, pillars, busy, onSave, onCancel, onDelete }:
           </select>
         </label>
       </div>
-      <label className="block text-sm">Video template (every episode of the series looks this way)
+      <label className="block text-sm">Video template (every episode of the show looks this way)
         <TemplateSelect value={values.template_id || ""} onChange={(id) => set({ template_id: id || null })}
           templates={templates.filter((row) => row.status === "active" || row.id === values.template_id)} noneLabel={defaultLabel(templates)} />
       </label>
@@ -374,7 +258,7 @@ function SeriesForm({ series, cast, pillars, busy, onSave, onCancel, onDelete }:
       <label className="block text-sm">Each episode teaches or gives
         <input className="field mt-1" value={values.lesson_focus || ""} onChange={(e) => set({ lesson_focus: e.target.value })} />
       </label>
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <label className="text-sm">Audience<input className="field mt-1" value={values.audience || ""} onChange={(e) => set({ audience: e.target.value })} /></label>
         <label className="text-sm">Language
           <select className="field mt-1" value={values.language || ""} onChange={(e) => set({ language: e.target.value })}>
@@ -410,7 +294,7 @@ function SeriesForm({ series, cast, pillars, busy, onSave, onCancel, onDelete }:
         </div>
       </fieldset>
       <fieldset className="text-sm">
-        <legend>Cast (up to 6)</legend>
+        <legend>Characters (up to 6)</legend>
         <div className="mt-1 flex flex-wrap gap-2">
           {cast.map((member) => {
             const on = castIds.includes(member.id);
@@ -422,13 +306,13 @@ function SeriesForm({ series, cast, pillars, busy, onSave, onCancel, onDelete }:
               </button>
             );
           })}
-          {cast.length === 0 ? <span className="text-xs text-muted">Add characters in Cast below first.</span> : null}
+          {cast.length === 0 ? <span className="text-xs text-muted">No characters yet. Add them on the Characters page.</span> : null}
         </div>
       </fieldset>
       <div className="flex flex-wrap gap-2">
         <PrimaryButton type="submit" disabled={busy}>Save</PrimaryButton>
         <GhostButton type="button" onClick={onCancel}>Cancel</GhostButton>
-        {onDelete ? <GhostButton type="button" onClick={onDelete}>Delete series</GhostButton> : null}
+        {onDelete ? <GhostButton type="button" onClick={onDelete}>Delete show</GhostButton> : null}
       </div>
     </form>
   );
@@ -450,7 +334,7 @@ function CastForm({ member, kinds, busy, onSave, onCancel, onDelete }: {
   return (
     <form className="desk-card space-y-3 p-5" onSubmit={(event) => { event.preventDefault(); onSave(values); }}>
       <h2 className="font-display text-2xl">{values.id ? `Edit ${values.name}` : "New character"}</h2>
-      <div className="grid gap-3 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         <label className="text-sm">Name<input className="field mt-1" required value={values.name || ""} onChange={(e) => set({ name: e.target.value })} /></label>
         <label className="text-sm">Kind
           <select className="field mt-1" value={values.kind || "custom"} onChange={(e) => set({ kind: e.target.value })}>
@@ -464,18 +348,18 @@ function CastForm({ member, kinds, busy, onSave, onCancel, onDelete }: {
         </label>
       </div>
       <label className="block text-sm">Looks like<textarea className="field mt-1" rows={2} value={values.description || ""} onChange={(e) => set({ description: e.target.value })} /></label>
-      <div className="grid gap-3 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <label className="text-sm">Personality<input className="field mt-1" value={values.personality || ""} onChange={(e) => set({ personality: e.target.value })} /></label>
         <label className="text-sm">Role<input className="field mt-1" placeholder="lead, friend, mentor…" value={values.role || ""} onChange={(e) => set({ role: e.target.value })} /></label>
       </div>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
         {(["outfit_color", "skin_color", "hair_color", "accent"] as const).map((field) => (
           <label key={field} className="text-sm">{label(field.replace("_color", ""))}
             <input className="field mt-1 h-10 p-1" type="color" value={look[field] || "#888888"} onChange={(e) => setLook({ [field]: e.target.value })} />
           </label>
         ))}
       </div>
-      <div className="grid gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
         <label className="text-sm">Clothes
           <select className="field mt-1" value={look.costume || "casual"} onChange={(e) => setLook({ costume: e.target.value })}>
             {COSTUMES.map((c) => <option key={c} value={c}>{label(c)}</option>)}
@@ -500,7 +384,7 @@ function CastForm({ member, kinds, busy, onSave, onCancel, onDelete }: {
       <div className="flex flex-wrap gap-2">
         <PrimaryButton type="submit" disabled={busy}>Save</PrimaryButton>
         <GhostButton type="button" onClick={onCancel}>Cancel</GhostButton>
-        {onDelete ? <GhostButton type="button" onClick={onDelete}>Remove from cast</GhostButton> : null}
+        {onDelete ? <GhostButton type="button" onClick={onDelete}>Remove character</GhostButton> : null}
       </div>
     </form>
   );

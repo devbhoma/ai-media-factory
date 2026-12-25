@@ -527,7 +527,7 @@ def post_render(
 
 
 @router.get("/episodes")
-def list_episodes(state: str | None = None, series_id: uuid.UUID | None = None, db=Depends(get_db),
+def list_episodes(state: str | None = None, series_id: uuid.UUID | None = None, no_show: bool = False, db=Depends(get_db),
                   _user: str = Depends(get_current_user)):
     from app.modules.episodes.chain import attach_show, topics_of_show
 
@@ -537,6 +537,8 @@ def list_episodes(state: str | None = None, series_id: uuid.UUID | None = None, 
         query = query.where(Episode.state == state)
     if series_id:
         query = query.where(Episode.topic_id.in_(topics_of_show(series_id)))
+    elif no_show:
+        query = query.where(Episode.topic_id.in_(select(TopicIdea.id).where(TopicIdea.series_id.is_(None))))
     rows = db.scalars(query.order_by(Episode.created_at.desc())).all()
     titles = _titles(db, [row.script_id for row in rows])
     return attach_show(db, [episode_out(row, titles.get(row.script_id)) for row in rows])

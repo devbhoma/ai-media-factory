@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/Shell";
 import { ShowFilter } from "@/components/ShowFilter";
 import { StoryList } from "@/components/stories";
 
-import { EpisodeTabs } from "@/components/ChannelTabs";
+import { WorkTabs } from "@/components/ChannelTabs";
 function StoriesFromUrl() {
   const search = useSearchParams();
   return <StoryList initialStatus={search.get("status") || ""} initialStage={search.get("stage") || ""} />;
@@ -16,16 +16,16 @@ function StoriesFromUrl() {
 export default function StoriesPage() {
   return (
     <div>
-      <EpisodeTabs />
+      <WorkTabs />
       <PageHeader
-        kicker="Pipeline · Stories"
-        title="Stories library"
-        subtitle="Every story across all topics. Review AI drafts, approve the best ones, and send them to scripting in bulk."
+        kicker="All work"
+        title="Stories"
+        subtitle="Every story from every show. Review AI drafts, approve the best ones, and send them to scripting in bulk."
         action={
           <>
             <ShowFilter />
             <Link className="rounded-full border border-line bg-card px-4 py-2 text-sm hover:border-ink/40" href="/topics">
-              Generate from a topic →
+              Start from an idea →
             </Link>
           </>
         }

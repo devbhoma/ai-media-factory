@@ -42,16 +42,18 @@ export function EpisodeRail({ kind, id, active }: { kind: "topic" | "story" | "s
   return (
     <nav aria-label="Where this episode is" className="mb-4 space-y-2 rounded-2xl border border-line bg-card px-4 py-3">
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
+        <Link className="underline-offset-2 hover:underline" href="/shows">Shows</Link>
+        <span aria-hidden>›</span>
         {chain.show ? (
           <>
-            <Link className="font-medium text-ink underline-offset-2 hover:underline" href={`/episodes?show=${chain.show.id}`}>
+            <Link className="font-medium text-ink underline-offset-2 hover:underline" href={`/shows/${chain.show.id}`}>
               {chain.show.name}
             </Link>
             <span aria-hidden>›</span>
             <span>{chain.episode_no ? `Episode ${chain.episode_no}` : "New episode"}</span>
           </>
         ) : (
-          <span>Not part of a show</span>
+          <Link className="font-medium text-ink underline-offset-2 hover:underline" href="/shows/other">Other videos</Link>
         )}
         {chain.template ? <span className="rounded-full bg-black/5 px-2 py-0.5">{chain.template.name}</span> : null}
         {chain.slot ? <span className="rounded-full bg-black/5 px-2 py-0.5">Goes out {formatIST(chain.slot)}</span> : null}

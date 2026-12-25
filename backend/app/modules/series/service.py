@@ -210,8 +210,8 @@ def _apply_series_fields(db, channel: Channel, series: Series, data: dict) -> No
     if "content_nature" in data:
         series.content_nature = data["content_nature"] if data["content_nature"] in ("fiction", "factual", "mixed") else "fiction"
     if "status" in data:
-        if data["status"] not in ("active", "paused"):
-            raise AppError("Status must be active or paused", 422)
+        if data["status"] not in ("active", "paused", "archived"):
+            raise AppError("Status must be active, paused or archived", 422)
         series.status = data["status"]
     if "image_provider" in data:
         from app.modules.channels.service import checked_image_provider

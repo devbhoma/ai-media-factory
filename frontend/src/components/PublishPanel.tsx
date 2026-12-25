@@ -585,7 +585,7 @@ export function PublishPanel({
           {/* Step A: Choose Publish Mode */}
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-muted">1. Choose Publishing Mode</p>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <button
                 type="button"
                 disabled={isUploading}
@@ -638,7 +638,7 @@ export function PublishPanel({
           {mode === "now" ? (
             <div>
               <p className="mb-2 text-xs font-semibold uppercase tracking-[0.14em] text-muted">2. Visibility</p>
-              <div className="grid gap-2.5 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 {VISIBILITY_OPTIONS.map((opt) => {
                   const active = visibility === opt.value;
                   return (
@@ -686,7 +686,7 @@ export function PublishPanel({
                 ))}
               </div>
 
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="block text-xs font-medium text-muted">
                   Publish Date
                   <input
@@ -781,7 +781,7 @@ export function PublishPanel({
                 </label>
 
                 {/* Category + Audience */}
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="block text-sm font-medium">
                     Category
                     <select

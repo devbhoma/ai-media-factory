@@ -115,7 +115,7 @@ export function GrowthCard() {
       {error ? <p className="text-sm text-bad">{error}</p> : null}
 
       {totals ? (
-        <div className="grid gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
           <div className="rounded-2xl border border-line p-3">
             <p className="text-xs text-muted">Subscribers</p>
             <p className="font-display text-2xl">{n(totals.subscribers)}</p>
@@ -151,7 +151,7 @@ export function GrowthCard() {
         <p className="text-sm text-muted">Press Refresh totals to read subscribers and views from YouTube.</p>
       )}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {plan ? (
           <div className="space-y-3">
             <h3 className="text-sm font-semibold">
@@ -181,7 +181,7 @@ export function GrowthCard() {
         </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <div>
           <h3 className="mb-1 text-sm font-semibold">Videos out in the last 7 days</h3>
           {growth.week_videos.length === 0 ? (
@@ -200,7 +200,7 @@ export function GrowthCard() {
           )}
         </div>
         <div>
-          <h3 className="mb-1 text-sm font-semibold">Average views by series (last 30 days)</h3>
+          <h3 className="mb-1 text-sm font-semibold">Average views by show (last 30 days)</h3>
           <ul className="divide-y divide-line text-sm">
             {growth.by_series.map((row) => (
               <li key={row.series} className="flex justify-between gap-2 py-1.5">

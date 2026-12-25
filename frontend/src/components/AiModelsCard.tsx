@@ -57,7 +57,7 @@ export function AiModelsCard() {
     <section className="desk-card mt-5 space-y-3 p-5">
       <h2 className="font-display text-2xl">AI models</h2>
       <p className="text-sm text-muted">{status} Scripts written on this Mac always wait for you to read them.</p>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {data.tasks.map((task) => (
           <label key={task.id} className="text-sm">
             {task.label}

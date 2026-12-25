@@ -210,7 +210,7 @@ export function StoryList({
     <div>
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}
-      <div className="desk-card mb-3 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="desk-card mb-3 grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="block text-xs uppercase tracking-wide text-muted">
           Search
           <input className="field mt-1 text-sm normal-case" placeholder="Title, hook, summary…" value={query} onChange={(e) => setQuery(e.target.value)} />
@@ -265,7 +265,7 @@ export function StoryList({
       {!loading && stories.length === 0 ? (
         <EmptyState
           title="No stories here yet"
-          description={topicId ? "Generate stories from this topic, or write one yourself." : "Generate stories from a topic on the Topics page."}
+          description={topicId ? "Generate stories from this idea, or write one yourself." : "Stories appear here once you make one from an idea."}
         />
       ) : null}
 
@@ -294,7 +294,7 @@ export function StoryList({
                 <StoryStatusBadges story={story} />
                 <LanguageSuggestionBadge story={story} />
                 {story.source === "ai" ? <PredictionBadge value={story.predicted_engagement} /> : null}
-                <span className="text-xs text-muted" title="How different this story is from others under the topic">
+                <span className="text-xs text-muted" title="How different this story is from others under the idea">
                   Originality {Math.round((story.originality_score || 0) * 100)}%
                 </span>
                 {story.characters.length ? (

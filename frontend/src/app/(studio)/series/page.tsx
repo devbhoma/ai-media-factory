@@ -1,15 +1,6 @@
-"use client";
+import { redirect } from "next/navigation";
 
-import { PageHeader } from "@/components/Shell";
-import { SeriesManager } from "@/components/series";
-
-import { ChannelTabs } from "@/components/ChannelTabs";
+/** Old address of the Shows page. */
 export default function SeriesPage() {
-  return (
-    <div>
-      <ChannelTabs />
-      <PageHeader kicker="Channel" title="Series & cast" subtitle="Recurring shows and the characters who appear in every episode." />
-      <SeriesManager />
-    </div>
-  );
+  redirect("/shows");
 }

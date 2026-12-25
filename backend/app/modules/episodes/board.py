@@ -36,13 +36,16 @@ NEEDS_YOU = {"script_failed", "script_draft", "qc_failed", "ready"}
 PER_COLUMN = 40
 
 
-def build_board(db, series_id=None) -> dict:
+def build_board(db, series_id=None, *, no_show: bool = False) -> dict:
+    """The pipeline of the whole channel, of one show, or (no_show) of what belongs to no show."""
+
     channel = current_channel(db)
     series_names = {row.id: row.name for row in db.scalars(select(Series).where(Series.channel_id == channel.id)).all()}
     columns: dict[str, list[dict]] = {key: [] for key, _ in COLUMNS}
     totals = {key: 0 for key, _ in COLUMNS}
 
-    in_show = (Story.topic_id.in_(select(TopicIdea.id).where(TopicIdea.series_id == series_id)),) if series_id else ()
+    of_show = (TopicIdea.series_id == series_id,) if series_id else (TopicIdea.series_id.is_(None),) if no_show else ()
+    in_show = (Story.topic_id.in_(select(TopicIdea.id).where(*of_show)),) if of_show else ()
     stories = list(db.scalars(
         select(Story).where(Story.channel_id == channel.id, Story.status.in_(("draft", "approved")), *in_show)
         .order_by(Story.updated_at.desc()).limit(400)
@@ -73,8 +76,7 @@ def build_board(db, series_id=None) -> dict:
 
     with_story = select(Story.topic_id).where(Story.channel_id == channel.id, Story.status.in_(("draft", "approved")))
     idea_filter = (TopicIdea.channel_id == channel.id, TopicIdea.status.in_(("new", "accepted")), ~TopicIdea.id.in_(with_story))
-    if series_id:
-        idea_filter = (*idea_filter, TopicIdea.series_id == series_id)
+    idea_filter = (*idea_filter, *of_show)
     totals["ideas"] = db.scalar(select(func.count()).select_from(TopicIdea).where(*idea_filter)) or 0
     for topic in db.scalars(select(TopicIdea).where(*idea_filter).order_by(
             TopicIdea.status.desc(), TopicIdea.latest_score.desc(), TopicIdea.last_seen_at.desc()).limit(PER_COLUMN)).all():

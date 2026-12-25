@@ -200,7 +200,7 @@ const SOURCE_LABELS: Record<ConfigSource["kind"], string> = {
   channel: "channel",
   category: "category",
   template: "profile",
-  topic: "topic",
+  topic: "idea",
   story: "story",
   request: "request",
 };
@@ -361,7 +361,7 @@ export function ContentConfigForm({
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <SelectField label="Production style" value={value.production_style} options={options.production_styles}
           onChange={(v) => set("production_style", v)} inherited={inh.production_style} source={src("production_style")} />
         <SelectField label="Visual style" value={value.visual_style} options={options.visual_styles}
@@ -384,7 +384,7 @@ export function ContentConfigForm({
       </button>
       {more ? (
         <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <label className="block text-xs uppercase tracking-wide text-muted">
               Min duration (s){value.duration_min_s ? null : <Inherited source={src("duration_min_s")} />}
               <input type="number" min={5} max={1800} className="field mt-1 text-sm" placeholder={inh.duration_min_s ? String(inh.duration_min_s) : "30"}
@@ -400,14 +400,14 @@ export function ContentConfigForm({
             <SelectField label="Language" value={value.language} options={options.languages}
               onChange={(v) => set("language", v as ContentConfig["language"])} inherited={inh.language} source={src("language")} />
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <TriState label="Narration" value={value.narration} onChange={(v) => set("narration", v)} inherited={inh.narration} source={src("narration")} />
             <TriState label="Sound effects" value={value.sound_effects} onChange={(v) => set("sound_effects", v)} inherited={inh.sound_effects} source={src("sound_effects")} />
             <TriState label="Subtitles" value={value.subtitles} onChange={(v) => set("subtitles", v)} inherited={inh.subtitles} source={src("subtitles")} />
             <SelectField label="Music" value={value.music} options={options.music_moods}
               onChange={(v) => set("music", v)} inherited={inh.music} source={src("music")} />
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block text-xs uppercase tracking-wide text-muted">
               Narration style
               <input className="field mt-1 text-sm normal-case" placeholder={inh.narration_style || "e.g. warm storyteller, playful"}
@@ -484,9 +484,9 @@ export function flagLabel(flag: string) {
   if (flag.startsWith("copyright:")) return `Possible copyrighted name: ${flag.slice("copyright:".length)}`;
   if (flag === "kids:reviewer") return "The reviewer found it unsuitable for kids";
   if (flag === "review:drawable") return "Needs things the animation can't draw";
-  if (flag === "review:on_cast") return "Doesn't use the series cast";
+  if (flag === "review:on_cast") return "Doesn't use the show's characters";
   if (flag === "review:original") return "Reviewer: too close to a known story";
-  if (flag === "review:on_brief") return "Drifted away from what the topic asked for";
+  if (flag === "review:on_brief") return "Drifted away from what the idea asked for";
   if (flag.startsWith("language:")) return `Words in the wrong script (fixed when the script is written): ${flag.slice("language:".length)}`;
   if (flag.startsWith("off_cast:")) return `Extra characters outside the cast: ${flag.slice("off_cast:".length)}`;
   if (flag.startsWith("kids:")) return `Not suitable for a kids channel: ${flag.slice("kids:".length)}`;
@@ -748,7 +748,7 @@ export function StoryRunProgress({ run, onDismiss, storiesHref }: { run: StoryRu
           <div className="h-full animate-pulse rounded-full bg-accent transition-all duration-1000"
             style={{ width: `${Math.min(92, 12 + elapsed * (60 / Math.max(10, run.requested * 8)))}%` }} />
         </div>
-        <p className="mt-1.5 text-xs text-muted">Each new story is compared with every story under this topic; near-duplicates are dropped.</p>
+        <p className="mt-1.5 text-xs text-muted">Each new story is compared with every story under this idea; near-duplicates are dropped.</p>
       </div>
     );
   }

@@ -7,7 +7,7 @@ import { ActualBadge, CategoryPicker, ConfigSummary, ContentConfigForm, pathLabe
 import { api, Category, ContentConfig } from "@/lib/api";
 import { useRealtimeEvent } from "@/lib/realtime";
 
-import { ChannelTabs } from "@/components/ChannelTabs";
+import { SettingsTabs } from "@/components/ChannelTabs";
 const CONTENT_TYPES = ["entertainment", "education", "factual", "fiction", "interactive", "mixed"];
 
 type Suggestion = { name: string; description: string; rationale: string; parent_id?: string; parent_path?: string[] };
@@ -137,7 +137,7 @@ export default function CategoriesPage() {
           </button>
           {row.automation_enabled === false ? <span title="Automation off" className="text-[10px] text-muted">⏸</span> : null}
           {subtreeTopics.get(row.id) ? (
-            <span className="rounded-full bg-black/5 px-1.5 text-[11px] text-muted" title="Topics in this category and below">
+            <span className="rounded-full bg-black/5 px-1.5 text-[11px] text-muted" title="Ideas in this category and below">
               {subtreeTopics.get(row.id)}
             </span>
           ) : null}
@@ -154,11 +154,11 @@ export default function CategoriesPage() {
 
   return (
     <div>
-      <ChannelTabs />
+      <SettingsTabs />
       <PageHeader
-        kicker="Library"
+        kicker="Settings"
         title="Categories"
-        subtitle={`${categories.length} categories. Unlimited depth; topics inherit each level's production preferences. Archiving hides a branch without deleting anything.`}
+        subtitle={`${categories.length} categories. Ideas inherit each level's production preferences. Archiving hides a branch without deleting anything.`}
         action={<GhostButton onClick={runDiscover}>Discover new categories</GhostButton>}
       />
       {loadError || error ? <Banner tone="bad">{loadError || error}</Banner> : null}
@@ -185,7 +185,7 @@ export default function CategoriesPage() {
         </section>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(300px,420px)_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(300px,420px)_1fr]">
         <section className="desk-card p-3">
           <input className="field mb-2 text-sm" placeholder="Search categories…" value={query} onChange={(e) => setQuery(e.target.value)} />
           <div className="mb-2 flex items-center justify-between px-1 text-xs text-muted">
@@ -357,7 +357,7 @@ function CategoryPanel({
           <div className="mt-1 flex flex-wrap gap-1.5">
             <StatusBadge tone={archived ? "bad" : "good"}>{category.status}</StatusBadge>
             <StatusBadge>{category.source}</StatusBadge>
-            <Link href={`/topics?category=${category.id}`} className="text-xs text-muted underline">{topicTotal} topics in this branch</Link>
+            <Link href={`/topics?category=${category.id}`} className="text-xs text-muted underline">{topicTotal} ideas in this branch</Link>
             {category.performance ? <ActualBadge views={category.performance.avg_views} videos={category.performance.videos} /> : null}
           </div>
         </div>
@@ -365,14 +365,14 @@ function CategoryPanel({
           <GhostButton disabled={saving} onClick={() => call(() => api(`/api/categories/${category.id}/restore`, { method: "POST" }), "Restored.")}>Restore</GhostButton>
         ) : (
           <GhostButton disabled={saving} onClick={() => {
-            if (window.confirm(`Archive “${category.name}” and everything under it? Topics keep their data and can be restored.`)) {
+            if (window.confirm(`Archive “${category.name}” and everything under it? Ideas keep their data and can be restored.`)) {
               call(() => api(`/api/categories/${category.id}/archive`, { method: "POST" }), "Archived with all subcategories.");
             }
           }}>Archive branch</GhostButton>
         )}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="block text-sm">
           Name
           <input className="field mt-1" value={name} onChange={(e) => setName(e.target.value)} />
@@ -388,7 +388,7 @@ function CategoryPanel({
         Description
         <textarea className="field mt-1 min-h-[60px]" value={description} onChange={(e) => setDescription(e.target.value)} />
       </label>
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <label className="block text-sm">
           Content type
           <select className="field mt-1" value={contentType} onChange={(e) => setContentType(e.target.value)}>
@@ -402,12 +402,12 @@ function CategoryPanel({
           <input type="checkbox" checked={automation} onChange={(e) => setAutomation(e.target.checked)} /> Allow automation
         </label>
       </div>
-      {!automation ? <p className="-mt-3 text-xs text-muted">Daily automation skips topics in this category and everything below it.</p> : null}
+      {!automation ? <p className="-mt-3 text-xs text-muted">Daily automation skips ideas in this category and everything below it.</p> : null}
 
       <div>
         <h3 className="font-display text-xl">Production preferences</h3>
         <p className="mb-3 text-xs text-muted">
-          Applied to every topic in this branch unless a subcategory, content profile, topic or story overrides it.
+          Applied to every idea in this branch unless a subcategory, content profile, idea or story overrides it.
           {Object.keys(inherited).length ? <> Inherited: <ConfigSummary config={inherited} options={options} /></> : null}
         </p>
         <ContentConfigForm value={preferences} onChange={setPreferences} options={options} inherited={inherited} compact />

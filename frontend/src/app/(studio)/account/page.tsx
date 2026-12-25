@@ -1,5 +1,6 @@
 "use client";
 
+import { SettingsTabs } from "@/components/ChannelTabs";
 import { useCallback, useEffect, useState } from "react";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
 import { api, setToken } from "@/lib/api";
@@ -62,7 +63,8 @@ export default function AccountPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader kicker="Setup" title="Account" subtitle={`${me.full_name} · ${me.email}${me.phone ? ` · ${me.phone}` : ""}`} />
+      <SettingsTabs />
+      <PageHeader kicker="Settings" title="Account" subtitle={`${me.full_name} · ${me.email}${me.phone ? ` · ${me.phone}` : ""}`} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}
 

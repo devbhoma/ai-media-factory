@@ -1124,3 +1124,23 @@ export const startDriveOAuth = async () => {
   const row = await api<{ authorization_url: string }>("/api/drive/oauth/start");
   window.location.href = row.authorization_url;
 };
+
+/* ------------------------------------------------------------------ shows */
+
+export type ShowSummary = {
+  /** "other" sums up the videos that belong to no show. */
+  id: string;
+  name: string;
+  premise: string;
+  status: "active" | "paused" | "archived";
+  rule: string;
+  counts: { ideas: number; scripts: number; videos: number; published: number; scheduled: number; waiting: number };
+  /** Newest episodes with a picture, for the card. */
+  covers: string[];
+  next_video: { at: string; title: string | null; episode_id: string | null } | null;
+  next_empty: string | null;
+};
+
+export async function getShows(): Promise<ShowSummary[]> {
+  return (await api<{ shows: ShowSummary[] }>("/api/shows")).shows;
+}

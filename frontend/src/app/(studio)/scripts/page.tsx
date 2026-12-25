@@ -8,7 +8,7 @@ import { api, ScriptDraftRun, ScriptRecord, Topic, VideoType } from "@/lib/api";
 import { episodeStateLabel, episodeStateTone, scriptStatusLabel } from "@/lib/labels";
 import { useConnectionStatus, useScriptDraftUpdates } from "@/lib/realtime";
 
-import { EpisodeTabs } from "@/components/ChannelTabs";
+import { WorkTabs } from "@/components/ChannelTabs";
 const PHASE_LABELS: Record<string, string> = {
   queued: "Queued",
   preparing: "Preparing the brief",
@@ -130,11 +130,11 @@ export default function ScriptsPage() {
 
   return (
     <div>
-      <EpisodeTabs />
+      <WorkTabs />
       <PageHeader
-        kicker="Pipeline · Scripts"
+        kicker="All work"
         title="Scripts"
-        subtitle="Draft scripts from accepted topics, then open any draft to configure video type, render settings, and beats."
+        subtitle="Draft scripts from accepted ideas, then open any draft to configure video type, render settings, and beats."
         action={<ShowFilter />}
       />
       {error ? <Banner tone="bad">{error}</Banner> : null}
@@ -147,7 +147,7 @@ export default function ScriptsPage() {
       ) : null}
       <section className="desk-card mb-4 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-display text-2xl">Accepted topics waiting for a draft</h2>
+          <h2 className="font-display text-2xl">Accepted ideas waiting for a draft</h2>
           <StatusBadge tone="accent">{override ? VIDEO_TYPE_LABELS[draftVideoType] || draftVideoType : "Configured format"}</StatusBadge>
         </div>
         <details
@@ -156,9 +156,9 @@ export default function ScriptsPage() {
           onToggle={(e) => setOverride((e.currentTarget as HTMLDetailsElement).open)}
         >
           <summary className="cursor-pointer text-sm font-medium">
-            Override format <span className="text-xs font-normal text-muted">(otherwise each topic&apos;s configured format is used)</span>
+            Override format <span className="text-xs font-normal text-muted">(otherwise each idea&apos;s configured format is used)</span>
           </summary>
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <label className="block text-xs uppercase tracking-wide text-muted">
             Video Type (chosen before scripting)
             <select
@@ -208,9 +208,9 @@ export default function ScriptsPage() {
         </div>
         </details>
         <div className="mt-3 space-y-2">
-          {loading ? <p role="status" className="text-sm text-muted">Loading topics and drafts…</p> : null}
+          {loading ? <p role="status" className="text-sm text-muted">Loading ideas and drafts…</p> : null}
           {!loading && accepted.length === 0 ? (
-            <p className="text-sm text-muted">Accept a topic to start a draft. <Link className="underline" href="/topics">View topics</Link></p>
+            <p className="text-sm text-muted">Accept an idea to start a draft. <Link className="underline" href="/topics">View ideas</Link></p>
           ) : null}
           {accepted.map((topic) => {
             const run = runFor.get(topic.id);
@@ -245,8 +245,8 @@ export default function ScriptsPage() {
       {!loading && scripts.length === 0 ? (
         <EmptyState
           title="No scripts drafted yet"
-          description="Draft a script from an accepted topic above to open the storyboard & render config editor."
-          action={<Link className="btn-primary text-sm" href="/topics">Browse topics →</Link>}
+          description="Draft a script from an accepted idea above to open the storyboard & render config editor."
+          action={<Link className="btn-primary text-sm" href="/topics">Browse ideas →</Link>}
         />
       ) : (
         <div className="space-y-3">

@@ -182,7 +182,7 @@ export default function ProductionDetailPage() {
     if (!episode) return;
     const ok = await confirm({
       title: "Discard this video?",
-      message: "Its script and story are closed, so the topic can get a new story. This can't be undone.",
+      message: "Its script and story are closed, so the idea can get a new story. This can't be undone.",
       confirmLabel: "Discard",
       tone: "danger",
     });
@@ -228,7 +228,7 @@ export default function ProductionDetailPage() {
         action={
           episode.state === "approved_for_upload" ? (
             <Link className="rounded-full border border-line bg-card px-4 py-2 text-sm font-medium hover:border-ink/40" href={`/publishing?episode=${episode.id}`}>
-              Open Publishing Queue →
+              Open Uploads →
             </Link>
           ) : null
         }
@@ -244,7 +244,7 @@ export default function ProductionDetailPage() {
         </Banner>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[320px_1fr]">
         <div className="desk-card overflow-hidden bg-ink">
           {onYouTube && episode.youtube_video_id && !rendering && !starting ? (
             <YouTubePlayer className="p-2 text-[#d7cbb8]" videoId={episode.youtube_video_id} />
@@ -318,7 +318,7 @@ export default function ProductionDetailPage() {
             {scenes.length === 0 ? (
               <p className="mt-2 text-sm text-muted">Scene-level engine &amp; QC details will appear here after rendering.</p>
             ) : (
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {scenes.map((row) => (
                   <div key={row.scene_index} className="flex items-start justify-between gap-2 rounded-xl border border-line bg-card/60 px-3 py-2 text-xs">
                     <div>

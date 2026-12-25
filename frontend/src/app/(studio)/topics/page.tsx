@@ -20,7 +20,7 @@ import { api, bulkTopics, ContentConfig, ContentTemplate, restoreTopic, StoryRun
 import { useResearchUpdates, useStoryUpdates } from "@/lib/realtime";
 import { ShowChip, ShowFilter, useShow } from "@/components/ShowFilter";
 
-import { EpisodeTabs } from "@/components/ChannelTabs";
+import { WorkTabs } from "@/components/ChannelTabs";
 const DECISIONS: Record<string, string> = {
   strong: "Strong candidate",
   review: "Review",
@@ -44,7 +44,7 @@ function runActive(run?: StoryRun) {
 
 export default function TopicsPage() {
   return (
-    <Suspense fallback={<p className="text-muted">Loading topics…</p>}>
+    <Suspense fallback={<p className="text-muted">Loading ideas…</p>}>
       <TopicsView />
     </Suspense>
   );
@@ -151,7 +151,7 @@ function TopicsView() {
       const failed = result.results.filter((row) => !row.ok);
       const done = result.results.length - failed.length;
       const verb = action === "accept" ? "accepted" : action === "dismiss" ? "dismissed" : "restored";
-      setMessage(`${done} topic${done === 1 ? "" : "s"} ${verb}${failed.length ? `, ${failed.length} skipped` : ""}.`);
+      setMessage(`${done} idea${done === 1 ? "" : "s"} ${verb}${failed.length ? `, ${failed.length} skipped` : ""}.`);
       if (failed.length) setError(Array.from(new Set(failed.map((row) => row.error))).join(" "));
       setSelected([]);
       await load();
@@ -173,10 +173,10 @@ function TopicsView() {
       if (action === "restore") await restoreTopic(id);
       else await api(`/api/topics/${id}/${action}`, { method: "POST" });
       await load();
-      if (action === "accept") setMessage("Topic accepted. Generate stories for it, or open it to configure production.");
-      if (action === "restore") setMessage("Topic restored.");
+      if (action === "accept") setMessage("Idea accepted. Generate stories for it, or open it to configure production.");
+      if (action === "restore") setMessage("Idea restored.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update the topic");
+      setError(err instanceof Error ? err.message : "Could not update the idea");
     }
   }
 
@@ -197,17 +197,17 @@ function TopicsView() {
 
   return (
     <div>
-      <EpisodeTabs />
+      <WorkTabs />
       <PageHeader
-        kicker="Pipeline · Topics"
-        title="Topics"
-        subtitle="Reusable story themes. Each topic can produce many unique stories, organised under your category tree and production preferences."
+        kicker="All work"
+        title="Ideas"
+        subtitle="Every episode idea from every show, with search and bulk actions."
         action={
           <>
             <ShowFilter />
-            <PrimaryButton onClick={() => setAdding((v) => !v)}>{adding ? "Close form" : "+ New topic"}</PrimaryButton>
+            <PrimaryButton onClick={() => setAdding((v) => !v)}>{adding ? "Close form" : "+ New idea"}</PrimaryButton>
             <Link className="rounded-full border border-line bg-card px-4 py-2 text-sm hover:border-ink/40" href="/stories">
-              Stories library →
+              Stories →
             </Link>
           </>
         }
@@ -229,7 +229,7 @@ function TopicsView() {
         />
       ) : null}
 
-      <div className="desk-card mb-4 grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.4fr_0.8fr_0.8fr_auto]">
+      <div className="desk-card mb-4 grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-[1.2fr_1.4fr_0.8fr_0.8fr_auto]">
         <label className="block text-xs uppercase tracking-wide text-muted">
           Search
           <input className="field mt-1 text-sm normal-case" placeholder="Title or angle…" value={queryText}
@@ -278,7 +278,7 @@ function TopicsView() {
               checked={selected.length > 0 && selected.length === topics.length}
               onChange={(e) => setSelected(e.target.checked ? topics.map((row) => row.id) : [])}
             />
-            {selected.length ? `${selected.length} selected` : `${topics.length} topics`}
+            {selected.length ? `${selected.length} selected` : `${topics.length} ideas`}
           </label>
           <div className="ml-auto flex flex-wrap gap-1.5">
             <PrimaryButton className="px-3 py-1.5 text-xs" disabled={!selected.length || bulkBusy} onClick={() => bulk("accept")}>Accept</PrimaryButton>
@@ -289,14 +289,14 @@ function TopicsView() {
       ) : null}
 
       {topics.length === 0 ? (
-        <EmptyState title="No matching topics" description="Adjust the filters, run research from the Overview, or add your own topic." />
+        <EmptyState title="No matching ideas" description="Adjust the filters, or add your own idea." />
       ) : view === "table" ? (
         <div className="desk-card overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-xs uppercase tracking-wide text-muted">
               <tr className="border-b border-line">
                 <th className="w-8 pl-4 py-3"><span className="sr-only">Select</span></th>
-                <th className="px-4 py-3">Topic</th>
+                <th className="px-4 py-3">Idea</th>
                 <th className="px-3 py-3">Category</th>
                 <th className="px-3 py-3">Status</th>
                 <th className="px-3 py-3 text-right">Stories</th>
@@ -332,7 +332,7 @@ function TopicsView() {
           </table>
         </div>
       ) : (
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           {topics.map((topic) => (
             <article key={topic.id} className={`desk-card flex flex-col p-4 ${selected.includes(topic.id) ? "border-accent" : ""}`}>
               <div className="flex items-start justify-between gap-3">
@@ -555,7 +555,7 @@ function NewTopicForm({
       setGeneratedFor(selectionKey);
       if (result.suggestions[0]) apply(result.suggestions[0]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not generate a topic");
+      setError(err instanceof Error ? err.message : "Could not generate an idea");
     } finally {
       setGenerating(false);
     }
@@ -609,7 +609,7 @@ function NewTopicForm({
   return (
     <div className="desk-card mb-5 space-y-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="font-display text-2xl">New topic</h2>
+        <h2 className="font-display text-2xl">New idea</h2>
         <div className="flex items-center gap-3">
           {stepBadge(1, "Choose categories")}
           <span className="text-muted">→</span>
@@ -621,12 +621,12 @@ function NewTopicForm({
       {step === 1 ? (
         <div className="space-y-4">
           <div>
-            <p className="mb-1.5 text-sm">What is this topic about? Go as deep into the subcategories as you like.</p>
+            <p className="mb-1.5 text-sm">What is this idea about? Go as deep into the subcategories as you like.</p>
             <CategoryCascade categories={categories} value={categoryId} onChange={setCategoryId} />
             {category ? (
               <p className="mt-2 text-sm">
                 Selected: <span className="font-medium">{pathLabel(category.path)}</span>
-                {category.depth === 0 ? <span className="text-muted"> · a subcategory gives more specific topics</span> : null}
+                {category.depth === 0 ? <span className="text-muted"> · a subcategory gives more specific ideas</span> : null}
               </p>
             ) : null}
           </div>
@@ -652,7 +652,7 @@ function NewTopicForm({
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <PrimaryButton type="button" disabled={!categoryId} onClick={goToReview}>Generate topic →</PrimaryButton>
+            <PrimaryButton type="button" disabled={!categoryId} onClick={goToReview}>Write the idea →</PrimaryButton>
             <GhostButton type="button" onClick={onCancel}>Cancel</GhostButton>
           </div>
         </div>
@@ -676,7 +676,7 @@ function NewTopicForm({
           ) : null}
 
           {generating && !title ? (
-            <p className="py-6 text-center text-sm text-muted">Writing a topic for {category?.name}…</p>
+            <p className="py-6 text-center text-sm text-muted">Writing an idea for {category?.name}…</p>
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -703,7 +703,7 @@ function NewTopicForm({
               ) : null}
 
               <label className="block text-sm">
-                Topic title
+                Idea title
                 <input className="field mt-1 text-base font-medium" required minLength={3} maxLength={300} value={title}
                   onChange={(e) => { setTitle(e.target.value); setEdited(true); setSimilar(null); }} />
               </label>
@@ -732,7 +732,7 @@ function NewTopicForm({
               </label>
               <div>
                 <p className="mb-2 text-xs uppercase tracking-wide text-muted">
-                  Topic preferences {template ? <span className="normal-case">(on top of “{template.name}”)</span> : null}
+                  Idea preferences {template ? <span className="normal-case">(on top of “{template.name}”)</span> : null}
                 </p>
                 <ContentConfigForm value={config} onChange={setConfig} options={options}
                   inherited={{ ...(category?.preferences || {}), ...(template?.config || {}) }} compact />
@@ -740,7 +740,7 @@ function NewTopicForm({
               <div className="rounded-2xl bg-black/[0.03] p-3">
                 <label className="flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={automate} onChange={(e) => setAutomate(e.target.checked)} />
-                  Include this topic in daily automation
+                  Include this idea in daily automation
                 </label>
                 {automate ? (
                   <div className="mt-2 flex flex-wrap gap-4 text-sm">
@@ -761,7 +761,7 @@ function NewTopicForm({
 
           <div className="flex flex-wrap items-center gap-3">
             <PrimaryButton type="submit" disabled={saving || generating || title.trim().length < 3}>
-              {saving ? "Saving…" : accept ? "Save & accept" : "Save topic"}
+              {saving ? "Saving…" : accept ? "Save & accept" : "Save idea"}
             </PrimaryButton>
             <GhostButton type="button" onClick={() => setStep(1)}>← Back</GhostButton>
             <GhostButton type="button" onClick={onCancel}>Cancel</GhostButton>

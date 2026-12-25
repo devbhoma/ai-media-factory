@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
+import { Crumbs } from "@/components/ChannelTabs";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
+import { EpisodeRail } from "@/components/EpisodeRail";
 import { TemplateThumb, engineLabel, isTemplate, renderTimeLabel } from "@/components/templates";
 import { api, ContentTemplate, NewVideoStatus } from "@/lib/api";
 
@@ -34,12 +36,12 @@ function Choice({ checked, onChange, title, detail, name }: {
   );
 }
 
-function NewVideoForm() {
+function NewVideoForm({ show, ideaId }: { show: string; ideaId: string }) {
   const router = useRouter();
   const [idea, setIdea] = useState("");
-  const [topicId, setTopicId] = useState("");
+  const [topicId, setTopicId] = useState(ideaId);
   const [templateId, setTemplateId] = useState("");
-  const [seriesId, setSeriesId] = useState("");
+  const [seriesId, setSeriesId] = useState(show);
   const [guidance, setGuidance] = useState("");
   const [ideas, setIdeas] = useState(3);
   const [pick, setPick] = useState<"me" | "best">("me");
@@ -53,12 +55,16 @@ function NewVideoForm() {
 
   useEffect(() => {
     api<ContentTemplate[]>("/api/templates?kind=template").then((rows) => setTemplates(rows.filter(isTemplate))).catch(() => {});
-    api<{ series: SeriesRow[] }>("/api/series").then((data) => setSeries(data.series.filter((s) => s.status !== "archived"))).catch(() => {});
-    api<TopicRow[]>("/api/topics?status=accepted&limit=100").then(setTopics).catch(() => {});
-  }, []);
+    api<{ series: SeriesRow[] }>("/api/series").then((data) => setSeries(data.series.filter((s) => s.status === "active" || s.id === show))).catch(() => {});
+  }, [show]);
+  // Only the ideas of the chosen show are offered.
+  useEffect(() => {
+    api<TopicRow[]>(`/api/topics?status=accepted&limit=100${seriesId ? `&series_id=${seriesId}` : ""}`).then(setTopics).catch(() => {});
+  }, [seriesId]);
 
   const channelDefault = templates.find((t) => t.is_default);
-  const seriesTemplate = series.find((s) => s.id === seriesId)?.template_id || "";
+  const showRow = series.find((s) => s.id === seriesId);
+  const seriesTemplate = showRow?.template_id || "";
   const shown = templateId || seriesTemplate || channelDefault?.id || "";
 
   async function start(allowSimilar = false) {
@@ -85,6 +91,7 @@ function NewVideoForm() {
   const ready = Boolean(topicId) || idea.trim().length >= 3;
   return (
     <div>
+      <Crumbs items={[{ label: "Shows", href: "/shows" }, ...(showRow ? [{ label: showRow.name, href: `/shows/${showRow.id}` }] : []), { label: "New video" }]} />
       <PageHeader kicker="Make" title="New video" subtitle="Say what it's about. We'll write story ideas, a script and the video, and stop where you choose." />
       {error ? (
         <Banner tone="bad">
@@ -94,11 +101,22 @@ function NewVideoForm() {
       ) : null}
       <div className="space-y-4">
         <section className="desk-card p-5">
-          <h2 className="font-display text-2xl">1 · Idea</h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="font-display text-2xl">1 · Show and idea</h2>
+            {series.length ? (
+              <label className="text-sm text-muted">Show&nbsp;
+                <select className="field" value={seriesId} onChange={(e) => { setSeriesId(e.target.value); setTopicId(""); }}>
+                  <option value="">None</option>
+                  {series.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              </label>
+            ) : null}
+          </div>
+          {seriesId ? <p className="mt-1 text-sm text-muted">The show&apos;s characters play the parts, with their own voices.</p> : null}
           <input className="field mt-2 w-full" placeholder="e.g. Bunty hides the TV remote before exams" value={idea} maxLength={300}
             disabled={Boolean(topicId)} onChange={(e) => setIdea(e.target.value)} />
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
-            <span>or use a topic you accepted:</span>
+            <span>or use an idea you accepted:</span>
             <select className="field" value={topicId} onChange={(e) => setTopicId(e.target.value)}>
               <option value="">—</option>
               {topics.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
@@ -109,18 +127,7 @@ function NewVideoForm() {
         </section>
 
         <section className="desk-card p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-2xl">2 · Look</h2>
-            {series.length ? (
-              <label className="text-sm text-muted">Series&nbsp;
-                <select className="field" value={seriesId} onChange={(e) => setSeriesId(e.target.value)}>
-                  <option value="">None</option>
-                  {series.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-              </label>
-            ) : null}
-          </div>
-          {seriesId ? <p className="mt-1 text-sm text-muted">The series&apos; cast plays the parts, with their own voices.</p> : null}
+          <h2 className="font-display text-2xl">2 · Look</h2>
           <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
             {templates.map((t) => (
               <button key={t.id} type="button" onClick={() => setTemplateId(t.id === templateId ? "" : t.id)}
@@ -129,7 +136,7 @@ function NewVideoForm() {
                 <span className="mt-1 block font-medium text-sm">{t.name}</span>
                 <span className="block text-muted">{engineLabel(t.engine)}</span>
                 <span className="block text-muted">
-                  {t.id === channelDefault?.id ? "Channel default · " : t.id === seriesTemplate ? "Series template · " : ""}
+                  {t.id === channelDefault?.id ? "Channel default · " : t.id === seriesTemplate ? "This show's look · " : ""}
                   {renderTimeLabel(t.est_render_s)}
                 </span>
               </button>
@@ -139,7 +146,7 @@ function NewVideoForm() {
 
         <section className="desk-card p-5">
           <h2 className="font-display text-2xl">3 · How far to go</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               <p className="text-xs uppercase tracking-[0.18em] text-muted">Story ideas</p>
               <Choice name="pick" checked={pick === "me"} onChange={() => setPick("me")} title="Show me the ideas"
@@ -204,6 +211,7 @@ function Tracker({ topicId }: { topicId: string }) {
   const canChoose = status.stage === "choose" || (status.stage === "failed" && !status.script_id && status.stories.length > 0);
   return (
     <div>
+      <EpisodeRail kind="topic" id={topicId} active="idea" />
       <PageHeader kicker="New video" title={status.topic.title}
         action={<Link className="rounded-full border border-line bg-card px-4 py-2 text-sm" href="/new">+ Another</Link>} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
@@ -234,7 +242,7 @@ function Tracker({ topicId }: { topicId: string }) {
       {status.stories.length ? (
         <section className="mt-6">
           <h2 className="font-display text-2xl">Story ideas</h2>
-          <div className="mt-3 grid gap-3 md:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
             {status.stories.map((story) => {
               const picked = status.draft?.story_id === story.id;
               return (
@@ -271,7 +279,9 @@ function Tracker({ topicId }: { topicId: string }) {
 function NewVideoPage() {
   const params = useSearchParams();
   const topic = params.get("topic");
-  return topic ? <Tracker topicId={topic} /> : <NewVideoForm />;
+  const show = params.get("show") || "";
+  const idea = params.get("idea") || "";
+  return topic ? <Tracker topicId={topic} /> : <NewVideoForm key={`${show}-${idea}`} show={show} ideaId={idea} />;
 }
 
 export default function Page() {

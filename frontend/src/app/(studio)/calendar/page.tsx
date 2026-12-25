@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PublishTabs } from "@/components/ChannelTabs";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Banner, EmptyState, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
 import {
@@ -46,7 +47,7 @@ function ReadyRow({
   return (
     <li className="rounded-2xl border border-line bg-card/70 px-3 py-2.5 text-sm">
       <div className="flex flex-wrap items-center gap-3">
-        <Link className="min-w-0 flex-1 truncate font-medium hover:underline" href={`/production/${video.episode_id}`}>
+        <Link className="min-w-0 basis-full font-medium hover:underline sm:flex-1 sm:basis-0 sm:truncate" href={`/production/${video.episode_id}`}>
           {video.title || "Untitled video"}
         </Link>
         {video.duration_seconds ? <span className="text-xs text-muted">{Math.round(video.duration_seconds)} s</span> : null}
@@ -205,9 +206,10 @@ export default function CalendarPage() {
 
   return (
     <div>
+      <PublishTabs />
       <PageHeader
-        kicker="Insights"
-        title="Publishing calendar"
+        kicker="Publishing"
+        title="Calendar"
         subtitle={
           schedule?.slots_ist.length
             ? `Daily slots (IST): ${schedule.slots_ist.join(", ")}. Empty slots are filled by Approve & schedule or auto-publish.`
@@ -282,7 +284,7 @@ export default function CalendarPage() {
       ) : null}
 
       {schedule ? (
-        <div className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           <section>
             <h2 className="mb-2 font-display text-2xl">Upcoming</h2>
             {upcomingDays.length === 0 ? (

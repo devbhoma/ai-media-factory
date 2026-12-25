@@ -14,13 +14,13 @@ logger = logging.getLogger(__name__)
 
 
 def seed_categories(db, channel: Channel) -> int:
-    existing = set(db.scalars(select(Category.slug).where(Category.channel_id == channel.id)).all())
-    ids: dict[str, object] = {
-        slug: category_id
-        for slug, category_id in db.execute(
-            select(Category.slug, Category.id).where(Category.channel_id == channel.id)
-        ).all()
-    }
+    """Give a new channel the starter tree. A channel that already has categories keeps exactly those, so the
+    ones its owner removed do not come back at the next start."""
+
+    if db.scalar(select(Category.id).where(Category.channel_id == channel.id).limit(1)):
+        return 0
+    existing: set[str] = set()
+    ids: dict[str, object] = {}
     added = 0
     now = utcnow()
     for root in parse_taxonomy():

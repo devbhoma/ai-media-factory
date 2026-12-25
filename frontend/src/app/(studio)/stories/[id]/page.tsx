@@ -54,9 +54,9 @@ const CHECK_LABELS: Record<string, string> = {
   one_lesson: "One clear lesson or payoff",
   kid_safe: "Safe for kids",
   drawable: "Uses only what the animation can draw",
-  on_cast: "Uses the series cast",
+  on_cast: "Uses the show's characters",
   original: "Original idea",
-  on_brief: "Tells the story the topic asked for",
+  on_brief: "Tells the story the idea asked for",
 };
 
 export default function StoryDetailPage() {
@@ -197,11 +197,6 @@ export default function StoryDetailPage() {
 
   return (
     <div>
-      <p className="mb-2 text-sm">
-        <Link className="text-muted underline" href={`/topics/${story.topic_id}?tab=stories`}>← {story.topic_title || "Topic"}</Link>
-        <span className="mx-2 text-muted">·</span>
-        <Link className="text-muted underline" href="/stories">Stories library</Link>
-      </p>
       <EpisodeRail kind="story" id={id} active="story" />
       <PageHeader
         kicker={`Story · ${story.source === "ai" ? `AI (${story.gen_model || "template"})` : story.source}`}
@@ -255,7 +250,7 @@ export default function StoryDetailPage() {
         </Banner>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_300px]">
         <div className="space-y-4">
           <section className="desk-card space-y-3 p-5">
             <div className="flex items-center justify-between">
@@ -271,12 +266,12 @@ export default function StoryDetailPage() {
               <Field label="Story progression (one beat per line)">
                 <textarea className="field min-h-[100px]" value={draft.progression} onChange={(e) => update({ progression: e.target.value })} />
               </Field>
-              <div className="grid gap-3 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <Field label="Conflict"><textarea className="field min-h-[70px]" value={draft.conflict} onChange={(e) => update({ conflict: e.target.value })} /></Field>
                 <Field label="Climax"><textarea className="field min-h-[70px]" value={draft.climax} onChange={(e) => update({ climax: e.target.value })} /></Field>
                 <Field label="Ending / twist"><textarea className="field min-h-[70px]" value={draft.ending} onChange={(e) => update({ ending: e.target.value })} /></Field>
               </div>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <Field label="Target audience"><input className="field" value={draft.target_audience} onChange={(e) => update({ target_audience: e.target.value })} /></Field>
                 <Field label="Estimated duration (s)">
                   <input type="number" min={10} max={3600} className="field" value={draft.estimated_duration_s}
@@ -291,7 +286,7 @@ export default function StoryDetailPage() {
             <p className="text-xs text-muted">The script keeps these names, roles and looks consistent in every scene.</p>
             <fieldset disabled={!editable} className="space-y-2">
               {draft.characters.map((character, index) => (
-                <div key={index} className="grid gap-2 rounded-2xl bg-black/[0.03] p-3 sm:grid-cols-[1fr_1fr_2fr_auto]">
+                <div key={index} className="grid grid-cols-1 gap-2 rounded-2xl bg-black/[0.03] p-3 sm:grid-cols-[1fr_1fr_2fr_auto]">
                   <input className="field text-sm" placeholder="Name" value={character.name}
                     onChange={(e) => update({ characters: draft.characters.map((c, i) => (i === index ? { ...c, name: e.target.value } : c)) })} />
                   <select className="field text-sm" value={character.kind || ""}
@@ -320,13 +315,13 @@ export default function StoryDetailPage() {
 
           <section className="desk-card p-5">
             <h2 className="font-display text-2xl">Production overrides</h2>
-            <p className="mb-3 text-xs text-muted">Only for this story. Empty fields use the topic&apos;s effective settings.</p>
+            <p className="mb-3 text-xs text-muted">Only for this story. Empty fields use the idea&apos;s effective settings.</p>
             <ContentConfigForm value={draft.config_overrides} onChange={(next) => update({ config_overrides: next })}
               options={options} inherited={inherited.values} sources={inherited.sources} compact />
           </section>
 
           {editable ? (
-            <div className="sticky bottom-3 flex gap-2">
+            <div className="sticky bottom-16 lg:bottom-3 flex gap-2">
               <PrimaryButton disabled={!dirty || busy} onClick={save}>{busy ? "Working…" : "Save story"}</PrimaryButton>
               {dirty ? <GhostButton onClick={() => { setDraft(toDraft(story)); setDirty(false); }}>Discard changes</GhostButton> : null}
             </div>
@@ -377,7 +372,7 @@ export default function StoryDetailPage() {
           {canRegenerate ? (
             <section className="desk-card space-y-2 p-4">
               <h3 className="font-display text-xl">Regenerate</h3>
-              <p className="text-xs text-muted">Replaces this idea with a fresh one under the same topic. Edits are lost.</p>
+              <p className="text-xs text-muted">Replaces this idea with a fresh one under the same idea. Edits are lost.</p>
               <input className="field text-sm" placeholder="Optional guidance" value={guidance} onChange={(e) => setGuidance(e.target.value)} />
               <GhostButton disabled={busy} onClick={() => run("Regenerate", () => api(`/api/stories/${id}/regenerate`, {
                 method: "POST", body: JSON.stringify({ guidance }),
@@ -432,12 +427,12 @@ function StoryTemplateSection({ story, value, disabled, onChange }: {
   const chosen = templates.find((row) => row.id === value) || null;
   const shown = chosen || inherited?.template || null;
   const reason = chosen ? "Chosen for this story" : inherited?.reason || "";
-  const noneLabel = inherited?.template ? `Same as the topic: ${inherited.template.name}` : "Same as the topic";
+  const noneLabel = inherited?.template ? `Same as the idea: ${inherited.template.name}` : "Same as the idea";
 
   return (
     <section className="desk-card p-5">
       <h2 className="font-display text-2xl">Video template</h2>
-      <p className="mb-3 text-xs text-muted">The look of this story&apos;s video. Leave it as the topic&apos;s unless this story needs a different style.</p>
+      <p className="mb-3 text-xs text-muted">The look of this story&apos;s video. Leave it as the idea&apos;s unless this story needs a different style.</p>
       <div className="flex gap-4">
         {shown ? <div className="w-24 shrink-0"><TemplateThumb template={shown} /></div> : null}
         <div className="min-w-0 flex-1 space-y-2 text-sm">

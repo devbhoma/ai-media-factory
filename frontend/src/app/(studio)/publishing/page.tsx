@@ -5,11 +5,12 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { PublishPanel } from "@/components/PublishPanel";
 import { Banner, EmptyState, PageHeader, StatusBadge, VIDEO_TYPE_LABELS } from "@/components/Shell";
+import { plainError } from "@/lib/labels";
 import { ShowChip, ShowFilter, useShow, withShow } from "@/components/ShowFilter";
 import { api, Episode, PublishJob } from "@/lib/api";
 import { useEpisodeUpdates, usePublishUpdates } from "@/lib/realtime";
 
-import { EpisodeTabs } from "@/components/ChannelTabs";
+import { PublishTabs } from "@/components/ChannelTabs";
 function jobTone(status: string): "good" | "warn" | "bad" | "accent" | "neutral" {
   if (status === "uploaded") return "good";
   if (status === "uploading") return "accent";
@@ -100,10 +101,10 @@ function PublishingWorkspace() {
 
   return (
     <div>
-      <EpisodeTabs />
+      <PublishTabs />
       <PageHeader
-        kicker="Pipeline · Publishing"
-        title="Publishing"
+        kicker="Publishing"
+        title="Uploads"
         subtitle="Publish approved videos directly to YouTube or schedule them for a future date and time."
         action={
           <>
@@ -125,9 +126,9 @@ function PublishingWorkspace() {
         </Banner>
       ) : null}
 
-      <div className="grid gap-5 lg:grid-cols-[320px_1fr]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[320px_1fr]">
         {/* Left Sidebar: Queue & Recent Uploads */}
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <section className="desk-card p-4">
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-2xl">Ready to Publish</h2>
@@ -139,9 +140,9 @@ function PublishingWorkspace() {
               ) : episodes.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-line p-4 text-center text-xs text-muted">
                   <p className="font-medium text-ink">No episodes waiting</p>
-                  <p className="mt-1">Approve a rendered video in Production to publish it here.</p>
+                  <p className="mt-1">Approve a rendered video under Videos to publish it here.</p>
                   <Link className="mt-3 inline-block rounded-full bg-accent px-3.5 py-1.5 text-xs font-semibold text-white" href="/production">
-                    Open Production
+                    Open videos
                   </Link>
                 </div>
               ) : (
@@ -184,7 +185,7 @@ function PublishingWorkspace() {
                     <article
                       key={job.id}
                       onClick={() => setSelectedId(job.episode_id)}
-                      className={`cursor-pointer rounded-xl border p-3 text-xs transition ${
+                      className={`cursor-pointer break-words rounded-xl border p-3 text-xs transition ${
                         selectedId === job.episode_id ? "border-accent bg-accent/5" : "border-line bg-white/60 hover:border-ink/40"
                       }`}
                     >
@@ -199,7 +200,7 @@ function PublishingWorkspace() {
                         ) : null}
                       </div>
                       <p className="mt-1.5 line-clamp-1 text-sm font-semibold text-ink">{job.title || "Episode"}</p><div className="mt-1"><ShowChip show={job.show} /></div>
-                      {job.error ? <p className="mt-1 text-bad">{job.error}</p> : null}
+                      {job.error ? <p className="mt-1 text-bad [overflow-wrap:anywhere]">{plainError(job.error)}</p> : null}
                       {job.detail ? <p className="mt-1 text-warn">{job.detail}</p> : null}
                       {ytUrl ? (
                         <div className="mt-2 flex items-center gap-2">
@@ -229,10 +230,10 @@ function PublishingWorkspace() {
           ) : !loading ? (
             <EmptyState
               title="Select a video to publish"
-              description="Choose an upload-approved episode from the queue on the left, or approve a rendered video in Production."
+              description="Choose an upload-approved episode from the queue on the left, or approve a rendered video under Videos."
               action={
                 <Link className="rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white" href="/production">
-                  Open Production
+                  Open videos
                 </Link>
               }
             />

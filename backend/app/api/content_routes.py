@@ -425,10 +425,10 @@ def _story_payload(db, story) -> dict:
 
 
 @router.get("/episodes-board")
-def episodes_board(series_id: uuid.UUID | None = None, db=Depends(get_db), _user: str = Depends(get_current_user)):
+def episodes_board(series_id: uuid.UUID | None = None, no_show: bool = False, db=Depends(get_db), _user: str = Depends(get_current_user)):
     from app.modules.episodes.board import build_board
 
-    return build_board(db, series_id)
+    return build_board(db, series_id, no_show=no_show)
 
 
 @router.get("/stories")

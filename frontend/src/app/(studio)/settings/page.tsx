@@ -1,12 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { Banner, PageHeader, PrimaryButton } from "@/components/Shell";
 import { api, startYoutubeOAuth } from "@/lib/api";
 
-import { ChannelTabs } from "@/components/ChannelTabs";
+import { SettingsTabs } from "@/components/ChannelTabs";
 import { AiModelsCard } from "@/components/AiModelsCard";
 import { DriveBackupCard } from "@/components/DriveBackupCard";
 type Settings = {
@@ -116,8 +117,8 @@ function SettingsForm() {
 
   return (
     <div>
-      <ChannelTabs />
-      <PageHeader kicker="Channel" title="Settings" />
+      <SettingsTabs />
+      <PageHeader kicker="Settings" title="Channel" />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}
       {youtubeFlag === "connected" ? <Banner tone="good">YouTube account connected.</Banner> : null}
@@ -131,7 +132,7 @@ function SettingsForm() {
           Seed keywords, one per line
           <textarea className="field mt-1" rows={8} value={keywords} onChange={(event) => setKeywords(event.target.value)} />
         </label>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="text-sm">
             Daily script cap
             <input className="field mt-1" type="number" min={1} max={20} value={settings.daily_script_cap} onChange={(event) => setSettings({ ...settings, daily_script_cap: Number(event.target.value) })} />
@@ -141,7 +142,7 @@ function SettingsForm() {
             <input className="field mt-1" type="number" min={1} max={5} value={settings.daily_render_cap} onChange={(event) => setSettings({ ...settings, daily_render_cap: Number(event.target.value) })} />
           </label>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="text-sm">
             Script language
             <select
@@ -332,7 +333,7 @@ function SettingsForm() {
         </label>
         <label className="block text-sm">
           Names this channel must never use (one per line)
-          <span className="block text-muted">Added to the built-in list of other people&apos;s characters, franchises, games and brands. Topics, stories and videos that use them are stopped.</span>
+          <span className="block text-muted">Added to the built-in list of other people&apos;s characters, franchises, games and brands. Ideas, stories and videos that use them are stopped.</span>
           <textarea className="field mt-1" rows={3} value={(settings.blocked_terms || []).join("\n")}
             onChange={(event) => setSettings({ ...settings, blocked_terms: event.target.value.split("\n") })} />
         </label>
@@ -346,6 +347,9 @@ function SettingsForm() {
       </form>
       <AiModelsCard />
       <DriveBackupCard flag={params.get("drive")} />
+      <p className="mt-4 text-sm text-muted">
+        Ideas from trend research are sorted into <Link className="underline" href="/categories">categories</Link>. You rarely need to open these.
+      </p>
     </div>
   );
 }

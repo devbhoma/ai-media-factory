@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import { relativeTime } from "@/lib/labels";
 import { useRealtimeEvent, useRealtimeReconnect } from "@/lib/realtime";
 
-import { EpisodeTabs } from "@/components/ChannelTabs";
+import { WorkTabs } from "@/components/ChannelTabs";
 type Card = {
   kind: "topic" | "story";
   id: string;
@@ -52,11 +52,11 @@ export default function EpisodesPage() {
 
   return (
     <div>
-      <EpisodeTabs />
+      <WorkTabs />
       <PageHeader
-        kicker="Pipeline"
-        title="Episodes"
-        subtitle="Every idea, story, script and video in one place. Open a card to see that episode from idea to video."
+        kicker="All work"
+        title="Board"
+        subtitle="Every idea, story, script and video of every show, by stage. Open a card to see that episode from idea to video."
         action={<><ShowFilter /><GhostButton onClick={() => setOnlyMine((value) => !value)}>{onlyMine ? "Show everything" : `Only what needs you${board ? ` (${board.needs_you})` : ""}`}</GhostButton></>}
       />
       {error ? <Banner tone="bad">{error}</Banner> : null}

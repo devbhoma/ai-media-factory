@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { Fragment } from "react";
-import { AreaTab, CHANNEL_TABS, EPISODE_TABS, tabActive } from "@/components/ChannelTabs";
+import { AreaTab, PUBLISH_TABS, SETTINGS_TABS, SHOW_TABS, tabActive } from "@/components/ChannelTabs";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { api, clearToken, getInbox, getToken } from "@/lib/api";
+import { api, clearToken, getInbox, getShows, getToken, ShowSummary } from "@/lib/api";
 import { formatIST } from "@/lib/labels";
 import {
   getRealtimeClient,
@@ -15,33 +15,63 @@ import {
   WebSocketProvider,
 } from "@/lib/realtime";
 
+/** Fired after a show is created, renamed, paused or archived, so the menu follows. */
+export const SHOWS_CHANGED = "studio-shows-changed";
+
 type NavLink = { href: string; label: string; badge?: boolean; also?: string[]; children?: AreaTab[] };
 
-// Six places; Episodes and Channel list their pages underneath (desktop) and as a tab bar on each page.
+// Five places. The area you are in lists its pages underneath (desktop); every page also has them as a tab bar.
 const NAV_GROUPS: Array<{ title: string | null; links: NavLink[] }> = [
   {
     title: null,
     links: [
-      { href: "/", label: "Inbox", badge: true },
-      { href: "/episodes", label: "Episodes", also: ["/topics", "/stories", "/scripts", "/production", "/publishing"], children: EPISODE_TABS },
-      { href: "/calendar", label: "Calendar" },
-      { href: "/analytics", label: "Analytics" },
-      { href: "/series", label: "Channel", also: ["/automation", "/templates", "/categories", "/settings"], children: CHANNEL_TABS },
-      { href: "/account", label: "Account" },
+      { href: "/", label: "Home" },
+      { href: "/shows", label: "Shows", also: ["/cast", "/episodes", "/topics", "/stories", "/scripts", "/production"], children: SHOW_TABS },
+      { href: "/inbox", label: "Inbox", badge: true },
+      { href: "/calendar", label: "Publishing", also: ["/publishing", "/analytics"], children: PUBLISH_TABS },
+      { href: "/settings", label: "Settings", also: ["/automation", "/templates", "/categories", "/account"], children: SETTINGS_TABS },
     ],
   },
 ];
+
+/** Phones: the five places as a bar at the bottom, always in reach. */
+function PhoneNav({ pathname, inboxCount }: { pathname: string; inboxCount: number | null }) {
+  return (
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-white/10 bg-sidebar pb-[env(safe-area-inset-bottom)] lg:hidden">
+      {NAV_GROUPS[0].links.map((link) => {
+        const active = linkActive(link, pathname);
+        return (
+          <Link key={link.href} href={link.href} aria-current={active ? "page" : undefined}
+            className={`flex h-14 items-center justify-center gap-1 border-t-2 text-xs ${active ? "border-accent font-semibold text-white" : "border-transparent text-[#d7cbb8]"}`}>
+            {link.label}
+            {link.badge && inboxCount ? (
+              <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-semibold text-white" aria-label={`${inboxCount} items need you`}>
+                {inboxCount > 99 ? "99+" : inboxCount}
+              </span>
+            ) : null}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function linkActive(link: NavLink, pathname: string) {
+  return link.href === "/" ? pathname === "/" : [link.href, ...(link.also || [])].some((path) => pathname.startsWith(path));
+}
 
 function NavGroup({
   title,
   links,
   pathname,
   inboxCount,
+  shows,
 }: {
   title: string | null;
   links: NavLink[];
   pathname: string;
   inboxCount: number | null;
+  shows: ShowSummary[];
 }) {
   return (
     <>
@@ -50,9 +80,9 @@ function NavGroup({
           {title}
         </p>
       ) : null}
-      <nav className="flex gap-1 lg:flex-col" aria-label={title || "Main"}>
+      <nav className="hidden gap-1 lg:flex lg:flex-col" aria-label={title || "Main"}>
         {links.map((link) => {
-          const active = link.href === "/" ? pathname === "/" : [link.href, ...(link.also || [])].some((path) => pathname.startsWith(path));
+          const active = linkActive(link, pathname);
           return (
             <Fragment key={link.href}>
               <Link
@@ -72,10 +102,25 @@ function NavGroup({
                   </span>
                 ) : null}
               </Link>
-              {link.children ? (
+              {link.href === "/shows" && shows.length ? (
+                // Every running show is one click away from any page.
+                <div className="hidden flex-col gap-0.5 pl-4 lg:flex">
+                  {shows.map((show) => {
+                    const on = pathname === `/shows/${show.id}`;
+                    return (
+                      <Link key={show.id} href={`/shows/${show.id}`} aria-current={on ? "page" : undefined}
+                        className={`flex items-center justify-between gap-2 rounded-lg px-3 py-1 text-[13px] transition ${on ? "bg-white/10 text-white" : "text-[#d7cbb8] hover:bg-white/5"}`}>
+                        <span className="truncate">{show.name}</span>
+                        {show.counts.waiting ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title={`${show.counts.waiting} waiting for you`} /> : null}
+                      </Link>
+                    );
+                  })}
+                </div>
+              ) : null}
+              {link.children && active ? (
                 // Desktop: the area's pages under it. Phones use the tab bar at the top of each page instead.
                 <div className="hidden flex-col gap-0.5 pb-1 pl-4 lg:flex">
-                  {link.children.map((child) => {
+                  {link.children.filter((child) => child.href !== "/shows").map((child) => {
                     const on = tabActive(child, pathname);
                     return (
                       <Link key={child.href} href={child.href} aria-current={on ? "page" : undefined}
@@ -198,7 +243,7 @@ function ToastStack() {
   if (!toasts.length) return null;
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex flex-col gap-2 p-3 sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-80 sm:p-0"
+      className="pointer-events-none fixed inset-x-0 bottom-14 z-40 flex flex-col gap-2 p-3 sm:inset-x-auto sm:right-4 lg:bottom-4 sm:w-80 sm:p-0"
       aria-live="polite"
     >
       {toasts.map((toast) => (
@@ -275,7 +320,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [name, setName] = useState("Curiosity Desk");
-  const [videoType, setVideoType] = useState("2d_animated");
   const [problem, setProblem] = useState("");
   const [attempt, setAttempt] = useState(0);
 
@@ -287,11 +331,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     api<{ username: string }>("/api/auth/me")
-      .then(() => api<{ name: string; default_video_type?: string }>("/api/settings"))
+      .then(() => api<{ name: string }>("/api/settings"))
       .then((settings) => {
         if (cancelled) return;
         setName(settings.name);
-        if (settings.default_video_type) setVideoType(settings.default_video_type);
         setProblem("");
         setReady(true);
       })
@@ -332,17 +375,27 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <WebSocketProvider>
-      <StudioFrame name={name} videoType={videoType}>
+      <StudioFrame name={name}>
         {children}
       </StudioFrame>
     </WebSocketProvider>
   );
 }
 
-function StudioFrame({ name, videoType, children }: { name: string; videoType: string; children: React.ReactNode }) {
+function StudioFrame({ name, children }: { name: string; children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const badge = useInboxCount();
+  const [shows, setShows] = useState<ShowSummary[]>([]);
+  // Refreshed when the inbox count moves (a video finished or was decided) and when a show is edited.
+  const loadShows = useCallback(() => {
+    getShows().then((rows) => setShows(rows.filter((row) => row.status === "active" && row.id !== "other"))).catch(() => {});
+  }, []);
+  useEffect(() => {
+    loadShows();
+    window.addEventListener(SHOWS_CHANGED, loadShows);
+    return () => window.removeEventListener(SHOWS_CHANGED, loadShows);
+  }, [loadShows, badge.count]);
 
   return (
     <InboxBadgeContext.Provider value={badge}>
@@ -351,9 +404,6 @@ function StudioFrame({ name, videoType, children }: { name: string; videoType: s
           <div className="mr-2 shrink-0 lg:mb-6 lg:mr-0">
             <p className="hidden text-[11px] uppercase tracking-[0.22em] text-[#d7cbb8] lg:block">AI Media Factory</p>
             <p className="font-display text-lg leading-none text-[#f6f1e6] lg:text-3xl">{name}</p>
-            <p className="mt-2 hidden rounded-full bg-white/10 px-2.5 py-0.5 text-[11px] text-[#e7dcc8] lg:inline-block">
-              Default: {VIDEO_TYPE_LABELS[videoType] || videoType}
-            </p>
           </div>
 
           <Link
@@ -365,7 +415,7 @@ function StudioFrame({ name, videoType, children }: { name: string; videoType: s
           </Link>
 
           {NAV_GROUPS.map((group) => (
-            <NavGroup key={group.title || "inbox"} title={group.title} links={group.links} pathname={pathname} inboxCount={badge.count} />
+            <NavGroup key={group.title || "inbox"} title={group.title} links={group.links} pathname={pathname} inboxCount={badge.count} shows={shows} />
           ))}
 
           <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0 lg:mt-auto lg:flex-col lg:items-stretch lg:pt-6">
@@ -383,8 +433,9 @@ function StudioFrame({ name, videoType, children }: { name: string; videoType: s
             </button>
           </div>
         </aside>
-        <main className="mx-auto w-full max-w-6xl px-4 py-6 pb-24 sm:px-8 sm:py-8">{children}</main>
+        <main className="mx-auto w-full min-w-0 max-w-6xl px-4 py-6 pb-24 sm:px-8 sm:pt-8">{children}</main>
       </div>
+      <PhoneNav pathname={pathname} inboxCount={badge.count} />
       <ToastStack />
     </InboxBadgeContext.Provider>
   );
@@ -405,7 +456,7 @@ export function PageHeader({
     <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
       <div>
         <p className="text-xs uppercase tracking-[0.18em] text-muted">{kicker}</p>
-        <h1 className="font-display text-4xl leading-tight sm:text-5xl">{title}</h1>
+        <h1 className="pt-1 font-display text-4xl leading-snug sm:text-5xl sm:leading-snug">{title}</h1>
         {subtitle ? <p className="mt-1 max-w-2xl text-sm text-muted">{subtitle}</p> : null}
       </div>
       {action ? <div className="flex flex-wrap items-center gap-2">{action}</div> : null}

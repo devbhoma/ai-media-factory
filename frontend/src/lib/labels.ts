@@ -145,3 +145,9 @@ export function relativeTime(iso: string | null | undefined): string {
   if (text === "moments") return diff >= 0 ? "now" : "just now";
   return diff >= 0 ? `in ${text}` : `${text} ago`;
 }
+
+/** A raw provider error as one plain sentence, where we know what it means. */
+export function plainError(text: string): string {
+  if (/prepayment credits are depleted|Gemini[^.]*\(402\)/i.test(text)) return "Gemini has no credit left, so the pictures could not be made. Retry to draw them again.";
+  return text;
+}

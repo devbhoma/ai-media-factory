@@ -459,7 +459,7 @@ export default function ScriptEditorPage() {
               Planned: {totalSeconds.toFixed(1)}s · {payload.scenes.length} scenes
             </StatusBadge>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <label className="block text-sm">
               Video type
               <select
@@ -586,7 +586,7 @@ export default function ScriptEditorPage() {
           </div>
 
           {cfg.show_subtitles && cfg.subtitle_style ? (
-            <div className="grid gap-3 rounded-2xl border border-line bg-card/50 p-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="grid grid-cols-1 gap-3 rounded-2xl border border-line bg-card/50 p-3 sm:grid-cols-2 lg:grid-cols-5">
               <label className="block text-xs">
                 Subtitle font
                 <select
@@ -653,7 +653,7 @@ export default function ScriptEditorPage() {
           ) : null}
 
           {cfg.show_title && cfg.title_style ? (
-            <div className="grid gap-3 rounded-2xl border border-line bg-card/50 p-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 rounded-2xl border border-line bg-card/50 p-3 sm:grid-cols-2 lg:grid-cols-4">
               <label className="block text-xs lg:col-span-2">
                 On-video title text (defaults to episode title)
                 <input
@@ -696,12 +696,12 @@ export default function ScriptEditorPage() {
         </section>
 
         {/* 3. Original Cast & Story Environments */}
-        <section className="grid gap-5 lg:grid-cols-2">
+        <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <div className="desk-card space-y-3 p-5">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-2xl">Original characters ({characters.length})</h2>
-                <p className="text-xs text-muted">Consistent cast generated for this topic — customize outfits, rigs, and colors.</p>
+                <p className="text-xs text-muted">Consistent cast generated for this idea — customize outfits, rigs, and colors.</p>
               </div>
               {!locked ? <GhostButton onClick={addCharacter}>+ Add</GhostButton> : null}
             </div>
@@ -710,7 +710,7 @@ export default function ScriptEditorPage() {
             ) : (
               <div className="space-y-2.5">
                 {characters.map((char, cIdx) => (
-                  <div key={char.id} className="grid gap-2 rounded-2xl border border-line bg-card/50 p-3 text-xs sm:grid-cols-4">
+                  <div key={char.id} className="grid grid-cols-1 gap-2 rounded-2xl border border-line bg-card/50 p-3 text-xs sm:grid-cols-4">
                     <label className="sm:col-span-2">
                       Name
                       <input
@@ -768,7 +768,7 @@ export default function ScriptEditorPage() {
             ) : (
               <div className="space-y-2.5">
                 {backgrounds.map((bg, bIdx) => (
-                  <div key={bg.id} className="grid gap-2 rounded-2xl border border-line bg-card/50 p-3 text-xs sm:grid-cols-3">
+                  <div key={bg.id} className="grid grid-cols-1 gap-2 rounded-2xl border border-line bg-card/50 p-3 text-xs sm:grid-cols-3">
                     <label>
                       Setting
                       <select
@@ -824,7 +824,7 @@ export default function ScriptEditorPage() {
         {/* 4. Story Arc, Metadata & Scene-by-Scene Animation Storyboard */}
         <section className="desk-card space-y-4 p-5">
           <h2 className="font-display text-2xl">Story, narration &amp; animated scenes</h2>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block text-sm">
               Title
               <input className="field mt-1" disabled={locked} value={payload.title} onChange={(e) => update("title", e.target.value)} />
@@ -836,7 +836,7 @@ export default function ScriptEditorPage() {
           </div>
 
           {payload.story_arc ? (
-            <div className="grid gap-2 rounded-2xl border border-line bg-card/40 p-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-2 rounded-2xl border border-line bg-card/40 p-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
               <div><p className="font-semibold uppercase text-muted">Introduction</p><p className="mt-1">{payload.story_arc.introduction}</p></div>
               <div><p className="font-semibold uppercase text-muted">Development</p><p className="mt-1">{payload.story_arc.development}</p></div>
               <div><p className="font-semibold uppercase text-muted">Climax</p><p className="mt-1">{payload.story_arc.climax}</p></div>
@@ -896,7 +896,7 @@ export default function ScriptEditorPage() {
                     />
                   </label>
 
-                  <div className="mt-2 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
                     <label>
                       Engine
                       <select
@@ -975,7 +975,7 @@ export default function ScriptEditorPage() {
                     <div className="mt-3 space-y-1.5 rounded-xl border border-line/80 bg-card/40 p-2.5">
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Animated character actions</p>
                       {scene.actors.map((actor, aIdx) => (
-                        <div key={aIdx} className="grid gap-2 text-xs sm:grid-cols-4">
+                        <div key={aIdx} className="grid grid-cols-1 gap-2 text-xs sm:grid-cols-4">
                           <select
                             className="field py-1.5 text-xs"
                             disabled={locked}

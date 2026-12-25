@@ -7,7 +7,7 @@ import { pathLabel } from "@/components/content";
 import { api, AutomationPlan, AutomationRun, AutomationSettingsView, ChannelAutomation, FactCheckMode, PublishPrivacy } from "@/lib/api";
 import { useAutomationUpdates } from "@/lib/realtime";
 
-import { ChannelTabs } from "@/components/ChannelTabs";
+import { SettingsTabs } from "@/components/ChannelTabs";
 const FACT_CHECK_MODES: Array<{ value: FactCheckMode; label: string; hint: string }> = [
   { value: "llm", label: "AI checks, I review doubts", hint: "A second AI pass checks every claim. Only videos with doubtful claims wait for you." },
   { value: "review", label: "I review every fact", hint: "Any video that states facts waits in the Inbox until you approve it." },
@@ -117,11 +117,11 @@ export default function AutomationPage() {
 
   return (
     <div>
-      <ChannelTabs />
+      <SettingsTabs />
       <PageHeader
-        kicker="Setup"
+        kicker="Settings"
         title="Autopilot"
-        subtitle="Researches topics, writes stories and scripts, renders videos and, if you allow it, publishes them. Everything it can't decide lands in your Inbox."
+        subtitle="Finds ideas, writes stories and scripts, renders videos and, if you allow it, publishes them. Everything it can't decide lands in your Inbox."
         action={<PrimaryButton onClick={runNow} disabled={active}>{active ? "Running…" : "Run now"}</PrimaryButton>}
       />
       {error ? <Banner tone="bad">{error}</Banner> : null}
@@ -134,7 +134,7 @@ export default function AutomationPage() {
         <Tile label="Spend this month" value={`$${view.month_spend_usd.toFixed(2)}${draft.monthly_budget_usd ? ` / $${draft.monthly_budget_usd}` : ""}`} />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[1.1fr_1fr]">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1.1fr_1fr]">
         <div className="space-y-4">
           <section className="desk-card space-y-4 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -144,7 +144,7 @@ export default function AutomationPage() {
               </div>
               <Switch checked={draft.enabled} onChange={(v) => set("enabled", v)} label={draft.enabled ? "On" : "Off"} />
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <label className="block text-sm">
                 Daily run (IST)
                 <select className="field mt-1" value={draft.run_hour_ist} onChange={(e) => set("run_hour_ist", Number(e.target.value))}>
@@ -158,7 +158,7 @@ export default function AutomationPage() {
                 <Toggle checked={draft.research_first} onChange={(v) => set("research_first", v)}
                   label="Research trends first" hint="Scan feeds at the start of the run if today's research hasn't happened yet." />
                 <Toggle checked={draft.catalog_fallback} onChange={(v) => set("catalog_fallback", v)}
-                  label="Fall back to evergreen topics" hint="When research finds too few strong topics, use the catalog backlog." />
+                  label="Fall back to evergreen ideas" hint="When research finds too few strong ideas, use the catalog backlog." />
               </div>
             </div>
           </section>
@@ -175,7 +175,7 @@ export default function AutomationPage() {
               </div>
               <Switch checked={draft.auto_publish} onChange={(v) => set("auto_publish", v)} label={draft.auto_publish ? "Auto-publish on" : "Auto-publish off"} />
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <label className="block text-sm">
                 Default visibility
                 <select className="field mt-1" value={draft.publish_privacy} onChange={(e) => set("publish_privacy", e.target.value as PublishPrivacy)}>
@@ -212,7 +212,7 @@ export default function AutomationPage() {
             </div>
             <fieldset>
               <legend className="text-sm">Fact check</legend>
-              <div className="mt-1 grid gap-2 sm:grid-cols-3">
+              <div className="mt-1 grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {FACT_CHECK_MODES.map((mode) => (
                   <label key={mode.value}
                     className={`cursor-pointer rounded-2xl border p-3 text-sm transition ${draft.fact_check === mode.value ? "border-accent bg-accent/10" : "border-line bg-white/60 hover:border-ink/40"}`}>
@@ -230,7 +230,7 @@ export default function AutomationPage() {
 
           <section className="desk-card space-y-4 p-5">
             <h2 className="font-display text-2xl">Limits</h2>
-            <fieldset className="grid gap-4 sm:grid-cols-3">
+            <fieldset className="grid grid-cols-1 gap-4 sm:grid-cols-3">
               {number("max_scripts_per_run", "Scripts per run", 0, 50, "Drafted each run. 0 = none.")}
               {number("max_renders_per_run", "Renders per run", 0, 20, "Videos rendered each run.")}
               {number("monthly_budget_usd", "Monthly AI budget (USD)", 0, 100000, "Stops spending once reached. 0 = no budget.", 0.5)}
@@ -239,25 +239,25 @@ export default function AutomationPage() {
 
           <details className="desk-card group p-5">
             <summary className="cursor-pointer list-none font-display text-2xl">
-              Advanced <span className="font-sans text-xs text-muted group-open:hidden">(topics, stories, approvals, daily caps)</span>
+              Advanced <span className="font-sans text-xs text-muted group-open:hidden">(ideas, stories, approvals, daily caps)</span>
             </summary>
             <div className="mt-4 space-y-5">
-              <fieldset className="grid gap-4 sm:grid-cols-2">
-                {number("max_topics_per_run", "Topics per run", 1, 30, "How many topics get new stories each day.")}
+              <fieldset className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {number("max_topics_per_run", "Ideas per run", 1, 30, "How many ideas get new stories each day.")}
                 {number("daily_story_cap", "Daily story cap", 0, 200, "All story generation, manual included. 0 = no cap.")}
                 {number("max_pending_stories", "Max backlog", 1, 500, "Pause generation while this many stories wait for review or scripting.")}
                 <label className="block text-sm">
                   Exploration share: {Math.round(draft.explore_ratio * 100)}%
                   <input type="range" min={0} max={1} step={0.05} className="mt-3 w-full" value={draft.explore_ratio}
                     onChange={(e) => set("explore_ratio", Number(e.target.value))} />
-                  <span className="text-xs text-muted">Slots reserved for topics without results yet, so new ideas get a chance.</span>
+                  <span className="text-xs text-muted">Slots reserved for ideas without results yet, so new ideas get a chance.</span>
                 </label>
               </fieldset>
 
               <fieldset className="space-y-3 border-t border-line pt-4">
                 <legend className="font-display text-xl">Hands-off steps</legend>
                 <Toggle checked={draft.auto_accept_topics} onChange={(v) => set("auto_accept_topics", v)}
-                  label="Accept strong research topics automatically" hint={`Trend score ≥ ${draft.auto_accept_min_score}. They join automation with default settings.`}>
+                  label="Accept strong researched ideas automatically" hint={`Trend score ≥ ${draft.auto_accept_min_score}. They join automation with default settings.`}>
                   {draft.auto_accept_topics ? (
                     <input type="number" min={0} max={100} className="field mt-1 w-24 py-1.5" value={draft.auto_accept_min_score}
                       onChange={(e) => set("auto_accept_min_score", Number(e.target.value))} />
@@ -267,16 +267,16 @@ export default function AutomationPage() {
                   Auto-approve threshold (predicted score)
                   <input type="number" min={0} max={100} className="field mt-1 w-24 py-1.5" value={draft.auto_approve_min_score}
                     onChange={(e) => set("auto_approve_min_score", Number(e.target.value))} />
-                  <p className="text-xs text-muted">Only for topics that don&apos;t require approval. Flagged stories are never auto-approved.</p>
+                  <p className="text-xs text-muted">Only for ideas that don&apos;t require approval. Flagged stories are never auto-approved.</p>
                 </div>
                 <Toggle checked={draft.auto_script} onChange={(v) => set("auto_script", v)}
-                  label="Draft scripts for approved stories" hint="Only for topics that also allow auto-script, within the script caps." />
+                  label="Draft scripts for approved stories" hint="Only for ideas that also allow auto-script, within the script caps." />
                 <Toggle checked={draft.auto_produce} onChange={(v) => set("auto_produce", v)}
                   label="Approve scripts and render automatically"
                   hint="Needs script approval switched off below. Videos still stop for review unless auto-publish is on." />
               </fieldset>
 
-              <fieldset className="grid gap-4 border-t border-line pt-4 sm:grid-cols-3">
+              <fieldset className="grid grid-cols-1 gap-4 border-t border-line pt-4 sm:grid-cols-3">
                 <label className="block text-sm">
                   Daily script cap
                   <input type="number" min={1} max={20} className="field mt-1" value={caps.daily_script_cap}
@@ -295,7 +295,7 @@ export default function AutomationPage() {
             </div>
           </details>
 
-          <div className="sticky bottom-3 z-10 flex justify-end">
+          <div className="sticky bottom-16 lg:bottom-3 z-10 flex justify-end">
             <PrimaryButton onClick={save} disabled={saving} className="px-6 py-3 shadow-desk">{saving ? "Saving…" : "Save autopilot settings"}</PrimaryButton>
           </div>
         </div>
@@ -312,7 +312,7 @@ export default function AutomationPage() {
             {plan?.notes.map((note) => <Banner key={note}>{note}</Banner>)}
             {plan && plan.selected.length === 0 ? (
               <p className="mt-3 text-sm text-muted">
-                Nothing to generate. Switch on automation for some <Link className="underline" href="/topics?automated=false">topics</Link>, or wait for caps to reset.
+                Nothing to generate. Switch on automation for some <Link className="underline" href="/topics?automated=false">ideas</Link>, or wait for caps to reset.
               </p>
             ) : null}
             <ul className="mt-3 space-y-2">
@@ -334,7 +334,7 @@ export default function AutomationPage() {
             </ul>
             {plan && plan.candidates.length > plan.selected.length ? (
               <details className="mt-3 text-xs text-muted">
-                <summary className="cursor-pointer">{plan.candidates.length - plan.selected.length} other eligible topics</summary>
+                <summary className="cursor-pointer">{plan.candidates.length - plan.selected.length} other eligible ideas</summary>
                 <ul className="mt-1 space-y-0.5">
                   {plan.candidates.filter((c) => !plan.selected.some((s) => s.topic_id === c.topic_id)).map((item) => (
                     <li key={item.topic_id}>{item.title} · score {item.score.toFixed(2)} · {item.bucket}</li>
@@ -360,7 +360,7 @@ export default function AutomationPage() {
                     <p className="mt-1 text-xs text-muted">
                       {run.summary.stories_created ?? 0} stories · {run.summary.stories_approved?.length ?? 0} auto-approved ·{" "}
                       {run.summary.scripts_drafted?.length ?? 0} scripts · {run.summary.renders_started?.length ?? 0} renders ·{" "}
-                      {run.summary.topics_accepted?.length ? `${run.summary.topics_accepted.length} topics accepted · ` : ""}
+                      {run.summary.topics_accepted?.length ? `${run.summary.topics_accepted.length} ideas accepted · ` : ""}
                       ${(run.summary.cost_usd ?? 0).toFixed(4)}
                     </p>
                   ) : null}

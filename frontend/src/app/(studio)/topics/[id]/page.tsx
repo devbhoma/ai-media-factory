@@ -63,7 +63,7 @@ type TopicAnalytics = {
 
 export default function TopicDetailPage() {
   return (
-    <Suspense fallback={<p className="text-muted">Loading topic…</p>}>
+    <Suspense fallback={<p className="text-muted">Loading idea…</p>}>
       <TopicDetail />
     </Suspense>
   );
@@ -159,12 +159,12 @@ function TopicDetail() {
       await api(`/api/topics/${id}/${action}`, { method: "POST" });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not update the topic");
+      setError(err instanceof Error ? err.message : "Could not update the idea");
     }
   }
 
   if (!topic) {
-    return error ? <Banner tone="bad">{error}</Banner> : <p className="text-muted">Loading topic…</p>;
+    return error ? <Banner tone="bad">{error}</Banner> : <p className="text-muted">Loading idea…</p>;
   }
 
   const running = run && (run.status === "queued" || run.status === "running");
@@ -172,22 +172,19 @@ function TopicDetail() {
 
   return (
     <div>
-      <p className="mb-2 text-sm">
-        <Link className="text-muted underline" href="/topics">← Topics</Link>
-      </p>
       <EpisodeRail kind="topic" id={id} active="idea" />
       <PageHeader
-        kicker={pathLabel(topic.category_path)}
+        kicker="Idea"
         title={topic.title}
         subtitle={topic.description || topic.angle}
         action={
           topic.status === "new" ? (
             <>
               <GhostButton onClick={() => setStatus("dismiss")}>Dismiss</GhostButton>
-              <PrimaryButton onClick={() => setStatus("accept")}>Accept topic</PrimaryButton>
+              <PrimaryButton onClick={() => setStatus("accept")}>Accept idea</PrimaryButton>
             </>
           ) : topic.status === "dismissed" ? (
-            <PrimaryButton onClick={() => setStatus("accept")}>Accept topic</PrimaryButton>
+            <PrimaryButton onClick={() => setStatus("accept")}>Accept idea</PrimaryButton>
           ) : null
         }
       />
@@ -217,12 +214,12 @@ function TopicDetail() {
             </div>
           ) : (
             <p className="w-full text-xs text-muted">
-              Each new story is checked against every story under this topic and similar titles across the channel; near-duplicates are skipped automatically.
+              Each new story is checked against every story under this idea and similar titles across the channel; near-duplicates are skipped automatically.
             </p>
           )}
         </section>
       ) : (
-        <Banner>Accept this topic to generate stories from it.</Banner>
+        <Banner>Accept this idea to generate stories from it.</Banner>
       )}
 
       <Tabs tabs={TABS} value={tab} onChange={switchTab} />
@@ -234,7 +231,7 @@ function TopicDetail() {
           <StoryList key={storiesVersion} topicId={topic.id} onChanged={() => load().catch(() => {})} />
         </div>
       ) : null}
-      {tab === "configuration" ? <ConfigurationTab topic={topic} onSaved={(next) => { setTopic(next); setMessage("Topic saved."); }} /> : null}
+      {tab === "configuration" ? <ConfigurationTab topic={topic} onSaved={(next) => { setTopic(next); setMessage("Idea saved."); }} /> : null}
       {tab === "history" ? <HistoryTab topicId={topic.id} /> : null}
       {tab === "analytics" ? <AnalyticsTab topicId={topic.id} /> : null}
       {tab === "automation" ? <AutomationTab topic={topic} onSaved={(next) => { setTopic(next); setMessage("Automation saved."); }} /> : null}
@@ -248,7 +245,7 @@ function OverviewTab({ topic, onOpenStories }: { topic: Topic; onOpenStories: ()
   const options = useContentOptions();
   const stats = topic.stats || {};
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
       <section className="desk-card p-5 lg:col-span-2">
         <h2 className="font-display text-2xl">Pipeline</h2>
         <div className="mt-3 grid grid-cols-3 gap-3 sm:grid-cols-6">
@@ -266,7 +263,7 @@ function OverviewTab({ topic, onOpenStories }: { topic: Topic; onOpenStories: ()
             </button>
           ))}
         </div>
-        <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2">
+        <dl className="mt-5 grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
           <div>
             <dt className="text-xs uppercase tracking-wide text-muted">Category</dt>
             <dd>{pathLabel(topic.category_path)}</dd>
@@ -280,7 +277,7 @@ function OverviewTab({ topic, onOpenStories }: { topic: Topic; onOpenStories: ()
             <dd>{topic.template_name || "–"}</dd>
           </div>
           <div>
-            <dt className="text-xs uppercase tracking-wide text-muted">Topic preferences</dt>
+            <dt className="text-xs uppercase tracking-wide text-muted">Idea preferences</dt>
             <dd><ConfigSummary config={topic.config || {}} options={options} /></dd>
           </div>
           <div>
@@ -363,7 +360,7 @@ function ManualStoryForm({ topicId, onCreated }: { topicId: string; onCreated: (
         onChange={(e) => setForm({ ...form, hook: e.target.value })} />
       <textarea className="field min-h-[70px]" placeholder="Summary" value={form.summary}
         onChange={(e) => setForm({ ...form, summary: e.target.value })} />
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <input className="field" placeholder="Conflict" value={form.conflict} onChange={(e) => setForm({ ...form, conflict: e.target.value })} />
         <input className="field" placeholder="Ending / twist" value={form.ending} onChange={(e) => setForm({ ...form, ending: e.target.value })} />
       </div>
@@ -448,8 +445,8 @@ function ConfigurationTab({ topic, onSaved }: { topic: Topic; onSaved: (topic: T
     <div className="space-y-4">
       {error ? <Banner tone="bad">{error}</Banner> : null}
       <section className="desk-card space-y-3 p-5">
-        <h2 className="font-display text-2xl">Topic</h2>
-        <div className="grid gap-3 lg:grid-cols-2">
+        <h2 className="font-display text-2xl">Idea</h2>
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           <label className="block text-sm">
             Title
             <input className="field mt-1" value={title} onChange={(e) => setTitle(e.target.value)} />
@@ -463,7 +460,7 @@ function ConfigurationTab({ topic, onSaved }: { topic: Topic; onSaved: (topic: T
           Description
           <textarea className="field mt-1 min-h-[80px]" value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
-        <div className="grid gap-3 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           <label className="block text-sm">
             Keywords
             <input className="field mt-1" value={keywords} onChange={(e) => setKeywords(e.target.value)} placeholder="comma separated" />
@@ -503,7 +500,7 @@ function ConfigurationTab({ topic, onSaved }: { topic: Topic; onSaved: (topic: T
         <section className="desk-card p-5">
           <h2 className="font-display text-xl">Effective settings for new stories</h2>
           <p className="text-xs text-muted">As last saved. Each value shows the layer it came from.</p>
-          <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          <dl className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
             {Object.entries(resolved.config).map(([key, value]) => (
               <div key={key} className="rounded-xl bg-black/[0.03] px-3 py-2">
                 <dt className="text-[11px] uppercase tracking-wide text-muted">{key.replace(/_/g, " ")}</dt>
@@ -596,7 +593,7 @@ function AnalyticsTab({ topicId }: { topicId: string }) {
       <section className="desk-card p-5">
         <h2 className="font-display text-2xl">Actual results</h2>
         {data.topic ? (
-          <div className="mt-3 grid gap-3 sm:grid-cols-4">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-4">
             <Metric label="Videos" value={data.topic.videos} />
             <Metric label="Avg views" value={Math.round(data.topic.metrics.avg_views || 0).toLocaleString()}
               hint={base ? `${((data.topic.metrics.avg_views || 0) / base).toFixed(2)}× channel average` : undefined} />
@@ -677,13 +674,13 @@ function AutomationTab({ topic, onSaved }: { topic: Topic; onSaved: (topic: Topi
         Include in daily automation
       </label>
       <p className="text-sm text-muted">
-        The daily planner ranks automated topics by actual performance, trend score and freshness, keeps some slots for untested topics, and respects the
+        The daily planner ranks automated ideas by actual performance, trend score and freshness, keeps some slots for untested ideas, and respects the
         channel caps on the <Link className="underline" href="/automation">Automation</Link> page.
       </p>
-      <div className="grid gap-4 sm:grid-cols-3">
-        {num("stories_per_run", "Stories per run", 1, 10, "Generated when the planner picks this topic.")}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        {num("stories_per_run", "Stories per run", 1, 10, "Generated when the planner picks this idea.")}
         {num("max_stories_per_day", "Max stories per day", 1, 20, "Across manual and automatic runs.")}
-        {num("frequency_days", "Run every N days", 1, 30, "Skip the topic until this many days pass.")}
+        {num("frequency_days", "Run every N days", 1, 30, "Skip the idea until this many days pass.")}
       </div>
       <div className="space-y-2 text-sm">
         <label className="flex items-center gap-2">

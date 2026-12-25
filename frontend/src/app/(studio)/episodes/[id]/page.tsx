@@ -18,7 +18,7 @@ type ScriptInfo = { id: string; status: string; title: string; updated_at: strin
 
 const CHECKS: Record<string, string> = {
   hook_fast: "Hook in 2 seconds", places_ok: "At most two places", one_lesson: "One lesson", kid_safe: "Safe for kids",
-  drawable: "Can be drawn", on_cast: "Uses the cast", original: "Original", on_brief: "Follows the topic",
+  drawable: "Can be drawn", on_cast: "Uses the cast", original: "Original", on_brief: "Follows the idea",
 };
 
 function stageFor(story: Story): Stage {
@@ -84,8 +84,7 @@ export default function EpisodePage() {
   return (
     <div>
       <EpisodeRail kind="story" id={id} active="story" />
-      <PageHeader kicker={topic?.title ? `Episode · ${topic.title}` : "Episode"} title={story.title}
-        action={<Link className="rounded-full border border-line px-3 py-1.5 text-xs" href="/episodes">← All episodes</Link>} />
+      <PageHeader kicker={topic?.title ? `Episode · ${topic.title}` : "Episode"} title={story.title} />
       {error ? <Banner tone="bad">{error}</Banner> : null}
       {message ? <Banner tone="good">{message}</Banner> : null}
       <Tabs<Stage>
@@ -100,7 +99,7 @@ export default function EpisodePage() {
           {topic?.angle ? <p>{topic.angle}</p> : null}
           {topic?.description ? <p className="text-muted">{topic.description}</p> : null}
           {topic?.keywords?.length ? <p className="text-xs text-muted">Search phrases: {topic.keywords.join(", ")}</p> : null}
-          <Link className="inline-block text-sm underline" href={`/topics/${story.topic_id}`}>Open the topic (all its stories)</Link>
+          <Link className="inline-block text-sm underline" href={`/topics/${story.topic_id}`}>Open the idea (all its stories)</Link>
         </section>
       ) : null}
 

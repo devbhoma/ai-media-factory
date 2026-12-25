@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PublishTabs } from "@/components/ChannelTabs";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
 import { Tabs } from "@/components/content";
@@ -132,10 +133,11 @@ export default function AnalyticsPage() {
 
   return (
     <div>
+      <PublishTabs />
       <PageHeader
-        kicker="Learning"
-        title="Analytics"
-        subtitle="Measured YouTube results, broken down by category, topic, story and production choices. Predictions are never mixed in."
+        kicker="Publishing"
+        title="Results"
+        subtitle="Measured YouTube results, broken down by idea, story and production choices. Predictions are never mixed in."
         action={
           <>
             <GhostButton onClick={refresh}>Recompute</GhostButton>
@@ -160,7 +162,7 @@ export default function AnalyticsPage() {
 
       <GrowthCard />
 
-      <div className="mb-4 grid gap-3 sm:grid-cols-4">
+      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-4">
         <Tile label="Videos with data" value={fmt(baseline?.videos)} />
         <Tile label="Channel avg views" value={fmt(baseline?.avg_views)} />
         <Tile label="Avg viewed" value={fmt(baseline?.avg_view_percentage, "pct")} />
@@ -181,7 +183,7 @@ export default function AnalyticsPage() {
             {actual.length === 0 ? (
               <p className="desk-card p-4 text-sm text-muted">Not enough published videos yet. Insights appear once categories and styles have results to compare.</p>
             ) : null}
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               {actual.map((item) => (
                 <article key={item.id} className="desk-card p-4">
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -196,7 +198,7 @@ export default function AnalyticsPage() {
                     {item.evidence.avg_view_percentage != null ? ` · ${fmt(item.evidence.avg_view_percentage, "pct")} viewed` : ""}
                   </p>
                   {item.dimension === "topic" ? (
-                    <Link className="mt-1 inline-block text-xs underline" href={`/topics/${item.key}`}>Open topic</Link>
+                    <Link className="mt-1 inline-block text-xs underline" href={`/topics/${item.key}`}>Open the idea</Link>
                   ) : null}
                 </article>
               ))}
@@ -207,7 +209,7 @@ export default function AnalyticsPage() {
             <section>
               <h2 className="font-display text-2xl">Worth testing</h2>
               <p className="mb-2 text-xs text-muted">Exploration ideas: options you haven&apos;t published yet. No evidence either way.</p>
-              <div className="grid gap-3 md:grid-cols-3">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                 {experiments.map((item) => (
                   <article key={item.id} className="rounded-2xl border border-dashed border-ink/25 p-4">
                     <StatusBadge>Exploration</StatusBadge>

@@ -113,7 +113,7 @@ def build_inbox(db, channel: Channel) -> dict:
             "type": "empty_slots", "id": f"gaps:{gap['show']['id']}", "entity_id": gap["show"]["id"], "severity": "action",
             "title": f"{gap['show']['name']}: {len(gap['slots'])} slot{'s' if len(gap['slots']) != 1 else ''} with no video",
             "detail": f"{gap['rule']}. Next empty slot: {first}. Make or book a video for it.",
-            "created_at": iso(now), "link": f"/episodes?show={gap['show']['id']}", "meta": gap,
+            "created_at": iso(now), "link": f"/shows/{gap['show']['id']}", "meta": gap,
         })
 
     # Draft scripts waiting for a human.
@@ -156,7 +156,7 @@ def build_inbox(db, channel: Channel) -> dict:
     if new_topic_count and not (settings.enabled and settings.auto_accept_topics):
         items.append({
             "type": "triage_topics", "id": "topics:new", "entity_id": None, "severity": "info",
-            "title": f"{new_topic_count} new research topic(s)", "detail": "Accept the good ones; autopilot can do this for you.",
+            "title": f"{new_topic_count} new idea(s) from research", "detail": "Accept the good ones; autopilot can do this for you.",
             "created_at": iso(new_topics[0].last_seen_at) if new_topics else iso(now), "link": "/topics?status=new",
             "meta": {"topics": [{"id": str(t.id), "title": t.title, "score": t.latest_score} for t in new_topics]},
         })
