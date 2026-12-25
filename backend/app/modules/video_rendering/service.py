@@ -448,6 +448,8 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
 
             shots = cine.plan_scene_shots(scene_obj, frames / FPS, scene_index=scene_index, cast_ids=list(cast),
                                           opening=scene_index == 0)
+            if getattr(provider, "name", "") in {"local", "local_first"}:
+                cine.one_person_each(parsed.scenes, {scene_index: shots}, cast)
             if "writer" not in cine_state:
                 cine_state["writer"] = maybe_llm("shot.moments")  # None when no text model is set up
             cine.english_moments(
@@ -999,7 +1001,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             # Classic pipeline without a fixed bed: this episode's own track, else the mood library.
             bed, music_choice = _episode_music(root, ffmpeg, settings, parsed, episode, None, timeline_frames / FPS)
         _run(audio_command(ffmpeg, str(picture), str(audio), str(video), str(bed) if bed else None, timeline_frames, sfx_tracks=sfx_tracks))
-        from app.modules.video_rendering.thumbnail import drawn_thumbnail, make_thumbnail
+        from app.modules.video_rendering.thumbnail import cover_path, drawn_thumbnail, make_cover, make_thumbnail
 
         def wide_place(scene_obj, width: int, height: int) -> Path | None:
             """The scene's place for the wide thumbnail: a drawn stage is drawn again at that shape."""
@@ -1011,15 +1013,19 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             return painted_places.get(place.id) or (kept if kept.is_file() else None)
 
         font = getattr(settings, "caption_font", "") or ""
-        try:
-            drawn = drawn_thumbnail(ffmpeg, thumbnail, parsed, config,
-                                    lambda scene_obj: resolve_scene_engine(resolved_type, scene_obj.engine, scene_obj.visual_role),
-                                    wide_place, sprites=sprites, toon_heads=toon_heads(), toon_style=toon_style(), font=font)
-        except Exception:  # the video is finished: a thumbnail is never a reason to lose it
-            logger.exception("Drawing the thumbnail of episode %s failed", episode.id)
-            drawn = False
-        if not drawn:
-            make_thumbnail(ffmpeg, thumbnail, parsed.title, first_picture, font)
+        # The wide one for the portal and long videos, and the tall cover that YouTube shows for a Short.
+        for tall, path, make in ((False, thumbnail, make_thumbnail), (True, cover_path(thumbnail), make_cover)):
+            if tall and config.width >= config.height:
+                continue
+            try:
+                drawn = drawn_thumbnail(ffmpeg, path, parsed, config,
+                                        lambda scene_obj: resolve_scene_engine(resolved_type, scene_obj.engine, scene_obj.visual_role),
+                                        wide_place, sprites=sprites, toon_heads=toon_heads(), toon_style=toon_style(), font=font, tall=tall)
+            except Exception:  # the video is finished: a thumbnail is never a reason to lose it
+                logger.exception("Drawing the thumbnail of episode %s failed", episode.id)
+                drawn = False
+            if not drawn:
+                make(ffmpeg, path, parsed.title, first_picture, font)
         _report(db, episode, "quality")
         probe = probe_media(ffprobe, ffmpeg, video)
     except RenderSuperseded:
@@ -1157,6 +1163,12 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         (audio, audio_path), (video, video_path), (staged_captions, caption_path), (thumbnail, thumbnail_path)
     ):
         staged.replace(destination)
+    from app.modules.video_rendering.thumbnail import cover_path
+
+    if cover_path(thumbnail).is_file():
+        cover_path(thumbnail).replace(cover_path(thumbnail_path))
+    else:
+        cover_path(thumbnail_path).unlink(missing_ok=True)  # of an earlier render of this episode
 
     db.execute(delete(Asset).where(Asset.episode_id == episode.id))
     db.execute(delete(SceneRender).where(SceneRender.episode_id == episode.id))

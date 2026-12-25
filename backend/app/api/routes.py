@@ -50,6 +50,7 @@ from app.modules.publishing.service import (
     live_progress_for,
     publish_episode,
     save_custom_thumbnail,
+    send_thumbnail_to_youtube,
     start_publish_episode,
     update_publish_settings,
 )
@@ -638,6 +639,11 @@ async def post_episode_thumbnail(
         content_type=file.content_type,
         filename=file.filename,
     )
+
+
+@router.post("/episodes/{episode_id}/thumbnail/youtube")
+def post_thumbnail_to_youtube(episode_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    return send_thumbnail_to_youtube(db, episode_id)
 
 
 @router.get("/episodes/{episode_id}/publish/status")

@@ -74,6 +74,7 @@ def _pending(episode: Episode, jobs: dict) -> bool:
 def _episode_files(root: Path, episode: Episode) -> list[Path]:
     paths = [Path(p) for p in (episode.video_path, episode.thumbnail_path, episode.caption_path, episode.audio_path) if p]
     paths.append(root / "images" / str(episode.id))
+    paths.append(root / "thumbnails" / f"{episode.id}-short.jpg")
     return paths
 
 

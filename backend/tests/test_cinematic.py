@@ -196,3 +196,36 @@ def test_the_local_check_fails_doubles_strangers_and_things_of_another_time():
             from app.integrations.llm import LLMError
             raise LLMError("off", provider="ollama")
     assert pc.check_shot_locally(Broken(), b"x", cast, "").skipped  # never fails a render
+
+
+def test_local_pictures_show_one_person_each_and_never_a_disguise_beside_the_true_form():
+    def member(cid, name, cast_id):
+        return CharacterSpec(id=cid, name=name, rig_type="human", cast_id=cast_id)
+
+    cast = {"ram": member("ram", "Ram", "1"), "laxman": member("laxman", "Laxman", "2"),
+            "monk": member("monk", "Monk", "3"), "hanuman": member("hanuman", "Hanuman", "3")}
+    scene = _scene(lines=[{"speaker": "narrator", "text": "The monk bows to the two princes and shows his true form."},
+                          {"speaker": "hanuman", "text": "My lord, I am your servant Hanuman, take me with you!"}])
+    scene.actors = [ActorBeat(character_id=c) for c in ("ram", "laxman", "monk", "hanuman")]
+    scene.action_description = "Hanuman bows to Ram and Laxman"
+    shots = cine.plan_scene_shots(scene, 10.0, scene_index=1, cast_ids=list(cast))
+    cine.one_person_each([None, scene], {1: shots}, cast)
+    drawn = [s for s in shots if s.kind != "detail"]
+    assert all(s.alone and len(s.subjects) == 1 for s in drawn)
+    seen = {s.subjects[0] for s in drawn}
+    assert "monk" not in seen and {"ram", "hanuman"} <= seen
+    assert all(s.subjects == ["hanuman"] for s in drawn if s.speaker == "hanuman")
+    names = {cid: spec.name for cid, spec in cast.items()}
+    ram = next(s for s in drawn if s.subjects == ["ram"])
+    ram.moment = "Ram smiles at Hanuman"
+    prompt = cine.shot_prompt(scene, ram, cine.choose_bible("x", []), names, "a forest", referenced=["ram"])
+    assert "Hanuman" not in prompt and "Laxman" not in prompt and "exactly one person" in prompt
+    ram.moment = "Ram smiles kindly"
+    assert "Ram smiles kindly" in cine.shot_prompt(scene, ram, cine.choose_bible("x", []), names, "a forest")
+
+
+def test_a_picture_of_one_person_with_two_people_fails():
+    from app.modules.video_rendering import picture_check as pc
+
+    answer = {"people": ["a", "b"], "same_character_twice": False, "missing_or_changed": [], "broken_body": False, "wrong_things": []}
+    assert not pc.check_shot_locally(_Judge(**answer), b"x", [{"name": "Ram", "look": "blue prince"}], "a forest").passed

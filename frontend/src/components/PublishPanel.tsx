@@ -364,6 +364,20 @@ export function PublishPanel({
     }
   }
 
+  async function sendThumbnail() {
+    setError("");
+    setSavedNotice("");
+    setUploadingThumb(true);
+    try {
+      await api(`/api/episodes/${episodeId}/thumbnail/youtube`, { method: "POST" });
+      setSavedNotice("The thumbnail on YouTube is replaced. YouTube can take a few minutes to show it.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not replace the thumbnail on YouTube");
+    } finally {
+      setUploadingThumb(false);
+    }
+  }
+
   async function saveDraftSettings() {
     if (titleError) return;
     setSavingDraft(true);
@@ -569,6 +583,11 @@ export function PublishPanel({
               <GhostButton type="button" onClick={() => copyYoutubeUrl(youtubeUrl)}>
                 {copied ? "Copied!" : "Copy URL"}
               </GhostButton>
+              {settings.has_thumbnail ? (
+                <GhostButton type="button" disabled={uploadingThumb} onClick={() => void sendThumbnail()}>
+                  {uploadingThumb ? "Sending…" : "Send thumbnail to YouTube"}
+                </GhostButton>
+              ) : null}
             </div>
           </div>
           {status?.detail ? (

@@ -219,7 +219,8 @@ def check_shot_locally(llm, jpeg: bytes, characters: list[dict], place: str) -> 
         (data.get("broken_body") is True, 45, "a broken body"),
         (bool(items("wrong_things")), 45, "does not belong here: " + ", ".join(items("wrong_things")[:3])),
         (data.get("stray_text") is True, 35, "letters in the picture"),
-        (len(items("people")) > len(names) > 0, 20, "more people than asked for"),
+        # Beside several people a passer-by is no harm; a picture of one person must have one.
+        (len(items("people")) > len(names) > 0, 45 if len(names) == 1 else 20, "more people than asked for"),
     ):
         if bad:
             score -= points

@@ -96,6 +96,7 @@ class ShotPlan:
     speaker: str = ""
     line: str = ""
     moment: str = ""  # what this shot shows, in plain English (set by english_moments)
+    alone: bool = False  # exactly one person in the picture (see one_person_each)
 
 
 def choose_bible(seed_text: str, recent: list[dict], *, locked: dict | None = None, avoid: int = 4,
@@ -233,6 +234,34 @@ def plan_scene_shots(scene, seconds: float, *, scene_index: int, cast_ids: list[
     return shots
 
 
+def one_person_each(scenes: list, plans: dict[int, list[ShotPlan]], cast: dict) -> None:
+    """Plans pictures with one person each, taking turns through a scene. The picture model on this Mac draws one
+    person well; of several it draws one twice or swaps their faces. Whoever speaks is shown while speaking."""
+
+    for index, shots in plans.items():
+        scene = scenes[index]
+        present = list(dict.fromkeys(cid for shot in shots for cid in shot.subjects))
+        # Somebody in disguise is the same cast member twice ("monk" and "Hanuman"): the scene shows the one who speaks,
+        # else the one with the cast member's own name, so the two never stand side by side.
+        speaking = {line.speaker for line in scene.lines}
+        for cid in list(present):
+            twins = [c for c in present if c in cast and cid in cast and cast[c].cast_id and cast[c].cast_id == cast[cid].cast_id]
+            if len(twins) > 1:
+                keep = next((c for c in twins if c in speaking), twins[-1])
+                present = [c for c in present if c == keep or c not in twins]
+        if not present:
+            continue
+        shown: dict[str, int] = dict.fromkeys(present, 0)
+        for shot in shots:
+            if shot.kind == "detail":
+                continue
+            who = shot.speaker if shot.speaker in shown else min(present, key=lambda c: (shown[c], present.index(c)))
+            shown[who] += 1
+            shot.subjects, shot.alone = [who], True
+            if shot.kind == "over_shoulder":
+                shot.kind = "medium"  # looking past one person at another needs two
+
+
 # The picture model follows the first words most: each shot kind opens with how big the subject is and
 # where it sits, so cuts inside one scene look like different camera set-ups, not the same picture again.
 FRAMING = {
@@ -264,7 +293,7 @@ def english_moments(llm, scene, shots: list[ShotPlan], names: dict[str, str], *,
     if all(_latin(line) for line in lines if line):
         return 0  # already English: used as it is
     cast = ", ".join(f"{cid} = {name}" for cid, name in names.items())
-    asked = "\n".join(f"{i + 1}. [{shot.kind}] {line}" for i, (shot, line) in enumerate(zip(shots, lines)))
+    asked = "\n".join(f"{i + 1}. [{shot.kind}]{_only(shot, names)} {line}" for i, (shot, line) in enumerate(zip(shots, lines)))
     prompt = (f"Characters: {cast}.\nScene: {(scene.action_description or scene.visual_prompt or '')[:300]}\n"
               f"For each numbered shot, write one short English sentence (max 25 words) describing only what the "
               f"camera sees at that moment, using the characters' names in Latin letters. No dialogue, no quotes.\n"
@@ -285,6 +314,21 @@ def english_moments(llm, scene, shots: list[ShotPlan], names: dict[str, str], *,
             shot.moment = moment.strip()[:200]
             filled += 1
     return filled
+
+
+def _only(shot: ShotPlan, names: dict[str, str]) -> str:
+    if not shot.alone:
+        return ""
+    who = names.get(shot.subjects[0], shot.subjects[0])
+    return f" [only {who} is in the picture: describe only {who}'s pose and expression, name nobody else]"
+
+
+def _names_others(text: str, shot: ShotPlan, names: dict[str, str]) -> bool:
+    """Whether the words name somebody who is not in this picture (the picture model would draw them too)."""
+
+    own = {w for cid in shot.subjects for w in names.get(cid, cid).casefold().split()}
+    others = {w for cid, name in names.items() if cid not in shot.subjects for w in name.casefold().split()} - own
+    return any(re.search(rf"\b{re.escape(word)}\b", text.casefold()) for word in others)
 
 
 def shot_moment(scene, shot: ShotPlan) -> str:
@@ -342,6 +386,10 @@ def shot_prompt(scene, shot: ShotPlan, bible: VisualBible, names: dict[str, str]
     moment = shot_moment(scene, shot)
     if moment and not _latin(moment):
         moment = ""  # quoted Hindi (or any non-Latin script) is drawn as fake lettering: leave it out
+    if shot.alone:
+        action = ""  # it tells of the whole scene, with everybody in it
+        if _names_others(moment, shot, names):
+            moment = ""
     # Every shot restates each character's look: a name alone carries nothing, and the video's palette and
     # light would otherwise recolour them (a red car turning pink under a sunset palette).
     described = "; ".join(f"{names.get(cid, cid)} is {looks[cid]}" for cid in shot.subjects if (looks or {}).get(cid))
@@ -351,6 +399,8 @@ def shot_prompt(scene, shot: ShotPlan, bible: VisualBible, names: dict[str, str]
              f"Place: {place}" if place else "",
              f"Scene: {action}" if action else "",
              f"This exact moment: {moment[:180]}" if moment else ""]
+    if shot.alone:
+        parts.insert(1, f"{who} is alone: exactly one person in the whole picture, nobody in the background")
     if not shot.subjects and shot.kind != "detail":
         parts.append("No people in frame")
     if bible.avoid:

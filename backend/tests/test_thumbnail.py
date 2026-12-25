@@ -49,6 +49,8 @@ def test_a_drawn_video_gets_its_characters_and_not_an_empty_room(tmp_path):
     lower = (0, 300, 1280, 720)
     changed = ImageChops.difference(picture.crop(lower), empty.crop(lower)).convert("L").point(lambda v: 255 if v > 60 else 0)
     assert changed.histogram()[255] > 20_000  # people, not an empty room
+    assert thumbnail.drawn_thumbnail(get_settings().resolved_ffmpeg, out, parsed, config, lambda s: "storybook", room, toon_heads=("bean",), tall=True)
+    assert Image.open(out).size == thumbnail.TALL
     assert not thumbnail.drawn_thumbnail(get_settings().resolved_ffmpeg, out, parsed, config, lambda s: "image_to_video", room)
 
 
@@ -73,3 +75,32 @@ def test_a_wide_picture_fills_the_thumbnail(tmp_path):
     picture = Image.open(out)
     assert picture.size == (1280, 720)
     assert picture.getpixel((20, 20))[2] > 170
+
+
+def test_a_video_on_youtube_gets_the_saved_thumbnail(db, tmp_path, monkeypatch):
+    import pytest
+    from sqlalchemy import select
+
+    from app.core.errors import AppError
+    from app.models import APIUsage
+    from app.modules.publishing import service as publishing
+    from tests.test_qc_and_publish import _ready_episode
+
+    sent = []
+    monkeypatch.setattr(publishing, "load_credentials", lambda *_: "login")
+    monkeypatch.setattr(publishing, "replace_thumbnail", lambda login, video, path: sent.append((video, path)) or "Title")
+    episode, _ = _ready_episode(db, tmp_path)
+    picture = tmp_path / "t.jpg"
+    Image.new("RGB", (1280, 720)).save(picture)
+    episode.thumbnail_path = str(picture)
+    with pytest.raises(AppError) as early:
+        publishing.send_thumbnail_to_youtube(db, episode.id)
+    assert early.value.status_code == 409 and not sent
+    episode.youtube_video_id = "abc"
+    db.commit()
+    assert publishing.send_thumbnail_to_youtube(db, episode.id)["title"] == "Title"
+    assert sent == [("abc", str(picture))]
+    cover = tmp_path / "t-short.jpg"
+    Image.new("RGB", thumbnail.TALL).save(cover)
+    assert publishing.send_thumbnail_to_youtube(db, episode.id) and sent[-1] == ("abc", str(cover))  # a Short's tall cover wins
+    assert db.scalars(select(APIUsage).where(APIUsage.operation == "thumbnails.set")).first().units == 50

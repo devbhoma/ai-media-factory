@@ -77,6 +77,17 @@ def localized_body(body: dict, language: str | None, localizations: dict | None)
     return body, part
 
 
+def replace_thumbnail(credentials, video_id: str, thumbnail_path: str) -> str:
+    """Put a new thumbnail on a video that is already on YouTube. Returns the video's title there."""
+
+    youtube = build("youtube", "v3", credentials=credentials, cache_discovery=False, static_discovery=True)
+    items = youtube.videos().list(part="snippet", id=video_id).execute(num_retries=3).get("items") or []
+    if not items:
+        raise LookupError("This video is not on YouTube any more")
+    youtube.thumbnails().set(videoId=video_id, media_body=MediaFileUpload(thumbnail_path)).execute(num_retries=3)
+    return (items[0].get("snippet") or {}).get("title") or ""
+
+
 def upload_video(
     credentials,
     *,

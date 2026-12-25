@@ -15,13 +15,14 @@ from app.core.tenant import bind_channel_id
 from app.core.db import get_session, init_engine
 from app.core.errors import AppError
 from app.core.time import as_utc, iso, utcnow
-from app.integrations.youtube_publish import VALID_CATEGORY_IDS, YOUTUBE_CATEGORIES, AlreadyOnYouTube, upload_video
+from app.integrations.youtube_publish import VALID_CATEGORY_IDS, YOUTUBE_CATEGORIES, AlreadyOnYouTube, replace_thumbnail, upload_video
 from app.models import Channel, Episode, PublishingJob, Script
 from app.modules.channels.service import current_channel
 from app.modules.costs.service import record_usage
 from app.modules.ops.quota import THUMBNAIL_UNITS
 from app.modules.publishing.audience import declared_made_for_kids
 from app.modules.publishing.oauth import load_credentials
+from app.modules.video_rendering.thumbnail import for_youtube
 from app.realtime import EventType, build_event, publish_event
 
 logger = logging.getLogger(__name__)
@@ -323,6 +324,34 @@ def save_custom_thumbnail(
     return {"episode_id": str(episode.id), "has_thumbnail": True}
 
 
+def send_thumbnail_to_youtube(db, episode_id: uuid.UUID) -> dict:
+    """Replace the thumbnail of a video that is already on YouTube with the one saved here."""
+
+    channel = current_channel(db)
+    episode = db.get(Episode, episode_id)
+    if episode is None or episode.channel_id != channel.id:
+        raise AppError("Episode not found", 404)
+    if not episode.youtube_video_id:
+        raise AppError("This video is not on YouTube yet. Its thumbnail goes up with the video.", 409)
+    chosen = for_youtube(episode.thumbnail_path)
+    path = Path(chosen) if chosen else None
+    if path is None or not path.is_file():
+        raise AppError("This video has no thumbnail file here", 404)
+    if path.stat().st_size > MAX_THUMBNAIL_BYTES:
+        raise AppError("Thumbnail must be 2 MB or smaller")
+    credentials = load_credentials(db, channel.id)
+    try:
+        title = replace_thumbnail(credentials, episode.youtube_video_id, str(path))
+    except LookupError as exc:
+        raise AppError(str(exc), 404) from exc
+    except Exception as exc:
+        raise AppError(f"YouTube did not take the thumbnail: {str(exc)[:300]}", 502) from exc
+    record_usage(db, channel_id=channel.id, episode_id=episode.id, provider="youtube", operation="thumbnails.set",
+                 units=THUMBNAIL_UNITS, estimated_cost_usd=0, detail={"video_id": episode.youtube_video_id})
+    db.commit()
+    return {"episode_id": str(episode.id), "youtube_url": youtube_url_for(episode.youtube_video_id), "title": title}
+
+
 UPLOAD_STALE_MINUTES = 30
 
 
@@ -549,7 +578,7 @@ def _execute_upload(
     try:
         kwargs = {
             "video_path": episode.video_path,
-            "thumbnail_path": episode.thumbnail_path,
+            "thumbnail_path": for_youtube(episode.thumbnail_path),
             "title": metadata["title"],
             "description": metadata["description"],
             "tags": metadata["tags"],
