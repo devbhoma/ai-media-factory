@@ -122,3 +122,11 @@ def test_a_show_can_have_its_own_picture_source():
     channel = SimpleNamespace(id=1, image_provider="illustrated")
     assert picture_source(channel, SimpleNamespace(image_provider=None)) is channel
     assert picture_source(channel, SimpleNamespace(image_provider="local")).image_provider == "local"
+
+
+def test_a_leftover_from_a_stopped_render_is_not_used(fake_worker, tmp_path):
+    left = tmp_path / "a.raw.png"
+    left.write_bytes(b"old")
+    local.LocalImages(fake_worker).generate("boat", tmp_path / "a.png", (512, 512))
+    assert Image.open(tmp_path / "a.png").size == (512, 512) and not left.exists()
+    assert json.loads((tmp_path / "a.raw.png.job.json").read_text())["prompt"].startswith("boat")

@@ -193,6 +193,7 @@ class LocalImages:
 
         width, height = model_size(size, self.settings.local_image_long_side)
         raw_path = out_path.with_suffix(".raw.png")
+        raw_path.unlink(missing_ok=True)  # left by a stopped render: mflux would save beside it and the old one be used
         refs = [str(Path(r)) for r in references or [] if Path(r).is_file()]
         text = " ".join(prompt.split())[:1400]
         if refs:
