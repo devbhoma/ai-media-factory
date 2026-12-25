@@ -91,10 +91,11 @@ def line_prosody(
     if is_narrator:
         # Narration stays clear: softer emotion swings than character dialogue.
         pitch *= 0.6
+    limit = max(PITCH_LIMIT, abs(pitch_offset_pct))  # a character made deep or squeaky on purpose stays so
     style_degree = round(0.7 + 0.8 * max(0.0, min(1.0, intensity)), 2)
     return Prosody(
         rate_pct=int(round(max(-20, min(30, rate)))),
-        pitch_pct=int(round(max(-PITCH_LIMIT, min(PITCH_LIMIT, pitch)))),
+        pitch_pct=int(round(max(-limit, min(limit, pitch)))),
         style=style_override or style,
         style_degree=style_degree,
     )

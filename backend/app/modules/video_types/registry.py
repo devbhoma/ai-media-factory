@@ -78,6 +78,11 @@ REGISTRY: dict[str, FormatSpec] = {
             render_minutes=6,
         ),
         FormatSpec(
+            "block_world", "Block world (our own 3D blocks)",
+            {"default": "block_world"},
+            render_minutes=1.5,
+        ),
+        FormatSpec(
             "2d_animated", "2D character animation",
             {"default": "2d_puppet", "graphic": "motion_graphic"},
             render_minutes=6,

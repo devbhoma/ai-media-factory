@@ -14,6 +14,15 @@ from app.schemas.script import CharacterSpec
 
 NARRATOR = "narrator"
 
+# What makes a character's voice more than a voice (ffmpeg filters, applied to each finished line).
+VOICE_EFFECTS = {
+    "giant": "aecho=0.8:0.6:45:0.22,bass=g=5",
+    "deep": "bass=g=6",
+    "squeaky": "asetrate=48000*1.24,aresample=48000,atempo=0.86",
+    "villain": "aecho=0.8:0.7:28|64:0.35|0.2",
+    "ghost": "aecho=0.8:0.6:90:0.3,highpass=f=180",
+}
+
 # Pools per provider -> language -> (gender, age). Order matters: earlier entries are preferred.
 # Azure and Edge share Microsoft neural voice names. Voices that lack a speaking style ignore it.
 _MS_POOLS: dict[str, dict[tuple[str, str], list[str]]] = {
@@ -75,6 +84,7 @@ class CastVoice:
     pitch_pct: int = 0
     style: str = ""
     rate_pct: int = 0
+    effect: str = ""
 
 
 def _profile_text(spec: CharacterSpec) -> str:
@@ -124,11 +134,16 @@ def borrow_kokoro(provider: str, language: str) -> bool:
     return kokoro_available()
 
 
+def _speaks_hindi_online(voice_id: str) -> bool:
+    """Microsoft voices that can read Devanagari: Hindi's own, the multilingual ones, and Marathi and Nepali."""
+    return voice_id.startswith(("hi-IN-", "mr-IN-", "ne-NP-")) or voice_id.endswith("MultilingualNeural")
+
+
 def voice_provider_for(voice_id: str, provider: str) -> str:
     """The provider that renders this voice: a borrowed Kokoro voice is rendered by Kokoro."""
     if provider != "kokoro" and voice_id and _fits_provider(voice_id, "kokoro"):
         return "kokoro"
-    if provider == "kokoro" and voice_id.startswith("hi-IN-") and _fits_provider(voice_id, "hindi"):
+    if provider == "kokoro" and _speaks_hindi_online(voice_id) and _fits_provider(voice_id, "hindi"):
         return "hindi"
     return provider
 
@@ -137,7 +152,7 @@ def _usable(voice_id: str, provider: str, language: str) -> bool:
     if _fits_provider(voice_id, provider):
         return True
     if provider == "kokoro":
-        return voice_id.startswith("hi-IN-") and language.lower().startswith("hi")
+        return _speaks_hindi_online(voice_id) and language.lower().startswith("hi")
     return _fits_provider(voice_id, "kokoro") and borrow_kokoro(provider, language)
 
 
@@ -211,7 +226,8 @@ def cast_voices(
         lock = voice_lock(spec, provider, language)
         if spec.id in speakers and lock:
             rate = int(lock["rate"]) if lock.get("rate") is not None else _AGE_RATE.get(infer_age(spec), 0)
-            cast[spec.id] = CastVoice(spec.id, lock["voice"], int(lock.get("pitch") or 0), str(lock.get("style") or ""), rate)
+            cast[spec.id] = CastVoice(spec.id, lock["voice"], int(lock.get("pitch") or 0), str(lock.get("style") or ""), rate,
+                                      str(lock.get("effect") or ""))
             used[lock["voice"]] = used.get(lock["voice"], 0) + 1
     alternate = ["female", "male"]
     for index, spec in enumerate(characters):

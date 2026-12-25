@@ -197,7 +197,7 @@ class Person {
     if (look.headphones) { const c = plain("#30343f"); const n = box(0.62, 0.12, 0.44, c); n.position.y = 1.18; g.add(n); for (const x of [-0.3, 0.3]) { const e = box(0.14, 0.2, 0.2, plain("#ffd23f")); e.position.set(x, 1.14, 0.18); g.add(e); } }
     this.extras(add, hair, plain, W, hs);
     if (monster && !look.noHorns) { for (const s of [-1, 1]) { const h = add(0.16, 0.36, 0.16, plain("#ffe2a8"), s * 0.3, hs + 0.12, 0); h.rotation.z = -s * 0.35; } add(0.3, 0.16, 0.3, plain(look.trim), 0, hs + 0.02, 0); const b = box(0.4 * W, 0.4, 0.03, plain("#c9a5f7")); b.position.set(0, -0.02, 0.18 * W); this.body.add(b); this.pocket.visible = false; for (let i = 0; i < 4; i++) { const f = box(0.12, 0.12, 0.05, plain(look.trim)); f.position.set((i - 1.5) * 0.18, 0.24, -0.18 * W); this.body.add(f); } }
-    this.scale = look.scale || 1; g.scale.setScalar(this.scale); this.phase = rand(id.length * 7 + id.charCodeAt(0)) * 6;
+    this.base = this.scale = look.scale || 1; g.scale.setScalar(this.scale); this.phase = rand(id.length * 7 + id.charCodeAt(0)) * 6;
   }
   // Everything that makes a character its own: hair, hats, capes, wings, tails.
   extras(add, hair, plain, W, hs) {
@@ -220,8 +220,9 @@ class Person {
   }
   at(t, plan) {
     const acts = plan.actions.filter((a) => a.who === this.id && a.start <= t), g = this.root;
-    let pos = null, turn = 0; for (const a of acts) { if (a.to) { const k = a.hop ? span(t, a.start, a.end) : ease(span(t, a.start, a.end)), from = a.from || pos || a.to; pos = from.map((v, i) => mix(v, a.to[i], k)); if (a.hop) pos[1] += Math.abs(Math.sin(k * Math.PI * a.hop)) * 0.45; } if (a.turn !== undefined) turn = mix(turn, a.turn, ease(span(t, a.start, a.start + 0.25))); }
-    g.visible = !!pos; if (!pos) return;
+    let pos = null, turn = 0, size = 1; for (const a of acts) { if (a.size !== undefined) size = mix(size, a.size, a.start < 0 ? 1 : ease(span(t, a.start, a.start + 0.45))); if (a.to) { const k = a.hop ? span(t, a.start, a.end) : ease(span(t, a.start, a.end)), from = a.from || pos || a.to; pos = from.map((v, i) => mix(v, a.to[i], k)); if (a.hop) pos[1] += Math.abs(Math.sin(k * Math.PI * a.hop)) * 0.45; } if (a.turn !== undefined) turn = mix(turn, a.turn, ease(span(t, a.start, a.start + 0.25))); }
+    g.visible = !!pos; if (!pos) return; this.scale = this.base * size; g.scale.setScalar(this.scale);
+    let roll = 0; const look2 = [...acts].reverse().find((a) => a.head !== undefined && t < a.end);
     const now = acts.filter((a) => t < a.end), act = [...now].reverse().find((a) => a.do) || {}, mood = ([...now].reverse().find((a) => a.mood) || {}).mood || "happy";
     const speech = plan.speech.find((s) => s.who === this.id && s.start <= t && t < s.end); let open = 0; if (speech) open = speech.level[Math.min(speech.level.length - 1, Math.floor((t - speech.start) * plan.fps))] || 0;
     const p = this.phase, breathe = Math.sin(t * 3 + p) * 0.015, local = t - (act.start || 0);
@@ -239,11 +240,13 @@ class Person {
       case "stomp": { legs = Math.sin(t * 6) * 0.5; aL = [-2.2 + Math.sin(t * 6) * 0.3, -0.35]; aR = [-2.2 - Math.sin(t * 6) * 0.3, 0.35]; y = Math.abs(Math.sin(t * 6)) * 0.12; tilt = Math.sin(t * 6) * 0.1; break; }
       case "eat": { const k = Math.sin(t * 14) * 0.12; aR = [-1.62 + k, -0.42]; aL = [-1.3 - k, 0.3]; nod = k * 0.6; sit = act.sit ? 1 : 0; break; }
       case "hold": aR = [-1.35 + Math.sin(t * 5) * 0.08, -0.15]; aL = [-0.5, -0.25]; break;
+      case "wave": aR = [-2.7, 0.35 + Math.sin(t * 11) * 0.35]; break;
+      case "fall": { const k = ease(local / 0.35); roll = 1.5 * k; y = 0.24 * k; aL = [-0.9, -0.5]; aR = [-0.9, 0.5]; legs = Math.sin(t * 9) * 0.25 * k; break; }
       case "touch": aR = [-1.35 * ease(local / 0.3), -0.1]; lean = 0.12; break;
     }
     sit = act.sit ? 1 : 0;
-    g.position.set(pos[0], pos[1] + y * this.scale - sit * 0.42 * this.scale, pos[2]); g.rotation.set(lean, turn, 0);
-    this.body.scale.y = 1 + breathe; this.head.rotation.set(nod, act.head || 0, tilt); this.head.position.y = 1.17 + breathe;
+    g.position.set(pos[0], pos[1] + y * this.scale - sit * 0.42 * this.scale, pos[2]); g.rotation.set(lean, turn, roll);
+    this.body.scale.y = 1 + breathe; this.head.rotation.set(nod, look2 ? look2.head * ease(span(t, look2.start, look2.start + 0.25)) : 0, tilt); this.head.position.y = 1.17 + breathe;
     this.armL.rotation.set(aL[0], 0, aL[1]); this.armR.rotation.set(aR[0], 0, aR[1]);
     if (sit) { this.legL.rotation.set(-1.45, 0, -0.18); this.legR.rotation.set(-1.45, 0, 0.18); } else { this.legL.rotation.set(-legs, 0, 0); this.legR.rotation.set(legs, 0, 0); }
     if (this.tail) this.tail.rotation.z = 0.22 + Math.sin(t * 5 + p) * 0.14;
@@ -262,6 +265,26 @@ function samosa() {
   for (let i = 0; i < 7; i++) { const d = box(0.05, 0.05, 0.03, plain("#b86f1c")); const a = rand(i) * 6.28, h = (rand(i + 9) - 0.55) * 0.34; d.position.set(Math.cos(a) * 0.15, h, Math.sin(a) * 0.15); g.add(d); }
   return g;
 }
+// Small things people hold or that lie on the ground, all built from blocks.
+function thing(kind, colour) {
+  const g = new THREE.Group(), gold = plain("#ffcf3f", 0.25), wood = plain("#9a6234"), c = plain(colour || { ball: "#ffffff", balloon: "#ff5d73", gift: "#ff5d73", box: "#c98f4e", apple: "#e23b3b" }[kind] || "#ffcf3f", 0.12);
+  const b = (w, h, d, m, x = 0, y = 0, z = 0) => { const k = box(w, h, d, m); k.position.set(x, y, z); g.add(k); return k; };
+  if (kind === "ball") { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.27, 1), c); m.castShadow = true; g.add(m); for (let i = 0; i < 6; i++) { const a = i * 1.05; b(0.14, 0.14, 0.14, plain("#22222c"), Math.cos(a) * 0.2, Math.sin(i * 2.1) * 0.16, Math.sin(a) * 0.2); } }
+  else if (kind === "sword") { b(0.12, 0.9, 0.06, plain("#bff4ff", 0.3), 0, 0.5); b(0.42, 0.1, 0.12, gold, 0, 0.04); b(0.1, 0.26, 0.1, wood, 0, -0.12); }
+  else if (kind === "treasure_chest") { b(0.8, 0.4, 0.5, wood); b(0.84, 0.2, 0.54, plain("#b87a42"), 0, 0.3); b(0.16, 0.22, 0.06, gold, 0, 0.16, 0.28); for (const x of [-0.36, 0.36]) b(0.08, 0.62, 0.56, gold, x, 0.1); }
+  else if (kind === "rocket") { b(0.9, 2.2, 0.9, plain("#f4f6fb"), 0, 1.3); b(0.6, 0.5, 0.6, plain("#ff5964"), 0, 2.65); b(0.3, 0.3, 0.3, plain("#ff5964"), 0, 3.0); for (const x of [-0.6, 0.6]) b(0.3, 0.8, 0.5, plain("#ff5964"), x, 0.5); b(0.4, 0.4, 0.06, plain("#7fdcff", 0.4), 0, 1.7, 0.46); }
+  else if (kind === "gift") { b(0.5, 0.5, 0.5, c); b(0.12, 0.52, 0.52, gold); b(0.52, 0.52, 0.12, gold); b(0.3, 0.12, 0.12, gold, 0, 0.3); }
+  else if (kind === "coin") { b(0.4, 0.28, 0.08, gold); b(0.28, 0.4, 0.08, gold); b(0.1, 0.2, 0.1, plain("#fff2b0", 0.4)); }
+  else if (kind === "map") { b(0.66, 0.46, 0.04, plain("#f3e2b0")); for (let i = 0; i < 5; i++) b(0.07, 0.05, 0.05, plain("#c0392b"), -0.22 + i * 0.1, -0.1 + (i % 2) * 0.1); b(0.1, 0.1, 0.06, plain("#c0392b"), 0.26, 0.12); }
+  else if (kind === "crown") { b(0.5, 0.14, 0.5, gold); for (const x of [-0.2, 0, 0.2]) b(0.1, 0.24, 0.1, gold, x, 0.16, 0.2); }
+  else if (kind === "apple") { b(0.32, 0.3, 0.32, c); b(0.05, 0.12, 0.05, wood, 0, 0.2); b(0.14, 0.05, 0.08, plain("#4fae4a"), 0.08, 0.22); }
+  else if (kind === "key") { b(0.1, 0.5, 0.08, gold, 0, -0.06); b(0.32, 0.1, 0.08, gold, 0, 0.36); b(0.32, 0.1, 0.08, gold, 0, 0.18); b(0.1, 0.24, 0.08, gold, -0.13, 0.27); b(0.1, 0.24, 0.08, gold, 0.13, 0.27); b(0.18, 0.08, 0.08, gold, 0.1, -0.26); }
+  else if (kind === "balloon") { b(0.44, 0.52, 0.44, c, 0, 0.9); b(0.12, 0.08, 0.12, c, 0, 0.6); b(0.025, 0.6, 0.025, plain("#ffffff"), 0, 0.28); }
+  else if (kind === "star") { for (const [w, h] of [[0.6, 0.18], [0.18, 0.6], [0.38, 0.38]]) b(w, h, 0.14, gold); }
+  else if (kind === "trophy") { b(0.4, 0.36, 0.4, gold, 0, 0.3); b(0.1, 0.2, 0.1, gold, 0, 0.04); b(0.34, 0.12, 0.34, wood, 0, -0.1); for (const x of [-0.27, 0.27]) b(0.1, 0.22, 0.1, gold, x, 0.32); }
+  else { b(0.56, 0.5, 0.56, c); b(0.58, 0.08, 0.58, plain("#8a5a2c"), 0, 0.12); }
+  return g;
+}
 function sparks(scene, count) { const m = new THREE.InstancedMesh(CUBE, new THREE.MeshBasicMaterial({ toneMapped: false }), count); m.frustumCulled = false; m.count = 0; scene.add(m); return m; }
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), V = new THREE.Vector3(), SC = new THREE.Vector3(), E3 = new THREE.Euler(), COL = new THREE.Color();
 const WARM = ["#fff3a0", "#ffc93c", "#ff8c1a", "#ff4d1a"], CONF = ["#ff5d73", "#ffd23f", "#4dd4ac", "#6fa8ff", "#c084fc"];
@@ -278,6 +301,7 @@ async function main() {
   { const p = world.place; if (p.sky) scene.background.set(p.sky); if (p.fog) scene.fog.color.set(p.fog); if (p.light) sky.intensity = p.light; if (p.sun) sun.intensity = p.sun; if (p.sunColour) sun.color.set(p.sunColour); }
   const people = Object.entries(plan.characters).map(([id, look]) => { const p = new Person(id, look); scene.add(p.root); return p; }), by = Object.fromEntries(people.map((p) => [p.id, p]));
   const magic = new THREE.Group(), core = box(0.8, 0.8, 0.8, mat({ map: pattern("#7b5cff", ["#9a82ff", "#6547ea"], 21, (g) => { g.fillStyle = "#ffe566"; g.fillRect(6, 3, 4, 10); g.fillRect(3, 6, 10, 4); g.fillRect(5, 5, 6, 6); }), emissive: "#7b5cff", emissiveIntensity: 0.55 })); magic.add(core); scene.add(magic);
+  const things = (plan.things || []).map((k) => { const m = thing(k.kind, k.colour), low = new THREE.Box3().setFromObject(m).min.y; scene.add(m); return { ...k, m, low }; });
   const food = samosa(); scene.add(food); const bits = sparks(scene, 900), out = document.createElement("canvas"); out.width = W; out.height = H; const g2 = out.getContext("2d");
   const info = renderer.getContext().getExtension("WEBGL_debug_renderer_info"); const gpu = info ? renderer.getContext().getParameter(info.UNMASKED_RENDERER_WEBGL) : "";
 
@@ -298,6 +322,15 @@ async function main() {
     for (const e of list("confetti", t)) for (let i = 0; i < 170; i++) { const u = (rand(i) + (t - e.start) * 0.42) % 1; spark((rand(i + 60) - 0.5) * 7 + Math.sin(t * 2 + i) * 0.2, 5.2 - u * 6, (rand(i + 90) - 0.5) * 5, 0.075, CONF[i % 5], t * 5 + i); }
     bits.count = n; bits.instanceMatrix.needsUpdate = true; if (bits.instanceColor) bits.instanceColor.needsUpdate = true;
     const f = [...plan.effects].reverse().find((e) => e.kind === "food" && e.start <= t && t < e.end); food.visible = !!f; if (f) { const p = by[f.who], h = p.hand.localToWorld(new THREE.Vector3(0, 0.02, 0.12)); if (f.from) { const q = by[f.from].hand.localToWorld(new THREE.Vector3(0, 0.02, 0.12)), k = ease(span(t, f.start, f.start + 0.35)); h.lerpVectors(q, h, k); h.y += Math.sin(k * Math.PI) * 0.5; } food.position.copy(h); const k = (f.size || 1) * (f.pop === false ? 1 : 1 + 0.6 * Math.exp(-6 * (t - f.start)) * Math.cos(18 * (t - f.start))); food.scale.setScalar(k); food.rotation.y = t * 1.5; }
+    for (const k of things) {
+      k.m.visible = k.start <= t && t < k.end; if (!k.m.visible) continue;
+      if (k.who) { k.m.position.copy(by[k.who].hand.localToWorld(new THREE.Vector3(0, 0.05, 0.14))); k.m.rotation.set(0, Math.sin(t * 1.5) * 0.3, 0); k.m.scale.setScalar(0.9 * by[k.who].scale); continue; }
+      const u = span(t, k.from_t, k.to_t), at = k.at.map((v, i) => mix(v, k.to[i], ease(u))), moved = Math.abs(k.to[0] - k.at[0]) > 0.3; let y = 0;
+      if (k.do === "jump" || (moved && k.kind === "ball")) y = Math.abs(Math.sin(u * Math.PI * 3)) * 0.7 * (1 - u * 0.5); if (k.do === "fly" || k.do === "rise") y = u * u * 7; if (k.do === "float") y = 0.9 + Math.sin(t * 2) * 0.15; if (k.do === "fall") y = 5 * (1 - u * u);
+      k.m.position.set(at[0], at[1] + y - k.low, at[2]); k.m.rotation.set(0, k.do === "spin" || ["coin", "star", "key"].includes(k.kind) ? t * 3 : 0.35, moved && k.kind === "ball" ? -u * 9 : 0);
+      if (k.kind === "rocket" && y > 0) for (let i = 0; i < 50; i++) { const q = (rand(i) + t * 2) % 1; spark(at[0] + (rand(i + 7) - 0.5) * 0.7, y - q * 1.6, at[2] + (rand(i + 9) - 0.5) * 0.7, 0.26 * (1 - q) + 0.05, WARM[Math.min(3, Math.floor(q * 4))], i); }
+    }
+    bits.count = n; bits.instanceMatrix.needsUpdate = true; if (bits.instanceColor) bits.instanceColor.needsUpdate = true;
     const shot = plan.shots.find((s) => s.start <= t && t < s.end) || plan.shots.at(-1), k = ease(span(t, shot.start, shot.end)), pos = shot.from.map((v, i) => mix(v, (shot.to || shot.from)[i], k)), look = shot.look.map((v, i) => mix(v, (shot.lookTo || shot.look)[i], k));
     let shake = 0; for (const e of list("shake", t)) shake = Math.max(shake, (e.power || 0.12) * (1 - (t - e.start) / (e.end - e.start)));
     cam.position.set(pos[0] + Math.sin(t * 61) * shake + Math.sin(t * 0.9) * 0.03, pos[1] + Math.sin(t * 73) * shake + Math.sin(t * 1.1) * 0.03, pos[2]); cam.fov = shot.fov || 50; cam.updateProjectionMatrix(); cam.lookAt(...look);

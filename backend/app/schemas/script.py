@@ -351,6 +351,8 @@ class CharacterSpec(BaseModel):
     hair_style: HairStyle = "short"
     hair_color: str = Field(default="#2B211B", max_length=32)
     accessory: AccessoryKind = "none"
+    # Its build in the block world (skin, top, hair, style, extras, scale...: web/world.js Person); empty uses the colours above.
+    block: dict = Field(default_factory=dict)
     personality: str = Field(default="", max_length=160)
     appearance_prompt: str = Field(default="", max_length=400)
     voice: CharacterVoice | None = None
@@ -405,6 +407,8 @@ class StageBackground(BaseModel):
     description: str = Field(default="", max_length=400)
     elements: list[str] = Field(default_factory=list, max_length=12)
     labels: list[str] = Field(default_factory=list, max_length=8)
+    # Block world only: which of its places this is (block_world/director.py PLACES); "" picks from the words.
+    place: str = Field(default="", max_length=20)
 
     @model_validator(mode="before")
     @classmethod
@@ -631,6 +635,30 @@ class SfxEvent(BaseModel):
         return out
 
 
+class SceneEffect(BaseModel):
+    """Something magical in a block-world scene (block_world/director.py draws it)."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    kind: Literal["magic_block", "fire", "wind", "lightning", "burst", "dust", "hearts", "confetti", "samosa", "shake",
+                  "grow", "shrink", "normal_size"]
+    who: str = Field(default="", max_length=40)
+    at_pct: float = Field(default=0.3, ge=0.0, le=0.95)
+
+
+def _clean_effects(raw: Any) -> list[dict]:
+    """A writer's effects with unknown kinds left out, so one odd word never costs the whole script."""
+
+    known, out = set(SceneEffect.model_fields["kind"].annotation.__args__), []
+    for item in raw if isinstance(raw, list) else []:
+        item = {"kind": item} if isinstance(item, str) else item if isinstance(item, dict) else item.model_dump() if isinstance(item, SceneEffect) else {}
+        kind = str(item.get("kind") or "").strip().lower().replace(" ", "_").replace("-", "_")
+        if kind in known:
+            out.append({"kind": kind, "who": str(item.get("who") or item.get("character_id") or "").strip()[:40],
+                        "at_pct": _clamp_float(item.get("at_pct", 0.3), 0.0, 0.95, 0.3)})
+    return out[:4]
+
+
 class Scene(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -658,6 +686,7 @@ class Scene(BaseModel):
     lines: list[SpokenLine] = Field(default_factory=list, max_length=12)
     # Things the scene mentions that no engine can draw (shown in the storyboard and QC, never as boxes).
     undrawn: list[str] = Field(default_factory=list, max_length=12)
+    effects: list[SceneEffect] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="before")
     @classmethod
@@ -665,6 +694,8 @@ class Scene(BaseModel):
         if not isinstance(value, dict):
             return value
         out = dict(value)
+        if "effects" in out:
+            out["effects"] = _clean_effects(out["effects"])
         if "visual_role" not in out and len(str(out.get("visual_prompt") or "").strip()) >= 8:
             out["visual_role"] = "image"
         elif out.get("visual_role") not in _VALID_VISUAL_ROLES:

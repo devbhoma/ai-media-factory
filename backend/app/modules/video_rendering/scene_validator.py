@@ -59,7 +59,7 @@ def validate_scene_spec(
     cast = {c.id: c for c in payload.characters}
     cast_dicts = [c.model_dump() for c in payload.characters]
     bg_map = {b.id: b for b in payload.stage_backgrounds}
-    character_driven = video_type in {"2d_animated", "3d_animated", "cartoon", "hybrid"}
+    character_driven = video_type in {"2d_animated", "3d_animated", "cartoon", "hybrid", "block_world"}
 
     scene_text = f"{scene.narration}. {scene.action_description}. {scene.visual_prompt}"
     issues: list[str] = []

@@ -1,0 +1,54 @@
+slug: block_world
+version: 1
+name: "Block world adventure"
+description: "Our own 3D world of blocks: eight places, block characters with their own voices, magic effects and quick cuts. Drawn on this Mac, no pictures needed."
+tags: [comedy, adventure, 3d, dialogue, fast]
+engine: block_world
+est_render_s: 90
+spec:
+  look:
+    art_style: "bright 3D world made of blocks, block characters with big square faces, warm sunlight"
+    avoid: "text, letters, watermark, logo, any existing game or its characters"
+    palettes: ["the place's own colours"]
+    lighting: ["the place's own light"]
+    line: none
+  characters:
+    source: none
+    grammar:
+      heads: [square]
+      identity_from: [outfit, hair, headwear, accessory, skin_tone]
+      description: "block people and creatures, each with one strong shape: goggles, buns, moss, wings, horns, crown"
+    expressions: [neutral, happy, laughing, shocked, angry, sad, proud, determined]
+    min_new_per_video: 0
+  places:
+    source: procedural
+    style: "block places: village, playground, haunted castle, lava, snow, candy land, desert temple, moon"
+    depth_parallax: false
+  camera:
+    shot_mix: {wide: 0.4, medium: 0.2, close: 0.4, detail: 0.0}
+    avg_shot_s: 2.0
+    moves: [push_in, drift]
+    transitions: [cut]
+    first_change_by_s: 1.2
+  motion:
+    character: [talk, gesture, run, jump, fly, fall]
+    effects: [magic, fire, lightning, grow, shrink, shake, confetti]
+  text:
+    captions: word_pop
+    caption_position: top
+    callouts: [label_pill]
+  audio:
+    narration: true
+    voice_style: "only the characters speak, each in their own voice; there is no narrator"
+    emotion: expressive
+    music_moods: [playful]
+    sfx_density: high
+  story:
+    patterns: [magic_goes_wrong, chase_with_a_twist, little_lie_backfires, expectation_vs_reality, villain_trips_himself]
+    hooks: [trouble_already_happening, visual_contrast]
+    guidance: "A family-friendly funny adventure in the block world with 3 or 4 of the show's own characters, never all of them. The first line lands in the first second while the trouble or the magic block is already in the picture. Then each character tries it and gets something different, it gets worse, and the last scene has a turn nobody expected that comes from who a character is (the slow one, the hungry one, the one whose fire always goes out). No narrator: every scene is characters talking, one or two short lines of 4 to 10 words each, no explaining, no lesson at the end. Use each character's running joke once. The villain's trick must hit the villain. The last line leads back to the first picture."
+  formats:
+    short: {aspect: "9:16", seconds: [28, 45]}
+  quality:
+    style_match_min: 60
+    max_pictures: 0

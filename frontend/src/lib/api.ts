@@ -141,7 +141,7 @@ export type Category = {
   performance: ActualPerformance | null;
 };
 
-export type TemplateEngine = "toon_on_plate" | "cinematic" | "motion_graphics" | "puppet_2d" | "cartoon_2d" | "scene_3d";
+export type TemplateEngine = "toon_on_plate" | "cinematic" | "motion_graphics" | "puppet_2d" | "cartoon_2d" | "scene_3d" | "block_world";
 
 /** A template's style recipe (backend app/modules/templates/spec.py). Only the parts the UI reads are typed. */
 export type TemplateSpec = {
@@ -495,6 +495,7 @@ export type VideoType =
   | "image_to_video"
   | "2d_animated"
   | "3d_animated"
+  | "block_world"
   | "cartoon"
   | "motion_graphics"
   | "hybrid";
@@ -609,7 +610,7 @@ export type ScriptPayload = {
     on_screen_text: string;
     visual_role?: "image" | "graphic" | "punch_in";
     motion?: "zoom_in" | "zoom_out" | "pan_left" | "snap";
-    engine?: "auto" | "image_ken_burns" | "image_to_video" | "2d_puppet" | "cartoon_2d" | "motion_graphic" | "3d_scene" | "ai_video";
+    engine?: "auto" | "image_ken_burns" | "image_to_video" | "2d_puppet" | "cartoon_2d" | "motion_graphic" | "3d_scene" | "ai_video" | "block_world";
     story_beat?: string | null;
     setting_description?: string;
     action_description?: string;

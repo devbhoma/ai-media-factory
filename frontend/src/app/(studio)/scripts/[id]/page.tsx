@@ -470,6 +470,7 @@ export default function ScriptEditorPage() {
               >
                 <option value="2d_animated">Full 2D Animated</option>
                 <option value="3d_animated">Full 3D Animated</option>
+                <option value="block_world">Block World 3D</option>
                 <option value="cartoon">Cartoon-Style Animated</option>
                 <option value="image_to_video">Image-to-Video Animation</option>
                 <option value="motion_graphics">Motion Graphics</option>

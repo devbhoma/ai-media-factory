@@ -19,6 +19,8 @@ PRODUCTION_STYLES: list[dict] = [
         "video_type": "3d_animated",
         "hint": "Original game-like 3D worlds and HUD-free camera moves. Never real game assets.",
     },
+    {"id": "block_world", "label": "Block world 3D", "video_type": "block_world",
+     "hint": "Our own world of blocks, drawn on this Mac."},
     {"id": "mixed_media", "label": "Mixed-media video", "video_type": "hybrid"},
     {"id": "auto", "label": "Automatic", "video_type": "auto"},
 ]
@@ -92,6 +94,7 @@ VIDEO_TYPE_TO_STYLE = {
     "motion_graphics": "motion_graphics",
     "image_to_video": "cinematic",
     "hybrid": "mixed_media",
+    "block_world": "block_world",
     "auto": "auto",
 }
 

@@ -574,7 +574,7 @@ def reconcile_scene(
             seen_ids.add(cid)
 
     # Guarantee at least one character on character-driven scenes
-    character_driven = video_type in {"2d_animated", "3d_animated", "cartoon", "hybrid"}
+    character_driven = video_type in {"2d_animated", "3d_animated", "cartoon", "hybrid", "block_world"}
     if character_driven and not existing_actors and cast_ids:
         lead_id = cast_ids[0]
         pose, expr = infer_pose_and_expression(scene_text, default_pose="talk", default_expr="happy")

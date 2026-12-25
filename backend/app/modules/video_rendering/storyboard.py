@@ -140,6 +140,19 @@ def build_storyboard(db, script_id: uuid.UUID) -> dict:
                     "start_s": round(start_s + shot.start / full.fps, 2), "end_s": round(start_s + shot.end / full.fps, 2),
                     "picture": name,
                 })
+        elif engine == "block_world":
+            from app.modules.video_rendering import block_world
+            from app.modules.video_rendering.block_world import director as blocks
+
+            plan = blocks.scene_plan(scene, cast=cast, background=bg, frames=frames, fps=full.fps, width=THUMB_W, height=THUMB_H,
+                                     speech=blocks.rough_speech(scene), sizes=blocks.sizes_before(parsed.scenes, index), seed=f"{script.id}:{index}")
+            ends = [min(plan["duration"], shot["end"]) for shot in plan["shots"]]
+            pictures = block_world.stills(plan, [(shot["start"] + end) / 2 for shot, end in zip(plan["shots"], ends)])
+            for number, (shot, end, picture) in enumerate(zip(plan["shots"], ends, pictures)):
+                name = f"s{index}-{number}.jpg"
+                picture.save(folder / name, format="JPEG", quality=82)
+                shots_out.append({"kind": "shot", "subject": None, "start_s": round(start_s + shot["start"], 2),
+                                  "end_s": round(start_s + end, 2), "picture": name})
         else:
             shots_out.append({"kind": "scene", "subject": None, "start_s": round(start_s, 2),
                               "end_s": round(start_s + scene.duration_seconds, 2), "picture": None})
@@ -160,7 +173,7 @@ def build_storyboard(db, script_id: uuid.UUID) -> dict:
         start_s += scene.duration_seconds
     if any(scene["undrawn"] for scene in scenes_out):
         notes.append("Some things in the script can't be drawn and will be left out (listed per scene). Edit the script if they matter.")
-    if video_type not in {"2d_animated", "cartoon", "storybook", "hybrid"}:
+    if video_type not in {"2d_animated", "cartoon", "storybook", "hybrid", "block_world"}:
         notes.append("This format paints its pictures during the render, so the storyboard shows the shot plan and lines only.")
     board = {"script_id": str(script.id), "video_type": video_type, "built_at": iso(utcnow()),
              "duration_s": round(start_s, 1), "scenes": scenes_out, "notes": notes}

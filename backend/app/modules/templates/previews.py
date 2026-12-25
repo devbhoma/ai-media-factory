@@ -56,6 +56,15 @@ SAMPLES: dict[str, dict] = {
         "poses": [("talk", "shocked", "right"), ("point", "angry", "left")],
         "caption": "होमवर्क? कौन सा होमवर्क?", "active": 2, "callout": "परीक्षा से एक रात पहले",
     },
+    "block_world": {
+        "cast": [CharacterSpec(id="hero", name="Hero", block={"skin": "#c98e62", "top": "#2f6fd6", "trim": "#f4f7ff", "hair": "#5a2f1c", "style": "swoop",
+                                                               "accent": "#ff9d2e", "extras": ["goggles", "scarf"], "legs": "#3b3f55", "shoes": "#7a4a26"}),
+                 CharacterSpec(id="maker", name="Maker", block={"skin": "#e0b088", "top": "#ffe08a", "trim": "#ffe08a", "hair": "#12a5a0", "style": "buns",
+                                                                 "face": "lashes", "accent": "#ff7a2f", "extras": ["overalls"], "legs": "#ff7a2f", "shoes": "#5a3d8a", "scale": 0.94}),
+                 CharacterSpec(id="stone", name="Stone", block={"skin": "#9aa1ad", "top": "#8b929f", "trim": "#7b828f", "hair": "#5fc46a", "extras": ["moss"],
+                                                                 "legs": "#7b828f", "shoes": "#5d6370", "scale": 1.5, "wide": 1.45})],
+        "poses": [("wave", "proud", "right"), ("celebrate", "laughing", "left"), ("talk", "happy", "left")],
+    },
     "cutaway_3d": {"subject": "a cross-section of a city water tank on a rooftop showing water flowing through pipes into a building, tiny figures checking a valve"},
     "kids_3d_adventure": {"subject": "two cheerful kid explorers with backpacks discovering a glowing cave of crystals, a small curious robot friend beside them"},
     "object_hero": {"subject": "a friendly smiling ceiling fan character with big eyes and little arms, helping a sweaty family on a hot day in a living room"},
@@ -157,6 +166,18 @@ def sample_for(slug: str | None, engine: str) -> dict:
     return {"subject": "an everyday scene with two people talking in a sunny street market"}
 
 
+def block_preview(spec: TemplateSpec, sample: dict, work: Path, provider=None) -> Image.Image:
+    from app.modules.video_rendering import block_world
+    from app.modules.video_rendering.block_world.director import scene_plan
+
+    cast = {c.id: c for c in sample.get("cast") or SAMPLES["block_world"]["cast"]}
+    scene = Scene(narration="block world", duration_seconds=3, actors=[
+        {"character_id": cid, "x": 0.2 + n * 0.3, "pose": pose, "expression": face}
+        for n, (cid, (pose, face, _)) in enumerate(zip(cast, SAMPLES["block_world"]["poses"]))])
+    plan = scene_plan(scene, cast=cast, background=StageBackground(id="p", theme="village", place="village"), frames=60, fps=30, width=W, height=H, headroom=True)
+    return block_world.stills(plan, [1.2])[0]
+
+
 def draw_preview(engine: str, spec: TemplateSpec, sample: dict, out: Path, *, provider=None) -> Path:
     """Draw one preview picture (432x768 JPEG) to `out`."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -165,6 +186,8 @@ def draw_preview(engine: str, spec: TemplateSpec, sample: dict, out: Path, *, pr
             frame = toon_preview(spec, sample, work, provider)
         elif engine == "motion_graphics":
             frame = motion_preview(spec, sample, work, provider)
+        elif engine == "block_world":
+            frame = block_preview(spec, sample, work, provider)
         else:
             frame = cinematic_preview(spec, sample, work, provider)
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -21,6 +21,12 @@ PAINTED_PLACES = {"storybook"}
 @lru_cache(maxsize=4)
 def drawable_vocabulary(video_type: str = "") -> dict[str, list[str]]:
     """The lists a writer must stay inside. Painted-place formats get no places list (any place can be painted)."""
+    if video_type == "block_world":
+        from app.modules.video_rendering.block_world.director import EFFECTS, PLACES, THINGS
+
+        return {"places": [f"{name}: {what}" for name, what in PLACES.items()], "effects": [e.replace("_", " ") for e in EFFECTS],
+                "objects": [t.replace("_", " ") for t in THINGS] + ["samosa"],
+                "actions": ["talk", "walk", "run", "jump", "fly", "point", "wave", "hold", "give", "sit", "fall", "celebrate"]}
     groups = {d.kind: d.group for d in ENTITY_DEFS}
     objects, vehicles, landmarks, effects = [], [], [], []
     for kind in PropKind.__args__:  # type: ignore[attr-defined]
@@ -48,6 +54,14 @@ def vocabulary_rule(video_type: str) -> str:
 
     if video_type in {"image_based", "image_to_video", "motion_graphics"}:
         return ""
+    if video_type == "block_world":
+        return (
+            "DRAWABLE: a 3D world of blocks with a fixed library. Every scene happens in one of drawable.places (one or two per "
+            "story). Only the show's own characters appear, three or four per story. Only drawable.objects, drawable.actions "
+            "and drawable.effects can be seen, so the trouble and the way out must be made of them: somebody grows giant or "
+            "shrinks, fire, wind, lightning, a magic block that bursts, the ground shaking, a rocket. If an idea needs "
+            "anything else, change the idea."
+        )
     if video_type in PAINTED_PLACES:
         return (
             "DRAWABLE: every place is painted for this video, so any place and its scenery work: describe each place "

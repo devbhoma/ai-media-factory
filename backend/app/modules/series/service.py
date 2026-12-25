@@ -19,6 +19,7 @@ from app.integrations.llm import LLMError, extract_json, llm_cost, maybe_llm
 from app.models import Channel, Character, Series, TopicIdea
 from app.modules.channels.service import channel_profile, narration_language
 from app.modules.costs.service import record_usage
+from app.modules.voice_generation.casting import VOICE_EFFECTS
 from app.schemas.script import CharacterSpec, _VALID_RIGS
 from app.textutil import cluster_key_from_title, find_blocklist, find_kids_unsafe, text_similarity
 
@@ -26,8 +27,8 @@ logger = logging.getLogger(__name__)
 
 KINDS = ("human", "cartoon", "animal", "robot", "fantasy", "talking_object", "custom")
 PILLARS = ("stories", "moral_story", "animal_facts", "why_questions", "good_habits", "festivals", "science", "adventure", "custom")
-LOOK_FIELDS = ("costume", "skin_color", "outfit_color", "accent", "hair_style", "hair_color", "accessory")
-MAX_CAST = 6
+LOOK_FIELDS = ("costume", "skin_color", "outfit_color", "accent", "hair_style", "hair_color", "accessory", "block")
+MAX_CAST = 12
 MAX_TOPICS_PER_CALL = 12
 
 
@@ -94,11 +95,16 @@ def _apply_cast_fields(character: Character, data: dict) -> None:
         for key, lock in locks.items():
             if not re.fullmatch(r"[a-z]+:(hi|en)", str(key)) or not isinstance(lock, dict) or not lock.get("voice"):
                 continue
-            clean[key] = {"voice": str(lock["voice"])[:64], "pitch": max(-20, min(20, int(lock.get("pitch") or 0))),
+            clean[key] = {"voice": str(lock["voice"])[:64], "pitch": max(-40, min(40, int(lock.get("pitch") or 0))),
                           "style": str(lock.get("style") or "")[:60], "locked_at": utcnow().isoformat(),
                           "source": "owner"}
             if lock.get("rate") is not None:
-                clean[key]["rate"] = max(-10, min(15, int(lock["rate"])))
+                clean[key]["rate"] = max(-20, min(20, int(lock["rate"])))
+            before = (character.voice_locks or {}).get(key) or {}
+            # A form that knows nothing of effects must not take a character's effect away.
+            effect = lock.get("effect", before.get("effect") if before.get("voice") == lock["voice"] else "")
+            if effect in VOICE_EFFECTS:
+                clean[key]["effect"] = effect
         character.voice_locks = clean
     if "look" in data and isinstance(data["look"], dict):
         character.palette = {**(character.palette or {}), **{k: v for k, v in data["look"].items() if k in LOOK_FIELDS}}

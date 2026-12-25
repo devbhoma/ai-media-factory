@@ -58,7 +58,7 @@ from app.modules.video_types.story_planner import plan_story_assets, validate_ch
 from app.modules.voice_generation.alignment import align
 from app.modules.voice_generation.performance import plan_episode_voice, render_beat_voice, resolve_provider
 from app.modules.voice_generation.service import FALLBACK_PREFIX, synthesize
-from app.schemas.script import ScriptPayload, StageBackground
+from app.schemas.script import ScriptPayload, SfxEvent, StageBackground
 
 logger = logging.getLogger(__name__)
 
@@ -770,6 +770,16 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     if first_picture is None:
                         first_picture = painted
                     last_picture = painted
+                elif engine == "block_world":
+                    from app.modules.video_rendering import block_world
+                    from app.modules.video_rendering.block_world import director as block_director
+
+                    _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
+                    block_world.render(ffmpeg, block_director.scene_plan(
+                        scene, cast=cast, background=bg_spec, frames=beat.frames, fps=FPS, width=config.width, height=config.height,
+                        speech=(beat_speech or {}).get("segments") or None, voice=beat_voice,
+                        sizes=block_director.sizes_before(parsed.scenes, index), seed=f"{episode.id}:{index}"), None, clip,
+                        preset=config.ffmpeg_preset, crf=config.ffmpeg_crf)
                 elif engine == "3d_scene":
                     _report(db, episode, "scenes", completed=index, total=total, activity="encoding")
                     render_3d_scene(
@@ -928,6 +938,10 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             if scene_picture_check is not None:
                 picture_checks.append({"scene_index": index, "engine": engine, **scene_picture_check})
             if config.audio_mode != "narration_only":
+                if engine == "block_world":
+                    from app.modules.video_rendering.block_world.director import sounds
+
+                    scene.sfx.extend(SfxEvent(cue=cue, at_pct=at, volume=loud) for cue, at, loud in sounds(scene))
                 for ev in scene.sfx:
                     delay_ms = int(((beat.start_frame + ev.at_pct * beat.frames) / FPS) * 1000)
                     sfx_path = (pick_sfx_variant(root, ev.cue, f"{episode.id}:{index}:{ev.at_pct}") if enhanced else None) or resolve_sfx_path(root, ev.cue)

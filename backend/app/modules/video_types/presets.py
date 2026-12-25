@@ -16,6 +16,7 @@ VideoType = Literal[
     "motion_graphics",
     "hybrid",
     "storybook",
+    "block_world",
 ]
 
 RenderableVideoType = Literal[
@@ -27,6 +28,7 @@ RenderableVideoType = Literal[
     "motion_graphics",
     "hybrid",
     "storybook",
+    "block_world",
 ]
 
 SceneEngine = Literal[
@@ -39,6 +41,7 @@ SceneEngine = Literal[
     "3d_scene",
     "ai_video",
     "storybook",
+    "block_world",
 ]
 
 AspectRatio = Literal["9:16", "16:9", "1:1"]
@@ -59,6 +62,7 @@ ALL_VIDEO_TYPES: tuple[str, ...] = (
     "motion_graphics",
     "hybrid",
     "storybook",
+    "block_world",
 )
 
 RENDERABLE_VIDEO_TYPES: tuple[str, ...] = (
@@ -70,6 +74,7 @@ RENDERABLE_VIDEO_TYPES: tuple[str, ...] = (
     "motion_graphics",
     "hybrid",
     "storybook",
+    "block_world",
 )
 
 ASPECT_DIMENSIONS: dict[str, tuple[int, int]] = {
@@ -106,6 +111,18 @@ class TitleStyle(BaseModel):
 
 
 PIPELINE_SPECS: dict[str, dict] = {
+    "block_world": {
+        "video_type": "block_world",
+        "script_mode": "character_story_choreography",
+        "character_engine": "locked_cast_block_models",
+        "environment_engine": "own_3d_block_places",
+        "animation_engine": "block_world",
+        "motion_technique": "3d_block_characters_effects_and_cuts",
+        "audio_sync_mode": "lip_sync_and_beat_timing",
+        "render_engine": "three_js_in_local_chrome",
+        "qc_profile": "character_consistency_and_animation",
+        "cost_tier": "free",
+    },
     "storybook": {
         "video_type": "storybook",
         "script_mode": "character_story",
@@ -269,6 +286,14 @@ VIDEO_TYPE_CATALOG: list[dict] = [
         "cost_tier": "free_to_low",
         "description": "Your fixed cast, animated on painted backgrounds: hand-painted look, characters identical in every video.",
         "pipeline": PIPELINE_SPECS["storybook"],
+    },
+    {
+        "id": "block_world",
+        "label": "Block World 3D",
+        "engine": "block_world",
+        "cost_tier": "free",
+        "description": "Our own 3D world of blocks: eight places, block characters, magic effects and quick cuts. No pictures needed.",
+        "pipeline": PIPELINE_SPECS["block_world"],
     },
     {
         "id": "hybrid",

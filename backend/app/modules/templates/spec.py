@@ -24,8 +24,9 @@ ENGINE_VIDEO_TYPE = {
     "puppet_2d": "2d_animated",
     "cartoon_2d": "cartoon",
     "scene_3d": "3d_animated",
+    "block_world": "block_world",
 }
-Engine = Literal["toon_on_plate", "cinematic", "motion_graphics", "puppet_2d", "cartoon_2d", "scene_3d"]
+Engine = Literal["toon_on_plate", "cinematic", "motion_graphics", "puppet_2d", "cartoon_2d", "scene_3d", "block_world"]
 
 
 class _Section(BaseModel):

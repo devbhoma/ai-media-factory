@@ -201,7 +201,7 @@ def validate_character_consistency(payload: ScriptPayload, video_type: Renderabl
     issues: list[str] = []
     cast = {c.id: c for c in payload.characters}
     cast_dicts = [c.model_dump() for c in payload.characters]
-    character_driven = video_type in {"2d_animated", "3d_animated", "cartoon", "hybrid"}
+    character_driven = video_type in {"2d_animated", "3d_animated", "cartoon", "hybrid", "block_world"}
 
     if character_driven and not cast:
         issues.append("No original character profiles defined for character-driven animation")

@@ -11,6 +11,7 @@ export const ENGINE_LABELS: Record<TemplateEngine, string> = {
   puppet_2d: "2D puppet animation",
   cartoon_2d: "2D cartoon animation",
   scene_3d: "Simple 3D scenes",
+  block_world: "Our own 3D block world",
 };
 
 const ENGINE_TINTS: Record<TemplateEngine, string> = {
@@ -20,6 +21,7 @@ const ENGINE_TINTS: Record<TemplateEngine, string> = {
   puppet_2d: "from-lime-200 to-emerald-200",
   cartoon_2d: "from-pink-200 to-orange-200",
   scene_3d: "from-teal-200 to-cyan-200",
+  block_world: "from-green-200 to-sky-200",
 };
 
 export const CAPTION_LABELS: Record<string, string> = {

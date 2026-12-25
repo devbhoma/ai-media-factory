@@ -108,13 +108,27 @@ def frames_of(plan: dict):
             server.server_close()
 
 
-def render(ffmpeg: str, plan: dict, audio: Path, out: Path, *, preset: str = "medium", crf: int = 18) -> dict:
-    """Draws the whole plan into a video with its sound. Returns the page's report (frames, seconds, gpu)."""
+def stills(plan: dict, moments: list[float]) -> list:
+    """Pictures (PIL) of the plan at these moments, in the order asked for."""
+
+    import io
+
+    from PIL import Image
+
+    last = max(0, round(plan["duration"] * plan["fps"]) - 1)
+    wanted = [min(last, max(0, int(at * plan["fps"]))) for at in moments]
+    drawn = {number: Image.open(io.BytesIO(data)).convert("RGB")
+             for number, data in frames_of({**plan, "only": sorted(set(wanted))}) if number is not None}
+    return [drawn[number] for number in wanted]
+
+
+def render(ffmpeg: str, plan: dict, audio: Path | None, out: Path, *, preset: str = "medium", crf: int | str = 18) -> dict:
+    """Draws the whole plan into a video, with its sound when there is one. Returns the page's report (frames, seconds, gpu)."""
 
     total = round(plan["duration"] * plan["fps"])
     encoder = subprocess.Popen(
-        [ffmpeg, "-y", "-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(plan["fps"]), "-i", "pipe:0", "-i", str(audio),
-         "-map", "0:v", "-map", "1:a", "-vf", "scale=in_range=full:out_range=tv,format=yuv420p", *h264_args(ffmpeg, preset, crf), "-r", str(plan["fps"]), "-c:a", "aac", "-b:a", "192k",
+        [ffmpeg, "-y", "-loglevel", "error", "-f", "image2pipe", "-c:v", "mjpeg", "-framerate", str(plan["fps"]), "-i", "pipe:0",
+         *(["-i", str(audio), "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "192k"] if audio else ["-an"]), "-vf", "scale=in_range=full:out_range=tv,format=yuv420p", *h264_args(ffmpeg, preset, crf), "-r", str(plan["fps"]),
          "-t", f"{plan['duration']:.3f}", "-movflags", "+faststart", str(out)],
         stdin=subprocess.PIPE, stderr=subprocess.PIPE)
     report: dict = {}

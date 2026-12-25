@@ -18,7 +18,7 @@ from app.modules.video_rendering import word_captions
 
 WIDTH, HEIGHT = 1280, 720
 TALL = (1080, 1920)  # the cover of a Short: YouTube cuts a wide one down to a strip from its middle
-DRAWN = {"2d_puppet", "cartoon_2d", "storybook"}
+DRAWN = {"2d_puppet", "cartoon_2d", "storybook", "block_world"}
 CLOSER = 4 / 3  # drawn frames are made this much larger and cropped to the characters
 MARGIN = 48
 PERSON = 120  # half the width a standing person needs in a drawn frame
@@ -238,6 +238,19 @@ def _darken_below(image: Image.Image, top: int) -> Image.Image:
     return Image.composite(Image.new("RGB", image.size, (14, 14, 20)), image, shade)
 
 
+def _block_frame(parsed, index: int, size: tuple[int, int]) -> Image.Image:
+    """The block-world scene drawn again at this shape, everybody in it and room for the title on top."""
+
+    from app.modules.video_rendering import block_world
+    from app.modules.video_rendering.block_world import director
+
+    scene = parsed.scenes[index]
+    place = next((b for b in parsed.stage_backgrounds if b.id == scene.background_id), None) or (parsed.stage_backgrounds or [None])[0]
+    plan = director.scene_plan(scene, cast={c.id: c for c in parsed.characters}, background=place, frames=90, fps=30, width=size[0], height=size[1],
+                               sizes=director.sizes_before(parsed.scenes, index), seed=str(index), headroom=True)
+    return block_world.stills(plan, [1.6])[0]
+
+
 def drawn_thumbnail(ffmpeg: str, path: Path, parsed, config, engine_of, background_of, *, sprites=None, toon_heads=None,
                     toon_style: str = "toon", font: str = "", tall: bool = False) -> bool:
     """The thumbnail of a drawn video from its best scene. False when no scene is drawn (nothing is written).
@@ -253,7 +266,7 @@ def drawn_thumbnail(ffmpeg: str, path: Path, parsed, config, engine_of, backgrou
         engine = engine_of(scene)
         if engine not in DRAWN or not scene.actors:
             continue
-        frame = drawn_frame(parsed, index, config, background=background_of(scene, *size) if engine == "storybook" else None,
+        frame = _block_frame(parsed, index, size) if engine == "block_world" else drawn_frame(parsed, index, config, background=background_of(scene, *size) if engine == "storybook" else None,
                             cartoon_mode=engine == "cartoon_2d", sprites=sprites, toon_heads=toon_heads, toon_style=toon_style, tall=tall)
         if frame is not None:
             (make_cover if tall else make_thumbnail)(ffmpeg, path, parsed.title, frame, font, title_on_top=True)

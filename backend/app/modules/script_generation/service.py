@@ -105,6 +105,17 @@ def _script_system_for(video_type: str) -> str:
             "description and prompt become the painting: describe the place, its colours and its details), and "
             "expressive poses."
         ),
+        "block_world": (
+            "VIDEO TYPE: BLOCK WORLD, a 3D world of blocks drawn from a fixed library. In every stage_background also set place, exactly one of: "
+            "village, playground, night (haunted castle), lava, snow, candy, desert (temple), space (the moon). In every scene also set "
+            "effects: [{kind, who (character id), at_pct (0 to 0.95)}], at most two per scene, kind exactly one of: magic_block (a magic block that "
+            "shakes and bursts), fire, wind, lightning (in that character's hands), grow (becomes a giant), shrink (becomes tiny), normal_size, "
+            "samosa (appears in the hand), shake (the ground), burst, dust, hearts, confetti. Growing and shrinking last until normal_size. When a "
+            "line or action says that something magical happens, that scene MUST have its effect. Things people hold or see are props of kind ball, "
+            "sword, treasure_chest, rocket, gift, coin, map, crown, apple, key, box, balloon, star or trophy; attach_to is the id of the character "
+            "who holds it. Put 2 to 4 actors in a scene, everybody who speaks or is spoken to, each with the pose and expression of that moment. "
+            "Use the show's own cast only."
+        ),
         "hybrid": (
             "VIDEO TYPE: HYBRID MULTI-ENGINE. Mix 2D animated character interaction beats, cinematic illustrated hero reveals, "
             "and crisp motion-graphic beats where each fits the story moment best."

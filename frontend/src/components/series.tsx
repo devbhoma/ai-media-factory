@@ -153,7 +153,7 @@ export function CastManager({ show, studio }: { show?: Series; studio: ReturnTyp
       ) : null}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="max-w-2xl text-sm text-muted">Look and voice are fixed: scripts can&apos;t change them, so a character is the same in every video.</p>
-        {!show || show.cast_ids.length < 6 ? (
+        {!show || show.cast_ids.length < 12 ? (
           <GhostButton onClick={() => setCastEdit({ name: "", kind: "animal", rig_type: "monkey", look: {}, voice: {} })}>+ Add character</GhostButton>
         ) : null}
       </div>
@@ -301,7 +301,7 @@ export function SeriesForm({ series, cast, pillars, busy, onSave, onCancel, onDe
             return (
               <button key={member.id} type="button"
                 className={`rounded-full border px-3 py-1.5 text-xs ${on ? "border-ink bg-ink text-paper" : "border-line bg-card text-muted"}`}
-                onClick={() => set({ cast_ids: on ? castIds.filter((id) => id !== member.id) : [...castIds, member.id].slice(0, 6) })}>
+                onClick={() => set({ cast_ids: on ? castIds.filter((id) => id !== member.id) : [...castIds, member.id].slice(0, 12) })}>
                 {member.name}
               </button>
             );

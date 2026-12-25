@@ -16,7 +16,7 @@ from pathlib import Path
 from app.modules.video_rendering.cache import ArtifactCache, stable_hash
 from app.modules.video_rendering.probe import probe_duration
 from app.modules.voice_generation import service as voice_service
-from app.modules.voice_generation.casting import NARRATOR, CastVoice, cast_voices
+from app.modules.voice_generation.casting import NARRATOR, VOICE_EFFECTS, CastVoice, cast_voices
 from app.modules.voice_generation.direction import base_rate_pct, line_prosody
 from app.modules.voice_generation.service import Prosody, VoiceError, kokoro_available
 from app.schemas.script import ScriptPayload
@@ -61,6 +61,7 @@ class LinePlan:
     voice_name: str
     prosody: Prosody
     emotion: str
+    effect: str = ""
 
 
 @dataclass
@@ -165,7 +166,7 @@ def plan_episode_voice(
                         pitch_offset_pct=voice.pitch_pct, style_override=voice.style,
                         extra_rate_pct=extra_rate_pct + voice.rate_pct,
                     ),
-                    emotion,
+                    emotion, voice.effect,
                 ))
         plans.append(plan)
     return plans
@@ -205,6 +206,20 @@ def tighten_line(ffmpeg: str, ffprobe: str, clip: Path) -> None:
         trimmed.unlink(missing_ok=True)
 
 
+def add_effect(ffmpeg: str, clip: Path, effect: str) -> None:
+    """Puts a character's voice effect on a line in place; the plain voice stays when that fails."""
+
+    changed = clip.with_name(clip.stem + ".effect.wav")
+    done = subprocess.run([ffmpeg, "-v", "error", "-y", "-i", str(clip), "-af",
+                           f"aresample=48000,{VOICE_EFFECTS[effect]},loudnorm=I=-16:TP=-1.5", "-ar", "48000", "-ac", "1", "-c:a", "pcm_s16le", str(changed)],
+                          capture_output=True, text=True, timeout=60, check=False)
+    if done.returncode == 0:
+        changed.replace(clip)
+    else:
+        logger.warning("Voice effect %s failed: %s", effect, done.stderr[-200:])
+        changed.unlink(missing_ok=True)
+
+
 def render_beat_voice(
     plan: BeatVoicePlan, out_path: Path, *, work: Path, cache: ArtifactCache, ffmpeg: str, ffprobe: str
 ) -> BeatVoiceResult:
@@ -215,7 +230,8 @@ def render_beat_voice(
     hits = 0
     for n, line in enumerate(plan.lines):
         clip = work / f"voice-{plan.index}-{n}.wav"
-        key = stable_hash("voice", VOICE_CACHE_VERSION, plan.provider, plan.language, line.voice_name, line.text, line.prosody)
+        key = stable_hash("voice", VOICE_CACHE_VERSION, plan.provider, plan.language, line.voice_name, line.text, line.prosody,
+                          *([VOICE_EFFECTS[line.effect]] if line.effect in VOICE_EFFECTS else []))
         if cache.fetch("voice", key, ".wav", clip):
             hits += 1
             used = line.voice_name or plan.provider
@@ -243,6 +259,8 @@ def render_beat_voice(
             if probe_duration(ffprobe, clip) <= 0:
                 raise VoiceError(f"Line {n + 1} of beat {plan.index + 1} did not produce playable audio")
             tighten_line(ffmpeg, ffprobe, clip)
+            if line.effect in VOICE_EFFECTS:
+                add_effect(ffmpeg, clip, line.effect)
             if key:
                 cache.store("voice", key, ".wav", clip)
         clips.append(clip)
