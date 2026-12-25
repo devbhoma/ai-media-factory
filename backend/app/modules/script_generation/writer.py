@@ -149,7 +149,8 @@ def write_lines(db, channel_id, topic, writer, context: dict, *, language: str, 
 
 DIRECTOR_RULE = (
     "WRITTEN SCRIPT: written_script holds the final words. Produce exactly len(written_script.scenes) scenes in the "
-    "same order. For scene i, narration is written_script.scenes[i].lines joined with spaces, and lines are those "
+    "same order, as the list \"scenes\" at the top level of your JSON object (never repeat "
+    "written_script). For scene i, narration is written_script.scenes[i].lines joined with spaces, and lines are those "
     "same lines (speaker as the matching character id, or narrator). Never change, add or drop a spoken word. Use "
     "the written title, hook, description and tags. Your job is the characters' design, environments, actors, "
     "props, camera, transitions and sound: every field the schema asks for beyond the words, matching each scene's place and action."
@@ -159,7 +160,8 @@ DIRECTOR_RULE = (
 def merge_written(payload: dict, written: dict) -> dict:
     """Put the writer's exact words into the director's scenes. ValueError when the scenes don't line up."""
 
-    scenes = payload.get("scenes") or payload.get("beats") or []
+    nested = payload.pop("written_script", None)  # smaller models fill in the scenes where they found them
+    scenes = payload.get("scenes") or payload.get("beats") or (nested.get("scenes") if isinstance(nested, dict) else None) or []
     wanted = written["scenes"]
     if len(scenes) != len(wanted):
         raise ValueError(f"Return exactly {len(wanted)} scenes, one per written scene (got {len(scenes)})")

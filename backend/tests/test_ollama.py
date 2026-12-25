@@ -36,7 +36,11 @@ def test_a_call_sets_the_context_size_and_is_free(settings):
     result = model.complete("sys", "user", temperature=0.2)
     assert result.text == "नमस्ते" and (result.input_tokens, result.output_tokens) == (7, 3)
     assert seen["options"] == {"num_ctx": 9000, "temperature": 0.2} and seen["stream"] is False
-    assert model.answered_locally
+    assert model.answered_locally and "format" not in seen
+    model.complete("Return one JSON object.", "user")
+    assert seen.pop("format") == "json"
+    model.complete("Return a JSON array only.", "user")  # Ollama's JSON mode can only answer with an object
+    assert "format" not in seen
     assert llm_cost(10**6, 10**6, "ollama", "m") == 0.0
 
 

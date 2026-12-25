@@ -138,7 +138,9 @@ WRITTEN = {
 def test_merge_keeps_every_written_word():
     director = {"title": "changed", "characters": [{"id": "chiku", "name": "चीकू"}],
                 "scenes": [{"narration": "बदला हुआ", "actors": [{"character_id": "chiku"}], "visual_prompt": "v"} for _ in range(4)]}
+    nested = {**{k: v for k, v in director.items() if k != "scenes"}, "written_script": {"scenes": director["scenes"]}}
     merged = merge_written(json.loads(json.dumps(director)), WRITTEN)
+    assert merge_written(json.loads(json.dumps(nested)), WRITTEN)["scenes"] == merged["scenes"]  # as a small model answers
     assert merged["title"] == WRITTEN["title"]
     assert [s["narration"] for s in merged["scenes"]] == [s["lines"][0]["text"] for s in WRITTEN["scenes"]]
     assert merged["scenes"][0]["lines"][0]["speaker"] == "chiku" and merged["scenes"][1]["lines"][0]["speaker"] == "narrator"

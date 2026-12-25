@@ -43,6 +43,12 @@ def unload(settings=None) -> None:
         pass
 
 
+def wants_json_object(system: str, user: str) -> bool:
+    """Ollama can hold a model to valid JSON, but only to an object; lists are asked for in plain text."""
+    asked = f"{system}\n{user}"
+    return "JSON" in asked and "JSON array" not in asked
+
+
 class OllamaLLM:
     provider = "ollama"
 
@@ -72,6 +78,8 @@ class OllamaLLM:
                 "model": self.model,
                 "messages": [{"role": "system", "content": system}, message],
                 "stream": False,
+                # Long replies from a small model often miss a comma or a bracket somewhere.
+                **({"format": "json"} if wants_json_object(system, user) else {}),
                 "think": False,
                 "keep_alive": f"{self.settings.local_model_idle_s}s",
                 # Without num_ctx a long prompt is cut at the server's default, without an error.
