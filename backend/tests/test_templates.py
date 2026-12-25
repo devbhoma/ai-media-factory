@@ -301,3 +301,14 @@ def test_a_copy_can_make_its_own_preview(db, monkeypatch):
     client.patch(f"/api/templates/{copy['id']}", json={"spec": spec}, headers=headers)
     stale = client.get(f"/api/templates/{copy['id']}", headers=headers).json()
     assert stale["own_preview"] and not stale["preview_current"]  # the look changed after the picture
+
+
+def test_a_palette_never_names_a_city_so_ancient_stories_get_no_neon_signs():
+    from app.modules.templates.director import choose_look
+
+    spec = templates.builtin("anime_style")["spec"]
+    looks = {choose_look(spec, str(n), [])["palette"] for n in range(40)}
+    looks.add(choose_look(spec, "x", [], locked={"palette": "night city neon"})["palette"])
+    assert not any("city" in p or "neon" in p for p in looks) and len(looks) == 3
+    recent = [{"palette": "night city neon"}]
+    assert all("magenta" not in choose_look(spec, str(n), recent)["palette"] for n in range(40))

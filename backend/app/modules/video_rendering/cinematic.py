@@ -301,6 +301,14 @@ def shot_moment(scene, shot: ShotPlan) -> str:
     return sentences[min(len(sentences) - 1, int(mid * len(sentences)))]
 
 
+def prompt_names(cast: dict) -> dict[str, str]:
+    """Names a picture model can read. In another script a name means nothing to it, and beside the same name in
+    Latin letters it reads as one more person, so such a character goes by its id ("bal_krishna" -> "Bal Krishna")."""
+
+    return {cid: spec.name if _latin(spec.name) else cid.replace("_", " ").replace("-", " ").strip().title()
+            for cid, spec in cast.items()}
+
+
 def look(spec) -> str:
     """A character's look alone (no personality), short enough to repeat in every shot."""
 
@@ -308,8 +316,19 @@ def look(spec) -> str:
     return text[:200]
 
 
+def _once_each(shot: ShotPlan, names: dict[str, str], referenced: list[str]) -> str:
+    """Which reference picture is whom, and that nobody is drawn twice."""
+
+    if shot.kind == "detail" or not shot.subjects or not referenced:
+        return ""
+    who = " and ".join(f"{names.get(cid, cid)} is the character in reference picture {n}" for n, cid in enumerate(referenced, 1))
+    return f"{who}; {'each' if len(referenced) > 1 else 'this character'} appears only once in the picture"
+
+
 def shot_prompt(scene, shot: ShotPlan, bible: VisualBible, names: dict[str, str], place: str,
-                looks: dict[str, str] | None = None) -> str:
+                looks: dict[str, str] | None = None, referenced: list[str] | None = None) -> str:
+    """`referenced`: the character ids whose reference pictures go with this prompt, in that order."""
+
     who = " and ".join(names.get(cid, cid) for cid in shot.subjects) or "the scene"
     action = (scene.action_description or scene.visual_prompt or "").strip()
     moment = shot_moment(scene, shot)
@@ -320,6 +339,7 @@ def shot_prompt(scene, shot: ShotPlan, bible: VisualBible, names: dict[str, str]
     described = "; ".join(f"{names.get(cid, cid)} is {looks[cid]}" for cid in shot.subjects if (looks or {}).get(cid))
     parts = [FRAMING.get(shot.kind, FRAMING["medium"]).format(who=who),
              described,
+             _once_each(shot, names, referenced or []),
              f"Place: {place}" if place else "",
              f"Scene: {action}" if action else "",
              f"This exact moment: {moment[:180]}" if moment else ""]

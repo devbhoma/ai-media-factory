@@ -149,3 +149,16 @@ def test_hindi_narration_never_reaches_the_picture_model_as_a_quote():
             raise RuntimeError("quota")
 
     assert cine.english_moments(Broken(), scene, shots, {}) == 0
+
+
+def test_characters_are_named_in_letters_the_picture_model_reads_and_tied_to_their_reference():
+    from types import SimpleNamespace
+
+    names = cine.prompt_names({"bal_krishna": SimpleNamespace(name="बाल कृष्ण"), "meera": SimpleNamespace(name="Meera")})
+    assert names == {"bal_krishna": "Bal Krishna", "meera": "Meera"}
+    bible = cine.VisualBible("cel_2d", "golden-hour ambers", "golden hour backlight", 1)
+    shot = cine.ShotPlan("medium", "push_in", 0, 1, ["meera", "bal_krishna"], moment="They smile")
+    prompt = cine.shot_prompt(_scene(), shot, bible, names, "a lane", referenced=["meera", "bal_krishna"])
+    assert "Meera is the character in reference picture 1 and Bal Krishna is the character in reference picture 2" in prompt
+    assert "each appears only once" in prompt and "कृष्ण" not in prompt
+    assert "reference picture 1" not in cine.shot_prompt(_scene(), shot, bible, names, "a lane")

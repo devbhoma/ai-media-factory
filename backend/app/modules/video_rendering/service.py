@@ -452,7 +452,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             if "writer" not in cine_state:
                 cine_state["writer"] = maybe_llm("shot.moments")  # None when no text model is set up
             cine.english_moments(
-                cine_state["writer"], scene_obj, shots, {cid: spec.name for cid, spec in cast.items()},
+                cine_state["writer"], scene_obj, shots, cine.prompt_names(cast),
                 on_usage=lambda reply: record_usage(
                     db, channel_id=channel.id, episode_id=episode.id, provider=reply.provider, operation="shot_moments",
                     units=reply.input_tokens + reply.output_tokens,
@@ -491,18 +491,19 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 cine_state["designed"] += 1
                 cine_state["designs"][cid] = diversity.picture_signature(sheet)
             place = ((bg_obj.description or bg_obj.prompt) if bg_obj else "") or scene_obj.setting_description
-            names = {cid: spec.name for cid, spec in cast.items()}
+            names = cine.prompt_names(cast)
             pictures = []
             _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
             for n, shot in enumerate(shots):
                 path = image_dir / f"scene-{scene_index}-shot-{n}.png"
-                refs = [sheets[c] for c in shot.subjects if c in sheets]  # the characters only: a place
-                # reference makes every shot of the scene the same picture again
+                shown = [c for c in shot.subjects if c in sheets][:4]
+                refs = [sheets[c] for c in shown]  # the characters only: a place reference makes every
+                # shot of the scene the same picture again
                 prompt = cine.shot_prompt(scene_obj, shot, bible, names, place,
-                                          {cid: cine.look(spec) for cid, spec in cast.items()})
+                                          {cid: cine.look(spec) for cid, spec in cast.items()}, referenced=shown)
                 for attempt in range(1 + max(0, settings.vision_qc_max_repaints)):
                     drawn = time.monotonic()
-                    spent += provider.generate(prompt, path, size, references=refs[:4],
+                    spent += provider.generate(prompt, path, size, references=refs,
                                                seed=bible.seed + scene_index * 101 + n + attempt * 7919)
                     cine_state["picture_seconds"] += time.monotonic() - drawn
                     check = check_shot(scene_obj, bg_obj, shot, path, scene_index)

@@ -10,6 +10,11 @@ from __future__ import annotations
 import zlib
 
 
+# A palette is colours only. Naming a place ("city") makes the picture model draw it, even behind an ancient
+# village. Scripts keep the old wording in their pinned template, so it is translated here.
+_COLOURS_ONLY = {"night city neon": "deep night blues with magenta and cyan glow"}
+
+
 def choose_look(spec: dict, seed_text: str, recent: list[dict], *, locked: dict | None = None, avoid: int = 4) -> dict:
     """{"style": "template", "style_text", "palette", "lighting", "seed", "template"}.
 
@@ -18,13 +23,14 @@ def choose_look(spec: dict, seed_text: str, recent: list[dict], *, locked: dict 
 
     look = (spec or {}).get("look") or {}
     style_text = str(look.get("art_style") or "").strip()
-    palettes = [str(p) for p in look.get("palettes") or [] if str(p).strip()] or ["natural colours"]
+    palettes = [_COLOURS_ONLY.get(str(p), str(p)) for p in look.get("palettes") or [] if str(p).strip()] or ["natural colours"]
     lighting = [str(p) for p in look.get("lighting") or [] if str(p).strip()] or ["soft daylight"]
     seed = zlib.crc32(seed_text.encode())
     if locked and locked.get("palette"):
-        return {"style": "template", "style_text": style_text, "palette": locked["palette"],
+        return {"style": "template", "style_text": style_text,
+                "palette": _COLOURS_ONLY.get(locked["palette"], locked["palette"]),
                 "lighting": locked.get("lighting") or lighting[0], "seed": seed}
-    used_palettes = {item.get("palette") for item in recent[:avoid]}
+    used_palettes = {_COLOURS_ONLY.get(item.get("palette"), item.get("palette")) for item in recent[:avoid]}
     used_light = {item.get("lighting") for item in recent[:max(1, avoid // 2)]}
     free_palettes = [p for p in palettes if p not in used_palettes] or palettes
     free_light = [p for p in lighting if p not in used_light] or lighting
