@@ -182,11 +182,35 @@ Times are my working time; downloads, renders and your reviews come on top and t
 | Changing the embedding model breaks duplicate detection | Store the model name with each vector; re-embed everything when it changes |
 | New models change licence | Record the licence for each model; commercial-use licences only |
 
-## 9. Decisions needed
+## 9. Results (25 December 2026)
 
-1. Start with Phases 0–2? They hold nearly all the savings and need no new software. *(Recommended.)*
-2. For Bhakti, is a small drop in picture quality acceptable to save about $1.13 an episode, or must it match Gemini?
-3. Is the local text backup worth having for outages, given that it saves little money?
+Three new episodes were made from topic to video with the Gemini key removed. Paid API cost: $0. The voices still
+come partly from Microsoft Edge, which is free but needs the internet.
+
+| Episode | Length | Render time | Result |
+| --- | --- | --- | --- |
+| Bunty: cricket coach | 25 s | 74 s | Good |
+| Gaming Squad: the missing router | 35 s | 55 s | Good. The story is about a router, but no router is drawn |
+| Bhakti: Hanuman meets Ram | 46 s | 40 min | Story, voices, light and forest good; about 9 of 20 pictures wrong. **Do not publish** |
+
+- **Writing** (`gemma4:12b`): 1 of 4 test scripts passed at first, 4 of 4 after the fixes. A script takes 4–8 minutes.
+- **Bhakti pictures** (FLUX.2 Klein 4B): style and places now hold. What still fails is several people in one
+  picture: Laxman drawn twice, Hanuman with Ram's face, the monk beside Hanuman although they are one person.
+- **Picture check:** in a separate test it found 7 of 11 bad pictures. In the Hanuman episode it passed 18 of 20,
+  so it missed most of the wrong ones. It cannot replace a person looking at each Bhakti video.
+- **Thumbnails** are now drawn from the video's own characters, with correct Hindi.
+
+**Recommendation:** use local AI for Bunty and Gaming Squad. For Bhakti, keep stories and places local, but do not
+publish local character pictures. Next to try, still free: one person per picture, and no picture of a disguised
+character beside their true form.
+
+Not done yet: drawing the three older Bhakti episodes again for a before/after comparison.
+
+## 10. Decisions needed
+
+1. Turn on local AI for Bunty and Gaming Squad on the live channel? *(Recommended.)*
+2. Bhakti: wait while the one-person pictures are tried, or go back to Gemini pictures later? *(Try first.)*
+3. Merge the `hybrid-ai` branch?
 
 ## Sources
 

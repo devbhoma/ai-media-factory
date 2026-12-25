@@ -20,6 +20,7 @@ WIDTH, HEIGHT = 1280, 720
 DRAWN = {"2d_puppet", "cartoon_2d", "storybook"}
 CLOSER = 4 / 3  # drawn frames are made this much larger and cropped to the characters
 MARGIN = 48
+PERSON = 120  # half the width a standing person needs in a drawn frame
 SIZE = 76  # of the title; longer lines are scaled down to fit
 ONE_LINE = 26  # characters
 PANEL = 540  # width of a tall picture beside the title: its upper three quarters
@@ -65,6 +66,8 @@ def drawn_frame(parsed, scene_index: int, config, *, background: Path | None, ca
     if not pictures:
         return None
     spots = [actor.x for actor in scene.actors] or [0.5]
+    if (max(spots) - min(spots)) * full_w > WIDTH - 2 * PERSON:  # too far apart for the closer crop: everybody, a little smaller
+        return pictures[0].convert("RGB").resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
     left = int((min(spots) + max(spots)) / 2 * full_w - WIDTH / 2)
     left = max(0, min(full_w - WIDTH, left))
     return pictures[0].convert("RGB").crop((left, full_h - HEIGHT, left + WIDTH, full_h))
