@@ -60,7 +60,7 @@ def waiting_jobs(db, channel_id) -> list[PublishingJob]:
 def retry_waiting_uploads(db, channel: Channel, now: datetime | None = None, *, starter=None) -> list[str]:
     """Start the uploads that are due; returns the episode ids started."""
 
-    from app.modules.autopilot.release import next_publish_slot
+    from app.modules.autopilot.release import next_publish_slot, show_of
     from app.modules.publishing.service import start_publish_episode
 
     starter = starter or start_publish_episode
@@ -82,7 +82,7 @@ def retry_waiting_uploads(db, channel: Channel, now: datetime | None = None, *, 
             job.scheduled_for = None
             db.commit()
             try:
-                publish_at = next_publish_slot(db, channel, now)
+                publish_at = next_publish_slot(db, channel, now, series=show_of(db, episode))
             except Exception:
                 privacy, publish_at = "public", None  # no free slot configured: publish on upload
         try:

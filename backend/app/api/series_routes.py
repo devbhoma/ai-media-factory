@@ -60,6 +60,7 @@ class SeriesBody(BaseModel):
     cast_ids: list[uuid.UUID] | None = Field(default=None, max_length=6)
     cast: list[CastBody] | None = Field(default=None, max_length=6)
     template_id: uuid.UUID | None = None
+    schedule: dict | None = None
 
 
 class CountBody(BaseModel):
@@ -99,6 +100,7 @@ def series_out(series: Series) -> dict:
         "lesson_focus": series.lesson_focus, "audience": series.audience, "language": series.language,
         "content_nature": series.content_nature, "status": series.status, "seed_keywords": series.seed_keywords or [],
         "cast_ids": series.cast_ids or [], "template_id": str(series.template_id) if series.template_id else None,
+        "schedule": series.schedule or None,
         "updated_at": iso(series.updated_at),
     }
 
@@ -136,6 +138,18 @@ def patch_series(series_id: uuid.UUID, body: SeriesBody, db=Depends(get_db), _us
 @router.delete("/series/{series_id}", status_code=204)
 def remove_series(series_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
     service.delete_series(db, current_channel(db), series_id)
+
+
+@router.get("/series/{series_id}/schedule")
+def get_series_schedule(series_id: uuid.UUID, days: int = 14, db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """The show's upcoming slots and the video booked on each (or none)."""
+
+    from app.modules.autopilot.show_schedule import describe, upcoming_slots
+
+    channel = current_channel(db)
+    series = service.get_series(db, channel, series_id)
+    return {"rule": describe(series.schedule), "schedule": series.schedule or None,
+            "slots": upcoming_slots(db, channel, series, max(1, min(days, 60)))}
 
 
 @router.post("/series/suggest")

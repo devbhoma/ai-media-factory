@@ -677,6 +677,8 @@ class Series(Base):
     language: Mapped[str] = mapped_column(String(8), default="")
     content_nature: Mapped[str] = mapped_column(String(16), default="fiction")
     cast_ids: Mapped[list] = mapped_column(JSON, default=list)
+    # When this show goes out: {"days": [0..6, Monday=0], "times": ["13:00"]} in IST. None: the channel's slots.
+    schedule: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # The series' locked template (content_templates.id); None = the channel default.
     template_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     seed_keywords: Mapped[list] = mapped_column(JSON, default=list)

@@ -236,7 +236,11 @@ def get_schedule(days: int = 30, db=Depends(get_db), _user: str = Depends(get_cu
             "when": iso(job.scheduled_for or (episode.published_at if episode else None) or job.created_at),
             "scheduled": job.scheduled_for is not None, "status": job.status, "privacy": job.privacy,
             "youtube_video_id": job.youtube_video_id,
+            "topic_id": str(episode.topic_id) if episode else None,
         })
+    from app.modules.episodes.chain import attach_show
+
+    attach_show(db, entries)
     free = []
     for skip in range(min(10, days * max(1, len(channel_automation(channel).publish_slots_ist)))):
         try:
@@ -248,8 +252,10 @@ def get_schedule(days: int = 30, db=Depends(get_db), _user: str = Depends(get_cu
         free.append(iso(slot))
     from app.modules.autopilot.release import ready_to_publish
 
+    from app.modules.autopilot.show_schedule import empty_slots
+
     return {"entries": entries, "free_slots": free, "slots_ist": channel_automation(channel).publish_slots_ist,
-            "ready": ready_to_publish(db, channel)}
+            "show_gaps": empty_slots(db, channel, min(days, 30), now), "ready": ready_to_publish(db, channel)}
 
 
 @router.get("/growth")

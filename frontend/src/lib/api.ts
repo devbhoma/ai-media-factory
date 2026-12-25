@@ -926,6 +926,7 @@ export type InboxItem =
   | (InboxBase & { type: "failed_render"; meta: { episode: Episode; script_id: string } })
   | (InboxBase & { type: "failed_upload"; meta: { privacy: string; scheduled_for: string | null } })
   | (InboxBase & { type: "failed_draft"; meta: { topic_id: string; story_id: string | null } })
+  | (InboxBase & { type: "empty_slots"; meta: { show: { id: string; name: string }; rule: string; slots: string[] } })
   | (InboxBase & { type: "alert"; meta: SystemAlert });
 
 export type InboxItemType = InboxItem["type"];

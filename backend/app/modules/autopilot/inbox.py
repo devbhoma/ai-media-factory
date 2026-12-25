@@ -104,6 +104,18 @@ def build_inbox(db, channel: Channel) -> dict:
             },
         })
 
+    # A show with its own schedule and no video booked for some of its next slots.
+    from app.modules.autopilot.show_schedule import empty_slots
+
+    for gap in empty_slots(db, channel, 7, now):
+        first = gap["slots"][0]
+        items.append({
+            "type": "empty_slots", "id": f"gaps:{gap['show']['id']}", "entity_id": gap["show"]["id"], "severity": "action",
+            "title": f"{gap['show']['name']}: {len(gap['slots'])} slot{'s' if len(gap['slots']) != 1 else ''} with no video",
+            "detail": f"{gap['rule']}. Next empty slot: {first}. Make or book a video for it.",
+            "created_at": iso(now), "link": f"/episodes?show={gap['show']['id']}", "meta": gap,
+        })
+
     # Draft scripts waiting for a human.
     draft_scripts = list(db.scalars(
         select(Script).where(Script.channel_id == channel.id, Script.status == "draft")

@@ -213,6 +213,10 @@ def _apply_series_fields(db, channel: Channel, series: Series, data: dict) -> No
         if data["status"] not in ("active", "paused"):
             raise AppError("Status must be active or paused", 422)
         series.status = data["status"]
+    if "schedule" in data:
+        from app.modules.autopilot.show_schedule import normalize_schedule
+
+        series.schedule = normalize_schedule(data["schedule"])
     if "seed_keywords" in data:
         series.seed_keywords = [str(k).strip()[:60] for k in (data["seed_keywords"] or []) if str(k).strip()][:12]
     if "template_id" in data:

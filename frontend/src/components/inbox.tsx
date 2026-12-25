@@ -51,6 +51,7 @@ const TYPE_LABEL: Record<InboxItem["type"], string> = {
   failed_render: "Render failed",
   failed_upload: "Upload failed",
   failed_draft: "Draft failed",
+  empty_slots: "Empty slots",
 };
 
 const BIG = "w-full justify-center py-3 text-base sm:w-auto sm:py-2 sm:text-sm";
@@ -105,6 +106,8 @@ export function InboxCard({ item, actions }: { item: InboxItem; actions: InboxAc
       return <FailedUploadCard item={item} actions={actions} />;
     case "failed_draft":
       return <FailedDraftCard item={item} />;
+    case "empty_slots":
+      return <EmptySlotsCard item={item} />;
     case "alert":
       return <AlertCard item={item} actions={actions} />;
     default:
@@ -660,6 +663,24 @@ function FailedDraftCard({ item }: { item: ItemOf<"failed_draft"> }) {
           Open topic
         </Link>
       </div>
+    </CardShell>
+  );
+}
+
+function EmptySlotsCard({ item }: { item: ItemOf<"empty_slots"> }) {
+  return (
+    <CardShell item={item}>
+      <p className="mt-1 text-sm text-muted">{item.detail}</p>
+      <ul className="mt-2 flex flex-wrap gap-1.5 text-xs">
+        {item.meta.slots.map((slot) => <li key={slot} className="rounded-full border border-line px-2.5 py-1">{slot}</li>)}
+      </ul>
+      {item.link ? (
+        <div className="mt-4">
+          <Link className="rounded-full bg-accent px-4 py-3 text-center text-base font-semibold text-white sm:py-2 sm:text-sm" href={item.link}>
+            Open this show’s episodes
+          </Link>
+        </div>
+      ) : null}
     </CardShell>
   );
 }

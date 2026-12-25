@@ -49,8 +49,19 @@ def taken_slots(db, channel_id: uuid.UUID, since: datetime) -> list[datetime]:
             if job.status != "failed" or is_upload_limit(job.error)]
 
 
-def next_publish_slot(db, channel: Channel, now: datetime | None = None, *, skip: int = 0) -> datetime:
-    """The first configured IST slot that is at least MIN_LEAD away and not already booked."""
+def slot_times_for(settings, series, local_day) -> list[tuple[int, int]]:
+    """The (hour, minute) slots of one IST day: the show's own days and times when it has a schedule, else the channel's."""
+
+    schedule = (series.schedule or {}) if series is not None else {}
+    if schedule.get("days") and schedule.get("times"):
+        return _slot_times(schedule["times"]) if local_day.weekday() in schedule["days"] else []
+    return _slot_times(settings.publish_slots_ist)
+
+
+def next_publish_slot(db, channel: Channel, now: datetime | None = None, *, skip: int = 0, series=None) -> datetime:
+    """The first IST slot that is at least MIN_LEAD away and not already booked.
+
+    A show with its own schedule (days and times) uses that; everything else uses the channel's slots."""
 
     settings = channel_automation(channel)
     moment = as_utc(now or utcnow())
@@ -58,7 +69,7 @@ def next_publish_slot(db, channel: Channel, now: datetime | None = None, *, skip
     local_day = moment.astimezone(IST).date()
     for offset in range(LOOKAHEAD_DAYS):
         day = local_day + timedelta(days=offset)
-        for hour, minute in _slot_times(settings.publish_slots_ist):
+        for hour, minute in slot_times_for(settings, series, day):
             candidate = datetime(day.year, day.month, day.day, hour, minute, tzinfo=IST).astimezone(timezone.utc)
             if candidate < moment + MIN_LEAD:
                 continue
@@ -68,7 +79,16 @@ def next_publish_slot(db, channel: Channel, now: datetime | None = None, *, skip
                 skip -= 1
                 continue
             return candidate
-    raise AppError("No free publish slot in the next 60 days. Add more slots in Autopilot settings.", 409)
+    raise AppError("No free publish slot in the next 60 days. Add more slots in Autopilot settings or on the show.", 409)
+
+
+def show_of(db, episode: Episode):
+    """The show (series) an episode belongs to, if any."""
+
+    from app.models import Series, TopicIdea
+
+    topic = db.get(TopicIdea, episode.topic_id) if episode.topic_id else None
+    return db.get(Series, topic.series_id) if topic is not None and topic.series_id else None
 
 
 def hold_reasons(db, channel: Channel, episode: Episode) -> list[str]:
@@ -133,7 +153,7 @@ def release_episode(
         raise AppError("Only a video that passed quality checks can be released", 409)
     resolved_privacy = privacy or settings.publish_privacy
     if resolved_privacy == "scheduled" and publish_at is None:
-        publish_at = next_publish_slot(db, channel)
+        publish_at = next_publish_slot(db, channel, series=show_of(db, episode))
     if actor == "operator":
         _mark_operator_review(db, episode)
     job = start_publish_episode(

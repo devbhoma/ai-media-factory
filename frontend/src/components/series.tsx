@@ -51,6 +51,7 @@ export type Series = {
   seed_keywords: string[];
   cast_ids: string[];
   template_id?: string | null;
+  schedule?: { days: number[]; times: string[] } | null;
 };
 type Idea = Omit<Series, "id" | "status" | "cast_ids" | "language" | "content_nature"> & { cast: Array<Partial<CastMember>> };
 type Listing = { series: Series[]; cast: CastMember[]; pillars: string[]; kinds: string[] };
@@ -177,6 +178,7 @@ export function SeriesManager() {
                   </div>
                   <p className="text-sm">{series.premise}</p>
                   {series.lesson_focus ? <p className="text-xs text-muted">Each episode: {series.lesson_focus}</p> : null}
+                  {describeSchedule(series.schedule) ? <p className="mt-1 text-xs text-muted">Goes live: {describeSchedule(series.schedule)}</p> : null}
                   <p className="mt-1 text-xs text-muted">
                     Cast: {series.cast_ids.map((id) => castById[id]?.name).filter(Boolean).join(", ") || "none yet"}
                   </p>
@@ -315,6 +317,13 @@ export function SeriesManager() {
   );
 }
 
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+export function describeSchedule(schedule?: Series["schedule"]) {
+  if (!schedule || !schedule.days?.length) return "";
+  const days = schedule.days.length === 7 ? "Every day" : schedule.days.map((d) => WEEKDAYS[d]).join(", ");
+  return `${days} at ${(schedule.times || []).join(", ")} IST`;
+}
+
 function SeriesForm({ series, cast, pillars, busy, onSave, onCancel, onDelete }: {
   series: Partial<Series>;
   cast: CastMember[];
@@ -364,6 +373,29 @@ function SeriesForm({ series, cast, pillars, busy, onSave, onCancel, onDelete }:
         <textarea className="field mt-1" rows={3} value={(values.seed_keywords || []).join("\n")}
           onChange={(e) => set({ seed_keywords: e.target.value.split("\n").map((v) => v.trim()).filter(Boolean) })} />
       </label>
+      <fieldset className="text-sm">
+        <legend>When this show goes live (IST). Leave all days off to use the channel slots.</legend>
+        <div className="mt-1 flex flex-wrap items-center gap-2">
+          {WEEKDAYS.map((name, day) => {
+            const days = values.schedule?.days || [];
+            const on = days.includes(day);
+            return (
+              <button key={name} type="button"
+                className={`rounded-full border px-3 py-1.5 text-xs ${on ? "border-ink bg-ink text-paper" : "border-line bg-card text-muted"}`}
+                onClick={() => {
+                  const next = on ? days.filter((d) => d !== day) : [...days, day].sort();
+                  set({ schedule: next.length ? { days: next, times: values.schedule?.times?.length ? values.schedule.times : ["13:00"] } : null });
+                }}>
+                {name}
+              </button>
+            );
+          })}
+          {values.schedule ? (
+            <input type="time" className="field w-auto" value={values.schedule.times?.[0] || "13:00"}
+              onChange={(e) => set({ schedule: { days: values.schedule?.days || [], times: [e.target.value || "13:00"] } })} />
+          ) : null}
+        </div>
+      </fieldset>
       <fieldset className="text-sm">
         <legend>Cast (up to 6)</legend>
         <div className="mt-1 flex flex-wrap gap-2">
