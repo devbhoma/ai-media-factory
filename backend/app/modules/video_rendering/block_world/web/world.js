@@ -37,14 +37,70 @@ const KINDS = {
   roof: mat({ map: roof }), bark: mat({ map: bark }), leaf: mat({ map: leaf }), pink: mat({ map: pink }), stone: mat({ map: stone }), glass: mat({ map: glass }),
 };
 
-function buildWorld(scene) {
+const ice = pattern("#bfe8f7", ["#d6f3fd", "#a5d9ee", "#ffffff"], 31), snow = pattern("#f6fbff", ["#ffffff", "#e3eef7"], 32), pine = pattern("#2f7d63", ["#3b9174", "#276b54", "#f4fbff"], 33);
+const rock = pattern("#4a3f4f", ["#574a5d", "#3d3442"], 34), ember = pattern("#ff6a1f", ["#ffb02e", "#ffd95a", "#f04a12"], 35), sand = pattern("#f1d28b", ["#e6c477", "#f8dfa3"], 36), brick = pattern("#e0b264", ["#d3a354", "#ebc27a"], 37, (g) => { g.fillStyle = "#b98a43"; for (const y of [3, 7, 11, 15]) g.fillRect(0, y, 16, 1); for (const y of [0, 8]) g.fillRect(4, y, 1, 3); for (const y of [4, 12]) g.fillRect(11, y, 1, 3); });
+const cactus = pattern("#4faa58", ["#3f9449", "#8fd694"], 38), candy = pattern("#ffd0e6", ["#ffc0dc", "#ffe3f0"], 39), choco = pattern("#7b4a2e", ["#6b3e26", "#8f5a3a"], 40), mint = pattern("#8fe8cf", ["#aef3df", "#79d8bd"], 41), stripe = pattern("#ffffff", ["#ffffff"], 42, (g) => { g.fillStyle = "#ff5a7a"; for (let i = 0; i < 16; i++) for (let k = 0; k < 16; k++) if ((i + k) % 8 < 4) g.fillRect(i, k, 1, 1); });
+const moon = pattern("#c3c6d6", ["#b2b6c9", "#d3d6e4"], 43), crater = pattern("#8f93aa", ["#8388a0", "#9da1b6"], 44), metal = pattern("#e8edf5", ["#dbe2ee", "#f5f8fc"], 45, (g) => { g.fillStyle = "#aab4c6"; for (const [x, y] of [[1, 1], [14, 1], [1, 14], [14, 14]]) g.fillRect(x, y, 1, 1); }), darkTop = pattern("#3f6b62", ["#4a7a70", "#345a52"], 46), web = pattern("#5b4a6b", ["#6a5779", "#4d3e5c"], 47);
+const tile = (c) => pattern(c, [c], 48, (g) => { g.strokeStyle = "rgba(255,255,255,.55)"; g.strokeRect(0.5, 0.5, 15, 15); });
+Object.assign(KINDS, { ice: mat({ map: ice }), snow: mat({ map: snow }), pine: mat({ map: pine }), rock: mat({ map: rock }), ember: new THREE.MeshBasicMaterial({ map: ember }), sand: mat({ map: sand }), brick: mat({ map: brick }), cactus: mat({ map: cactus }), candy: mat({ map: candy }), choco: mat({ map: choco }), mint: mat({ map: mint }), stripe: mat({ map: stripe }), moon: mat({ map: moon }), crater: mat({ map: crater }), metal: mat({ map: metal }), darkTop: mat({ map: darkTop }), web: mat({ map: web }), lamp: new THREE.MeshBasicMaterial({ color: "#ffd76a" }), red: mat({ map: tile("#ff5964") }), blue: mat({ map: tile("#4c8dff") }), yellow: mat({ map: tile("#ffd23f") }), green: mat({ map: tile("#3ecf8e") }), purple: mat({ map: tile("#9b6bff") }) });
+
+// Every place of the show: its light, its ground, and what stands there.
+const PLACES = {
+  village: {},
+  night: { sky: "#1c1f4a", fog: "#2c2f63", light: 1.7, sun: 1.7, sunColour: "#9db4ff", ground: "darkTop", under: "dirt", road: "stone", trees: ["web", "web"], stars: 1, clouds: 0 },
+  playground: { ground: "grass", road: "path", trees: ["leaf", "leaf"], clear: 1 },
+  lava: { sky: "#4a1420", fog: "#6b2020", light: 2.1, sun: 2.2, sunColour: "#ffb08a", ground: "rock", under: "rock", road: "rock", clouds: 0 },
+  snow: { sky: "#cfe9ff", fog: "#e8f5ff", light: 2, sun: 2.2, ground: "snow", under: "ice", road: "ice", trees: ["pine", "pine"] },
+  candy: { sky: "#ffd9f0", fog: "#ffe9f6", light: 2.2, sun: 2.3, ground: "candy", under: "choco", road: "choco" },
+  desert: { sky: "#ffdf9e", fog: "#ffebc2", light: 2, sun: 2.8, ground: "sand", under: "sand", road: "brick" },
+  space: { sky: "#0d0b26", fog: "#15123a", light: 1.5, sun: 2.6, ground: "moon", under: "crater", road: "crater", stars: 1, clouds: 0 },
+};
+
+function furnish(name, put, hill, scene) {
+  const solid = (k, x0, x1, y0, y1, z0, z1) => { for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) put(k, x, y + 0.5, z); };
+  if (name === "night") {
+    for (const [x, z] of [[-4, -3], [4, -4], [-5, -10], [5, -10]]) { solid("bark", x, x, 0, 2, z, z); put("lamp", x, 3.5, z); }
+    solid("stone", -5, 5, 0, 5, -18, -15); for (const x of [-6, -5, 5, 6]) solid("stone", x, x, 0, 9, -17, -16); solid("web", -2, 2, 6, 8, -17, -16); for (const [x, y] of [[-3, 3], [3, 3], [0, 7], [-5, 7], [5, 7]]) put("lamp", x, y + 0.5, -14.9); solid("bark", -1, 1, 0, 2, -14.95, -14.95);
+  }
+  if (name === "playground") {
+    for (let x = -7; x <= 7; x++) for (let z = -9; z <= -2; z++) put(["red", "yellow", "blue", "green"][(((x + z) % 4) + 4) % 4], x, -0.46, z);
+    solid("purple", -6, -4, 0, 2, -8, -6); for (let i = 0; i < 4; i++) put("yellow", -3 + i, 2.5 - i * 0.8, -7); solid("red", -6, -4, 5, 5, -8, -6); for (const [x, z] of [[-6, -8], [-4, -8], [-6, -6], [-4, -6]]) solid("yellow", x, x, 3, 4, z, z);
+    for (const x of [2, 7]) solid("blue", x, x, 0, 4, -7, -7); solid("blue", 2, 7, 5, 5, -7, -7); for (const x of [3.6, 5.6]) { for (const d of [-0.35, 0.35]) { const rope = box(0.05, 3.4, 0.05, plain("#f3f3f3")); rope.position.set(x + d, 3.4, -7); scene.add(rope); } const seat = box(0.95, 0.12, 0.45, plain("#ff5964")); seat.position.set(x, 1.7, -7); scene.add(seat); }
+    for (const x of [-3, 3]) solid("stripe", x, x, 0, 3, -14, -14); solid("stripe", -3, 3, 4, 4, -14, -14);
+  }
+  if (name === "lava") {
+    for (let z = -26; z <= 2; z++) for (const s of [-1, 1]) for (let k = 0; k < 2; k++) put("ember", s * (5 + k + Math.round(Math.sin(z * 0.5))), -0.42, z);
+    for (let i = 0; i < 26; i++) { const x = Math.round((rand(i + 8) - 0.5) * 34), z = -5 - Math.floor(rand(i + 40) * 20), h = 2 + Math.floor(rand(i + 3) * 6); if (Math.abs(x) > 7) { solid("rock", x, x + 1, 0, h, z, z + 1); if (i % 3 === 0) put("ember", x, h + 1.5, z); } }
+    for (let r = 0; r < 9; r++) { const w = 9 - r; for (let x = -w; x <= w; x++) for (let z = 0; z < 2; z++) put(r > 6 || (x === 0 && r > 1) ? "ember" : "rock", x, r + 0.5, -20 + r * 0.3 - z); }
+  }
+  if (name === "snow") {
+    for (let x = -3; x <= 3; x++) for (let y = 0; y <= 3; y++) for (let z = -3; z <= 3; z++) { const d = Math.hypot(x, y * 1.05, z); if (d <= 3.4 && d > 2.4 && !(z > 1 && Math.abs(x) < 1 && y < 2)) put((x + y + z) % 2 ? "ice" : "snow", x + 5, y + 0.5, z - 9); }
+    for (const [s, y] of [[1.5, 0.7], [1.1, 1.9], [0.8, 2.8]]) { const b = box(s, s, s, plain("#ffffff")); b.position.set(-4.4, y, -4); scene.add(b); } const n = box(0.14, 0.14, 0.6, plain("#ff8a2b")); n.position.set(-4.4, 2.8, -3.4); scene.add(n); for (const d of [-0.2, 0.2]) { const e = box(0.12, 0.12, 0.05, plain("#22222c")); e.position.set(-4.4 + d, 3, -3.58); scene.add(e); }
+  }
+  if (name === "candy") {
+    for (const [x, z, k] of [[-5, -6, "red"], [5, -5, "mint"], [-8, -11, "yellow"], [8, -11, "purple"], [2, -15, "red"], [-3, -17, "mint"]]) { solid("stripe", x, x, 0, 3, z, z); for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if (Math.hypot(a, b) < 2.4) put((a + b) % 2 ? k : "candy", x + a, 6.5 + b, z); }
+    solid("choco", -2, 2, 0, 2, -12, -9); for (let r = 0; r < 3; r++) solid("candy", -3 + r, 3 - r, 3 + r, 3 + r, -13 + r, -8 - r); put("red", 0, 6.5, -10.5); solid("mint", 0, 0, 0, 1, -8.95, -8.95);
+  }
+  if (name === "desert") {
+    for (let r = 0; r < 9; r++) solid("brick", -9 + r, 9 - r, r, r, -26 + r, -10 - r); solid("lamp", 0, 0, 0, 2, -9.9, -9.9); for (const s of [-1, 1]) { solid("brick", s * 4, s * 4, 0, 4, -7, -7); put("lamp", s * 4, 5.5, -7); }
+    for (const [x, z] of [[-7, -4], [7, -3], [-10, -9], [11, -8]]) { solid("cactus", x, x, 0, 3, z, z); put("cactus", x + 1, 2.5, z); put("cactus", x + 1, 3.5, z); put("cactus", x - 1, 1.5, z); }
+  }
+  if (name === "space") {
+    solid("metal", 3, 5, 0, 6, -11, -9); for (const [x, z] of [[2, -10], [6, -10], [4, -8]]) solid("red", x, x, 0, 1, z, z); solid("red", 4, 4, 7, 8, -10, -10); solid("red", 3, 5, 7, 7, -11, -9); put("glass", 4, 4.5, -8.9);
+    solid("metal", -7, -4, 0, 2, -10, -7); solid("glass", -6, -5, 3, 3, -9, -8); solid("lamp", -5, -5, 1, 1, -6.95, -6.95);
+    const ball = new THREE.Mesh(new THREE.IcosahedronGeometry(6, 1), new THREE.MeshBasicMaterial({ color: "#5ea0ff", fog: false })); ball.position.set(-14, 21, -50); const ring = box(19, 0.5, 5, new THREE.MeshBasicMaterial({ color: "#ffd38a", fog: false })); ring.rotation.set(0.35, 0, 0.35); ring.position.copy(ball.position); scene.add(ball, ring);
+  }
+}
+
+function buildWorld(scene, name = "village") {
+  const place = PLACES[name]; if (!place) throw new Error(`No such place: ${name}`);
   const cells = Object.fromEntries(Object.keys(KINDS).map((k) => [k, []]));
   const put = (k, x, y, z) => cells[k].push([x, y, z]);
   const hill = (x, z) => { const d = Math.max(0, Math.hypot(x, z + 2) - 15); return Math.floor(Math.min(6, d * 0.34 * (0.6 + 0.8 * rand(Math.floor(x / 4) * 13 + Math.floor(z / 4) * 7)))); };
   for (let x = -26; x <= 26; x++) for (let z = -30; z <= 12; z++) {
     const h = z > 4 ? 0 : hill(x, z), road = Math.abs(x - Math.round(Math.sin(z * 0.3) * 1.6)) <= 1 && h === 0;
-    put(road ? "path" : "grass", x, h - 0.5, z);
-    for (let y = 0; y < h; y++) if (y > h - 4) put("dirt", x, y - 0.5, z);
+    put(road ? place.road || "path" : place.ground || "grass", x, h - 0.5, z);
+    for (let y = 0; y < h; y++) if (y > h - 4) put(place.under || "dirt", x, y - 0.5, z);
   }
   const tree = (x, z, kind, tall = 3) => {
     const g = hill(x, z);
@@ -53,7 +109,7 @@ function buildWorld(scene) {
       const r = Math.abs(a) + Math.abs(b) + c; if (r <= 4 - (c === 2 ? 1 : 0) && !(Math.abs(a) === 2 && Math.abs(b) === 2)) put(kind, x + a, g + tall + c + 0.5, z + b);
     }
   };
-  [[-6, -6, "leaf", 3], [6, -5, "pink", 3], [-9, -12, "pink", 4], [9, -12, "leaf", 4], [-13, -7, "leaf", 4], [13, -8, "leaf", 3], [2, -17, "pink", 4], [-4, -19, "leaf", 5], [17, -15, "pink", 5], [-17, -16, "leaf", 5], [-8, 1, "leaf", 3], [9, 0, "pink", 3]].forEach((t) => tree(...t));
+  if (place.trees || name === "village") [[-6, -6, "leaf", 3], [6, -5, "pink", 3], [-9, -12, "pink", 4], [9, -12, "leaf", 4], [-13, -7, "leaf", 4], [13, -8, "leaf", 3], [2, -17, "pink", 4], [-4, -19, "leaf", 5], [17, -15, "pink", 5], [-17, -16, "leaf", 5], [-8, 1, "leaf", 3], [9, 0, "pink", 3]].forEach(([x, z, k, h]) => { if (!(place.clear && Math.abs(x) < 9 && z > -10) && !(name === "night" && Math.abs(x) < 6 && z < -12)) tree(x, z, place.trees ? place.trees[k === "leaf" ? 0 : 1] : k, h); });
   const house = (x0, z0, w, d) => {
     for (let x = 0; x < w; x++) for (let z = 0; z < d; z++) for (let y = 0; y < 3; y++) {
       const edge = x === 0 || z === 0 || x === w - 1 || z === d - 1; if (!edge) continue;
@@ -62,23 +118,28 @@ function buildWorld(scene) {
     }
     for (let r = 0; r <= Math.floor((w + 1) / 2); r++) for (let z = -1; z <= d; z++) for (let x = r - 1; x <= w - r; x++) if (x === r - 1 || x === w - r) put("roof", x0 + x, 3.5 + r, z0 + z); else if ((z === 0 || z === d - 1)) put("plank", x0 + x, 3.5 + r, z0 + z);
   };
-  house(-6, -13, 5, 4); house(3, -12, 5, 4);
+  if (name === "village") { house(-6, -13, 5, 4); house(3, -12, 5, 4); }
+  furnish(name, put, hill, scene);
   const m = new THREE.Matrix4();
   for (const [k, list] of Object.entries(cells)) {
-    const mesh = new THREE.InstancedMesh(CUBE, KINDS[k], list.length); mesh.castShadow = !["grass", "path", "dirt"].includes(k); mesh.receiveShadow = true;
+    if (!list.length) continue;
+    const mesh = new THREE.InstancedMesh(CUBE, KINDS[k], list.length); mesh.castShadow = !["grass", "path", "dirt", "ember", "lamp", place.ground, place.road, place.under].includes(k) || ["stone", "rock", "brick", "choco"].includes(k); mesh.receiveShadow = true;
     list.forEach((p, i) => mesh.setMatrixAt(i, m.makeTranslation(...p))); mesh.frustumCulled = false; scene.add(mesh);
   }
   const colours = ["#ff6b81", "#ffd54a", "#ffffff", "#b48cff"];
-  for (let i = 0; i < 90; i++) {
+  if (["village", "playground"].includes(name)) for (let i = 0; i < 90; i++) {
+    if (place.clear && Math.floor(rand(i + 700) * 14) - 11 < -1 && Math.abs(Math.floor(rand(i + 500) * 26) - 13) < 8) continue;
     const x = Math.floor(rand(i + 500) * 26) - 13, z = Math.floor(rand(i + 700) * 14) - 11; if (Math.abs(x) < 3 || hill(x, z)) continue;
     const s = box(0.06, 0.3, 0.06, plain("#3f9a50")); s.position.set(x + 0.2, 0.15, z); const f = box(0.2, 0.16, 0.2, plain(colours[i % 4], 0.25)); f.position.set(x + 0.2, 0.36, z); scene.add(s, f);
   }
   const clouds = new THREE.Group();
-  for (let i = 0; i < 12; i++) for (let j = 0; j < 4; j++) {
+  if (place.clouds !== 0) for (let i = 0; i < 12; i++) for (let j = 0; j < 4; j++) {
     const c = box(3 + rand(i * 9 + j) * 3, 0.9, 2 + rand(i * 5 + j) * 2, plain("#ffffff", 0.45)); c.castShadow = false;
     c.position.set((rand(i + 31) - 0.5) * 70 + j * 1.8, 15 + rand(i + 3) * 8 + (j % 2) * 0.6, -34 - rand(i + 77) * 16 + (j % 2)); clouds.add(c);
   }
-  scene.add(clouds); return { clouds };
+  if (place.stars) { const dot = new THREE.MeshBasicMaterial({ color: "#ffffff", fog: false }); for (let i = 0; i < 140; i++) { const s = new THREE.Mesh(CUBE, dot); s.scale.setScalar(0.12 + rand(i) * 0.3); s.position.set((rand(i + 11) - 0.5) * 100, 4 + rand(i + 22) * 48, -56); scene.add(s); } }
+  if (name === "night") { const m = new THREE.Mesh(new THREE.BoxGeometry(7, 7, 1), new THREE.MeshBasicMaterial({ color: "#fff3c4", fog: false })); m.position.set(9, 25, -52); scene.add(m); }
+  scene.add(clouds); return { clouds, place };
 }
 function box(w, h, d, material) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material); m.castShadow = true; m.receiveShadow = true; return m; }
 
@@ -134,8 +195,28 @@ class Person {
       add(0.2, 0.2, 0.1, plain("#ff5fae", 0.2), -hs * 0.36, hs * 1.02, hs * 0.44); add(0.14, 0.34, 0.1, hair, -hs * 0.47, hs * 0.62, hs * 0.46); add(0.14, 0.34, 0.1, hair, hs * 0.47, hs * 0.62, hs * 0.46); add(hs + 0.07, 0.13, 0.1, hair, 0, hs * 0.86, hs * 0.46); }
     if (look.style === "flat") add(hs + 0.07, 0.14, 0.12, hair, 0, hs * 0.88, hs * 0.45);
     if (look.headphones) { const c = plain("#30343f"); const n = box(0.62, 0.12, 0.44, c); n.position.y = 1.18; g.add(n); for (const x of [-0.3, 0.3]) { const e = box(0.14, 0.2, 0.2, plain("#ffd23f")); e.position.set(x, 1.14, 0.18); g.add(e); } }
-    if (monster) { for (const s of [-1, 1]) { const h = add(0.16, 0.36, 0.16, plain("#ffe2a8"), s * 0.3, hs + 0.12, 0); h.rotation.z = -s * 0.35; } add(0.3, 0.16, 0.3, plain(look.trim), 0, hs + 0.02, 0); const b = box(0.4 * W, 0.4, 0.03, plain("#c9a5f7")); b.position.set(0, -0.02, 0.18 * W); this.body.add(b); this.pocket.visible = false; for (let i = 0; i < 4; i++) { const f = box(0.12, 0.12, 0.05, plain(look.trim)); f.position.set((i - 1.5) * 0.18, 0.24, -0.18 * W); this.body.add(f); } }
+    this.extras(add, hair, plain, W, hs);
+    if (monster && !look.noHorns) { for (const s of [-1, 1]) { const h = add(0.16, 0.36, 0.16, plain("#ffe2a8"), s * 0.3, hs + 0.12, 0); h.rotation.z = -s * 0.35; } add(0.3, 0.16, 0.3, plain(look.trim), 0, hs + 0.02, 0); const b = box(0.4 * W, 0.4, 0.03, plain("#c9a5f7")); b.position.set(0, -0.02, 0.18 * W); this.body.add(b); this.pocket.visible = false; for (let i = 0; i < 4; i++) { const f = box(0.12, 0.12, 0.05, plain(look.trim)); f.position.set((i - 1.5) * 0.18, 0.24, -0.18 * W); this.body.add(f); } }
     this.scale = look.scale || 1; g.scale.setScalar(this.scale); this.phase = rand(id.length * 7 + id.charCodeAt(0)) * 6;
+  }
+  // Everything that makes a character its own: hair, hats, capes, wings, tails.
+  extras(add, hair, plain, W, hs) {
+    const L = this.look, g = this.root, on = (x) => (L.extras || []).includes(x), accent = plain(L.accent || "#ffd23f", 0.15);
+    const body = (w, h, d, m, x, y, z) => { const b = box(w, h, d, m); b.position.set(x, y, z); this.body.add(b); return b; };
+    if (L.style === "swoop") { for (let i = 0; i < 4; i++) { const b = add(0.24, 0.2 + i * 0.05, hs * 0.9, i === 2 ? accent : hair, -0.28 + i * 0.2, hs + 0.08 + i * 0.03, 0.03); b.rotation.z = -0.2; } add(0.3, 0.16, 0.12, hair, 0.2, hs * 0.88, hs * 0.47); }
+    if (L.style === "buns") { for (const s of [-1, 1]) { add(0.32, 0.32, 0.32, hair, s * 0.36, hs + 0.12, -0.05); add(0.36, 0.08, 0.36, accent, s * 0.36, hs + 0.02, -0.05); } add(hs + 0.07, 0.13, 0.1, hair, 0, hs * 0.88, hs * 0.46); for (const s of [-1, 1]) add(0.12, 0.4, 0.1, hair, s * hs * 0.47, hs * 0.6, hs * 0.46); }
+    if (L.style === "granny") { add(0.4, 0.34, 0.4, hair, 0, hs + 0.16, -0.12); add(hs + 0.1, 0.13, hs + 0.08, accent, 0, hs * 0.86, 0); for (const y of [0.05, -0.12]) { const b = add(0.1, 0.34, 0.05, accent, 0.26, hs * 0.72 + y, -hs * 0.56); b.rotation.z = 0.4; } }
+    if (on("goggles")) { add(hs + 0.09, 0.1, hs + 0.08, plain("#3a2f2a"), 0, hs * 0.93, 0); for (const s of [-1, 1]) { add(0.26, 0.2, 0.08, accent, s * 0.17, hs * 0.96, hs * 0.53); add(0.17, 0.12, 0.04, plain("#8ff0ff", 0.5), s * 0.17, hs * 0.96, hs * 0.59); } }
+    if (on("scarf")) { const s = box(0.64 * W, 0.16, 0.46 * W, accent); s.position.y = 1.17; g.add(s); this.cape = new THREE.Group(); this.cape.position.set(0.15, 0.34, -0.2 * W); const t = box(0.2, 0.62, 0.05, accent); t.position.y = -0.3; this.cape.add(t); this.body.add(this.cape); }
+    if (on("cape")) { this.cape = new THREE.Group(); this.cape.position.set(0, 0.32, -0.2 * W); const t = box(0.72 * W, 1.05, 0.05, accent); t.position.y = -0.52; this.cape.add(t); this.body.add(this.cape); }
+    if (on("overalls")) { body(0.4 * W, 0.36, 0.03, accent, 0, -0.1, 0.18 * W); for (const s of [-1, 1]) body(0.09, 0.62, 0.38 * W, accent, s * 0.17 * W, 0.01, 0); body(0.6 * W, 0.14, 0.38 * W, plain("#7a4a26"), 0, -0.27, 0); body(0.12, 0.2, 0.08, plain("#c9d2de"), 0.22 * W, -0.3, 0.2 * W); this.pocket.visible = false; }
+    if (on("moss")) { const m = plain("#5fc46a"), c = plain("#5d6370"); add(hs + 0.05, 0.16, hs + 0.04, m, 0, hs * 0.96, 0); add(0.3, 0.16, 0.26, m, -0.2, hs * 0.82, hs * 0.4); add(0.08, 0.26, 0.08, plain("#3f9a50"), 0.18, hs + 0.14, 0); add(0.2, 0.18, 0.2, plain("#ff7ab8", 0.2), 0.18, hs + 0.3, 0); body(0.24, 0.16, 0.05, m, -0.18 * W, 0.2, 0.18 * W); body(0.05, 0.3, 0.02, c, 0.1, 0, 0.18 * W); body(0.2, 0.05, 0.02, c, 0.18, -0.1, 0.18 * W); this.pocket.visible = false; }
+    if (on("dragon")) { this.wings = [-1, 1].map((s) => { const w = new THREE.Group(); w.position.set(s * 0.22, 0.2, -0.2); const a = box(0.6, 0.44, 0.05, accent), b = box(0.34, 0.3, 0.05, accent); a.position.set(s * 0.32, 0.14, 0); b.position.set(s * 0.72, 0.22, 0); w.add(a, b); this.body.add(w); return w; }); add(0.4, 0.2, 0.24, plain(L.trim), 0, hs * 0.17, hs * 0.58); for (const s of [-1, 1]) { const h = add(0.12, 0.26, 0.12, plain("#fff0c2"), s * 0.22, hs + 0.1, -0.1); h.rotation.z = -s * 0.3; } for (let i = 0; i < 3; i++) add(0.12, 0.18, 0.14, accent, 0, hs + 0.05, 0.2 - i * 0.24); body(0.36, 0.42, 0.03, plain(L.trim), 0, -0.04, 0.18 * W); this.tail2 = new THREE.Group(); this.tail2.position.set(0, -0.2, -0.18); for (let i = 0; i < 4; i++) { const b = box(0.24 - i * 0.04, 0.22 - i * 0.04, 0.24, plain(i === 3 ? L.accent : L.skin)); b.position.set(0, -i * 0.03, -0.1 - i * 0.2); this.tail2.add(b); } this.body.add(this.tail2); this.pocket.visible = false; }
+    if (on("crown")) { add(hs * 0.9, 0.14, hs * 0.86, accent, 0, hs + 0.05, 0); for (const x of [-0.28, 0, 0.28]) { add(0.14, 0.26, 0.14, accent, x, hs + 0.2, hs * 0.36); add(0.09, 0.09, 0.05, plain("#ff3d7f", 0.5), x, hs + 0.16, hs * 0.48); } }
+    if (on("moustache")) for (const s of [-1, 1]) { const b = add(0.24, 0.08, 0.06, hair, s * 0.13, hs * 0.32, hs * 0.5); b.rotation.z = s * 0.25; add(0.07, 0.15, 0.06, hair, s * 0.27, hs * 0.38, hs * 0.5); }
+    if (on("glitch")) for (let i = 0; i < 9; i++) (i % 2 ? body : add)(0.13, 0.13, 0.13, plain(["#39ff9c", "#ff3d7f", "#36d6ff"][i % 3], 0.6), (rand(i) - 0.5) * 0.85, (rand(i + 5) - (i % 2 ? 0.5 : 0)) * 0.6, (rand(i + 9) - 0.5) * 0.5);
+    if (on("turban")) { add(hs + 0.16, 0.24, hs + 0.14, accent, 0, hs * 1.0, 0); add(hs * 0.8, 0.18, hs * 0.8, accent, 0, hs * 1.2, 0); add(0.16, 0.2, 0.06, plain("#ff3d5a", 0.4), 0, hs * 1.06, hs * 0.58); }
+    if (on("bandage")) { const b = plain("#f3ead2"); add(hs + 0.05, 0.12, hs + 0.05, b, 0, hs * 0.93, 0); body(0.58 * W, 0.1, 0.36 * W, b, 0, 0.05, 0); const e = body(0.3, 0.12, 0.05, plain("#c1444f"), 0, 0.22, 0.19 * W); e.rotation.z = 0; body(0.1, 0.34, 0.05, plain("#c1444f"), 0, 0.02, 0.19 * W); }
   }
   at(t, plan) {
     const acts = plan.actions.filter((a) => a.who === this.id && a.start <= t), g = this.root;
@@ -166,6 +247,9 @@ class Person {
     this.armL.rotation.set(aL[0], 0, aL[1]); this.armR.rotation.set(aR[0], 0, aR[1]);
     if (sit) { this.legL.rotation.set(-1.45, 0, -0.18); this.legR.rotation.set(-1.45, 0, 0.18); } else { this.legL.rotation.set(-legs, 0, 0); this.legR.rotation.set(legs, 0, 0); }
     if (this.tail) this.tail.rotation.z = 0.22 + Math.sin(t * 5 + p) * 0.14;
+    if (this.cape) this.cape.rotation.x = 0.14 + Math.abs(lean) * 1.6 + Math.sin(t * 5 + p) * 0.08;
+    if (this.wings) this.wings.forEach((w, i) => { w.rotation.y = (i ? -1 : 1) * (0.25 + Math.sin(t * (act.do === "fly" ? 18 : 6)) * 0.45); });
+    if (this.tail2) this.tail2.rotation.y = Math.sin(t * 4 + p) * 0.35;
     const level = Math.round(open * 4) / 4, blink = mood !== "shocked" && (t + p) % 3.1 < 0.11; const f = face(this.look.skin, this.look.face || (this.look.kind === "monster" ? "monster" : ""), mood, act.do === "eat" ? (Math.sin(t * 14) > 0 ? 0.75 : 0) : mood === "shocked" && !speech ? 0.75 : level, blink);
     if (this.skull.material[4] !== f) { const m = [...this.skull.material]; m[4] = f; this.skull.material = m; }
   }
@@ -190,7 +274,8 @@ async function main() {
   const sky = new THREE.HemisphereLight("#e8f6ff", "#a9bd8f", 2.3), sun = new THREE.DirectionalLight("#fff1d0", 2.6); sun.position.set(5, 10, 13); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 45 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(sky, sun);
   const glow = new THREE.PointLight("#ffb347", 0, 9, 1.6); scene.add(glow);
-  const world = buildWorld(scene), cam = new THREE.PerspectiveCamera(50, W / H, 0.1, 120);
+  const world = buildWorld(scene, plan.place), cam = new THREE.PerspectiveCamera(50, W / H, 0.1, 120);
+  { const p = world.place; if (p.sky) scene.background.set(p.sky); if (p.fog) scene.fog.color.set(p.fog); if (p.light) sky.intensity = p.light; if (p.sun) sun.intensity = p.sun; if (p.sunColour) sun.color.set(p.sunColour); }
   const people = Object.entries(plan.characters).map(([id, look]) => { const p = new Person(id, look); scene.add(p.root); return p; }), by = Object.fromEntries(people.map((p) => [p.id, p]));
   const magic = new THREE.Group(), core = box(0.8, 0.8, 0.8, mat({ map: pattern("#7b5cff", ["#9a82ff", "#6547ea"], 21, (g) => { g.fillStyle = "#ffe566"; g.fillRect(6, 3, 4, 10); g.fillRect(3, 6, 10, 4); g.fillRect(5, 5, 6, 6); }), emissive: "#7b5cff", emissiveIntensity: 0.55 })); magic.add(core); scene.add(magic);
   const food = samosa(); scene.add(food); const bits = sparks(scene, 900), out = document.createElement("canvas"); out.width = W; out.height = H; const g2 = out.getContext("2d");
