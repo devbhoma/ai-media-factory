@@ -176,14 +176,19 @@ def post_release(episode_id: uuid.UUID, body: ReleaseBody | None = None, db=Depe
 
 @router.post("/episodes/release-bulk")
 def post_release_bulk(body: BulkReleaseBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
-    """Release several videos; each takes the next free slot in turn."""
+    """Release several videos; each takes the next free slot in turn. A paused show's videos stay where they are."""
 
     from app.core.time import iso
-    from app.modules.autopilot.release import release_episode
+    from app.models import Episode
+    from app.modules.autopilot.release import release_episode, show_of
 
     results = []
     for episode_id in body.ids:
         try:
+            episode = db.get(Episode, episode_id)
+            show = show_of(db, episode) if episode is not None else None
+            if show is not None and show.status != "active":
+                raise AppError(f"The show {show.name} is paused; publish its videos one by one.", 409)
             job = release_episode(db, episode_id)
             results.append({"id": str(episode_id), "ok": True, "scheduled_for": iso(job.scheduled_for)})
         except AppError as exc:

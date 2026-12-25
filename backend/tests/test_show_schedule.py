@@ -96,3 +96,19 @@ def test_schedule_through_the_api_and_the_inbox(client, db):
     inbox = client.get("/api/inbox", headers=headers).json()
     assert any(item["type"] == "empty_slots" and item["entity_id"] == series["id"] for item in inbox["items"])
     assert any(g["show"]["id"] == series["id"] for g in client.get("/api/schedule", headers=headers).json()["show_gaps"])
+
+
+def test_publishing_all_leaves_a_paused_show_alone(client, db, tmp_path):
+    from app.models import TopicIdea
+
+    channel, script, episode = _video(db, tmp_path, state="qc_passed", key="paused")
+    series = Series(channel_id=channel.id, name="Jungle", status="paused")
+    db.add(series)
+    db.flush()
+    db.get(TopicIdea, script.topic_id).series_id = series.id
+    db.commit()
+    reply = client.post("/api/episodes/release-bulk", json={"ids": [str(episode.id)]}, headers=_auth(client)).json()
+    assert reply["results"][0]["ok"] is False and "paused" in reply["results"][0]["error"]
+    db.refresh(episode)
+    assert episode.state == "qc_passed"
+    assert db.query(PublishingJob).filter(PublishingJob.episode_id == episode.id).count() == 0
