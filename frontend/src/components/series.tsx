@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { Banner, GhostButton, PrimaryButton, StatusBadge } from "@/components/Shell";
 import { AuthedImage } from "@/components/media";
+import { SeriesVideos } from "@/components/SeriesVideos";
 import { defaultLabel, TemplateSelect } from "@/components/templates";
-import { api, ContentTemplate } from "@/lib/api";
+import { api, ContentTemplate, Episode } from "@/lib/api";
 
 export type Look = {
   costume?: string;
@@ -80,10 +81,12 @@ export function SeriesManager() {
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [lastTopics, setLastTopics] = useState<TopicResult | null>(null);
+  const [episodes, setEpisodes] = useState<Episode[] | null>(null);
 
   const load = useCallback(async () => setData(await api<Listing>("/api/series")), []);
   useEffect(() => {
     load().catch((err) => setError(err.message));
+    api<Episode[]>("/api/episodes").then(setEpisodes).catch(() => undefined);
   }, [load]);
   // While a sprite set is being painted, refresh every few seconds to show progress.
   const making = (data?.cast || []).some((member) => member.sprites?.status === "making");
@@ -208,6 +211,7 @@ export function SeriesManager() {
                   }))}>{series.status === "active" ? "Pause" : "Resume"}</GhostButton>
                 </div>
               </div>
+              {episodes ? <SeriesVideos episodes={episodes.filter((row) => row.show?.id === series.id)} /> : null}
             </article>
           ))}
         </div>

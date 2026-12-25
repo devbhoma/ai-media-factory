@@ -142,6 +142,32 @@ def _polish(db, channel_id, topic, writer, context: dict, draft: dict) -> dict:
     return edited if abs(len(edited["scenes"]) - len(draft["scenes"])) <= 2 else draft
 
 
+def _respell(db, channel_id, topic, writer, written: dict, words: list[str]) -> dict:
+    """A smaller question than rewriting the whole script: only how each leftover English word is spelled in Hindi."""
+
+    try:
+        result = writer.complete(
+            "You write English words in Devanagari exactly as Hindi speakers say them (canopy -> कैनोपी). "
+            "Return one JSON object: each given text as a key, its Devanagari spelling as the value.",
+            json.dumps(words, ensure_ascii=False), temperature=0.1)
+        _usage(db, channel_id, result, "script.language_fix", topic.id)
+        spelled = extract_json(result.text)
+    except (LLMError, ValueError, TypeError) as exc:
+        logger.warning("Spelling fix failed: %s", exc)
+        return written
+    fixes = {str(k): str(v).strip() for k, v in spelled.items() if str(v).strip() and not foreign_words(str(v), "hi")} \
+        if isinstance(spelled, dict) else {}
+
+    def fix(text: str) -> str:
+        for word in sorted(fixes, key=len, reverse=True):
+            text = text.replace(word, fixes[word])
+        return text
+
+    out = {**written, "title": fix(str(written.get("title") or "")), "hook": fix(str(written.get("hook") or ""))}
+    out["scenes"] = [{**scene, "lines": [{**line, "text": fix(line["text"])} for line in scene["lines"]]} for scene in written["scenes"]]
+    return out
+
+
 def write_lines(db, channel_id, topic, writer, context: dict, *, language: str, video_type: str, report) -> dict:
     """The written script (title, lines, plain-word actions), in the right language, or AppError."""
 
@@ -185,6 +211,9 @@ def write_lines(db, channel_id, topic, writer, context: dict, *, language: str, 
         except (LLMError, ValueError, TypeError) as exc:
             logger.warning("Language repair failed: %s", exc)
         problems = language_problems(written, language)
+        if problems and language == "hi":
+            written = _respell(db, channel_id, topic, writer, written, problems)
+            problems = language_problems(written, language)
         if problems:
             raise AppError(
                 "The script mixes in words from another script, which the narrator would read badly: "

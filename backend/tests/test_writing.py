@@ -256,3 +256,21 @@ def test_a_local_draft_is_edited_once_and_a_bad_edit_changes_nothing():
     assert "लाखों" in good["scenes"][2]["lines"][0]["text"] and good["title"] == WRITTEN["title"]
     assert good["scenes"][2]["lines"][0]["speaker"] == "narrator" and "story_beat" not in good["scenes"][2]
     assert edit("not json") is draft and edit('{"scenes": []}') is draft
+
+
+def test_leftover_english_words_are_respelled_without_touching_the_rest():
+    from types import SimpleNamespace
+
+    from app.modules.script_generation import writer as module
+
+    written = module._validate_written(json.loads(json.dumps(WRITTEN)))
+    written["scenes"][0]["lines"][0]["text"] = "अरे, No Internet आ रहा है!"
+    llm = SimpleNamespace(complete=lambda *a, **k: SimpleNamespace(
+        text='{"No Internet": "नो इंटरनेट", "x": "still latin"}', input_tokens=1, output_tokens=1, model="m", provider="ollama"))
+    old, module._usage = module._usage, lambda *a, **k: None
+    try:
+        fixed = module._respell(None, None, SimpleNamespace(id="t"), llm, written, ["No Internet"])
+    finally:
+        module._usage = old
+    assert fixed["scenes"][0]["lines"][0]["text"] == "अरे, नो इंटरनेट आ रहा है!"
+    assert fixed["scenes"][1:] == written["scenes"][1:] and not language_problems(fixed, "hi")
