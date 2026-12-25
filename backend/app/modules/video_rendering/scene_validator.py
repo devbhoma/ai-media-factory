@@ -102,7 +102,8 @@ def validate_scene_spec(
             current_rig=spec.rig_type,
             current_costume=spec.costume,
         )
-        if expected_rig in ANIMAL_RIGS and spec.rig_type != expected_rig:
+        # A cast member looks the way the owner set it: "सिंह" in a surname does not make a lion.
+        if expected_rig in ANIMAL_RIGS and spec.rig_type != expected_rig and not spec.locked:
             checks["character_fidelity"] = False
             issues.append(f"Character '{spec.name}' should use '{expected_rig}' rig, not '{spec.rig_type}'")
         for color_field in ("skin_color", "outfit_color", "accent"):

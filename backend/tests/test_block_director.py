@@ -41,7 +41,9 @@ def test_the_speaker_is_shown_and_no_shot_is_too_short():
 
 def test_magic_sizes_stay_until_a_scene_undoes_them():
     scenes = [make("ab", [{"kind": "grow", "who": "a"}]), make("ab"), make("ab", [{"kind": "normal_size", "who": "a"}]), make("ab")]
-    assert [director.sizes_before(scenes, n).get("a", 1.0) for n in range(4)] == [1.0, director.GROWN, director.GROWN, 1.0]
+    assert [director.sizes_before(scenes, n).get("a") for n in range(4)] == [None, "grow", "grow", "normal_size"]
+    made = plan(make("c"), sizes={"c": "grow"})
+    assert made["actions"][0]["size"] * 0.6 == pytest.approx(director.GROWN)
 
 
 def test_odd_effects_and_people_never_break_a_scene():
@@ -81,3 +83,45 @@ def test_a_locked_voice_keeps_its_effect_and_deep_pitch():
     assert voice_provider_for(voice, "kokoro") == "hindi"
     line = line_prosody(emotion="sad", intensity=1, pace="", story_beat=None, is_narrator=False, base_rate_pct=0, pitch_offset_pct=-28)
     assert line.pitch_pct == -28
+
+
+def test_magic_in_the_action_text_gets_its_effect():
+    from types import SimpleNamespace
+
+    def told(text, effects=()):
+        return make("ab", effects).model_copy(update={"action_description": text})
+
+    people = [CharacterSpec(id="char_kabir", name="कबीर"), CharacterSpec(id="char_fuss", name="फुस्स")]
+    story = SimpleNamespace(characters=people, scenes=[
+        told("Kabir looks shocked at a glowing magic block."), told("Fuss touches the block and suddenly grows into a massive dragon."),
+        told("Fuss exhales, but only a tiny puff of smoke comes out."), told("Fuss grows even prouder."), told("Kabir shrinks.", ["fire"])])
+    assert director.add_missing_effects(story) == 3
+    assert [[(e.kind, e.who) for e in s.effects] for s in story.scenes] == [[("magic_block", "char_kabir")], [("grow", "char_fuss")], [("dust", "char_fuss")], [], [("fire", "")]]
+
+
+def test_a_surname_does_not_turn_a_cast_member_into_a_lion():
+    from types import SimpleNamespace
+
+    from app.modules.video_rendering.scene_validator import validate_scene_spec
+
+    def issues(locked):
+        singh = CharacterSpec(id="p", name="पत्थर सिंह", locked=locked, block={"skin": "#999999"})
+        story = SimpleNamespace(characters=[singh], scenes=[make("p")], stage_backgrounds=[StageBackground(id="v", theme="village")], topic="t", title="t",
+                                story_entities=[])
+        return [i for i in validate_scene_spec(story, 0, "block_world")["issues"] if "lion" in i]
+
+    assert issues(False) and not issues(True)
+
+
+def test_only_its_name_brings_a_block_character_into_a_scene():
+    from app.modules.video_types.semantics import character_mentioned_in_text
+
+    stone = {"id": "char_patthar", "name": "पत्थर सिंह", "role": "gentle stone giant", "rig_type": "human", "block": {"skin": "#999999"}}
+    assert not character_mentioned_in_text(stone, "Fuss becomes a giant and a man looks on")
+    assert character_mentioned_in_text(stone, "अरे, पत्थर सिंह आ गया") and character_mentioned_in_text(stone, "Patthar walks in")
+
+
+def test_the_title_on_a_picture_has_no_emoji_and_no_show_name():
+    from app.modules.video_rendering.thumbnail import picture_title
+
+    assert picture_title("राजा की गलती! 👑😂 | ब्लॉक वर्ल्ड स्क्वाड") == "राजा की गलती!"

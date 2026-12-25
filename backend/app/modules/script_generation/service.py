@@ -378,6 +378,10 @@ def generate_script(
         }
     )
     parsed = plan_story_assets(parsed, resolved_video_type)
+    if resolved_video_type == "block_world":
+        from app.modules.video_rendering.block_world.director import add_missing_effects
+
+        add_missing_effects(parsed)
     report("saving")
     channel = db.get(Channel, channel.id, with_for_update=True, populate_existing=True)
     topic, story = draft_target(db, channel.id, topic_id, story_id, lock=True)

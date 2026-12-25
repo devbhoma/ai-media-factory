@@ -147,6 +147,13 @@ def _beside(picture: Image.Image) -> Image.Image:
     return back
 
 
+def picture_title(title: str) -> str:
+    """The title as it goes on a picture: without the show's name after "|" and without emoji, which the caption font cannot draw."""
+
+    short = "".join(c for c in title.split("|")[0] if not (ord(c) >= 0x1F000 or 0x2600 <= ord(c) <= 0x27BF or ord(c) == 0xFE0F))
+    return " ".join(short.split()) or title
+
+
 def make_thumbnail(ffmpeg: str, path: Path, title: str, picture: Image.Image | Path | None, font: str = "",
                    *, title_on_top: bool = False) -> None:
     """The picture as 1280x720 with the title in one or two big lines, at the bottom or on the wall above the characters.
@@ -248,7 +255,7 @@ def _block_frame(parsed, index: int, size: tuple[int, int]) -> Image.Image:
     place = next((b for b in parsed.stage_backgrounds if b.id == scene.background_id), None) or (parsed.stage_backgrounds or [None])[0]
     plan = director.scene_plan(scene, cast={c.id: c for c in parsed.characters}, background=place, frames=90, fps=30, width=size[0], height=size[1],
                                sizes=director.sizes_before(parsed.scenes, index), seed=str(index), headroom=True)
-    return block_world.stills(plan, [1.6])[0]
+    return block_world.stills(plan, [2.7])[0]
 
 
 def drawn_thumbnail(ffmpeg: str, path: Path, parsed, config, engine_of, background_of, *, sprites=None, toon_heads=None,
@@ -259,7 +266,9 @@ def drawn_thumbnail(ffmpeg: str, path: Path, parsed, config, engine_of, backgrou
 
     size = drawn_size(tall)
     order = best_scenes(parsed.scenes)
-    if tall:  # the sides are close: scenes that show everybody whole go first
+    if any(engine_of(parsed.scenes[index]) == "block_world" for index in order):  # somebody giant or tiny is the best picture
+        order.sort(key=lambda index: not any(e.kind in {"grow", "shrink"} for e in parsed.scenes[index].effects))
+    elif tall:  # the sides are close: scenes that show everybody whole go first
         order.sort(key=lambda index: not _everybody_inside(parsed, index, config))
     for index in order:
         scene = parsed.scenes[index]
@@ -269,6 +278,6 @@ def drawn_thumbnail(ffmpeg: str, path: Path, parsed, config, engine_of, backgrou
         frame = _block_frame(parsed, index, size) if engine == "block_world" else drawn_frame(parsed, index, config, background=background_of(scene, *size) if engine == "storybook" else None,
                             cartoon_mode=engine == "cartoon_2d", sprites=sprites, toon_heads=toon_heads, toon_style=toon_style, tall=tall)
         if frame is not None:
-            (make_cover if tall else make_thumbnail)(ffmpeg, path, parsed.title, frame, font, title_on_top=True)
+            (make_cover if tall else make_thumbnail)(ffmpeg, path, picture_title(parsed.title), frame, font, title_on_top=True)
             return True
     return False

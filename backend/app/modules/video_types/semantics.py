@@ -628,6 +628,10 @@ def infer_pose_and_expression(text: str, *, default_pose: str = "talk", default_
 
 def character_aliases(char: dict[str, Any]) -> list[str]:
     """Build multilingual aliases/tokens that identify a character in scene text."""
+    if char.get("block"):  # a block-world cast member: only its own name counts, "giant" or "king" in its role does not
+        spoken = str(char.get("name") or "").strip().lower()
+        known = str(char.get("id") or "").strip().lower()
+        return [alias for alias in dict.fromkeys((spoken, known, known.removeprefix("char_").replace("_", " "))) if len(alias) >= 3]
     aliases: list[str] = []
     for field in ("name", "role", "id"):
         val = str(char.get(field) or "").strip()

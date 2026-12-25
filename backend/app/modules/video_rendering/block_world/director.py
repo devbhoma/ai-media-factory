@@ -44,7 +44,7 @@ _VOICE_FACE = {"happy": "happy", "excited": "laugh", "laughing": "laugh", "curio
                "scared": "scared", "afraid": "scared", "sad": "sad", "angry": "angry", "determined": "proud", "proud": "proud", "whisper": "scared"}
 _SOUND = {"magic_block": "ding", "fire": "whoosh", "wind": "whoosh", "lightning": "ding", "burst": "pop", "dust": "thud", "confetti": "success",
           "samosa": "pop", "shake": "thud", "grow": "slide_whistle", "shrink": "slide_whistle", "hearts": "ding"}
-GROWN, SHRUNK, MAX_PEOPLE = 1.7, 0.5, 5
+GROWN, SHRUNK, MAX_PEOPLE = 2.3, 0.4, 5  # how tall somebody becomes (scale), whoever it is
 HEIGHT = 1.98  # of a person of scale 1, hair included
 _VIEW = math.tan(math.radians(25))  # half of the camera's upright angle
 SHORTEST_SHOT, LONGEST_SHOT = 0.9, 3.2
@@ -119,7 +119,7 @@ def effects_of(scene, people: list[str], speaker: str) -> list[dict]:
         who = effect.who if effect.who in people else speaker
         out.append({"kind": effect.kind, "who": who, "at": effect.at_pct})
     have = {item["kind"] for item in out}
-    for prop in scene.props:
+    for prop in [] if out else scene.props:  # the script's own choice of magic wins over guesses from its props
         kind = {"fire": "fire", "torch": "fire", "lightning": "lightning", "explosion": "burst", "smoke": "dust", "debris": "dust", "splash": "burst",
                 "food": "samosa", "heart": "hearts"}.get(prop.kind)
         if kind and kind not in have:
@@ -129,14 +129,59 @@ def effects_of(scene, people: list[str], speaker: str) -> list[dict]:
     return sorted((item for item in out if item["who"]), key=lambda item: item["at"])
 
 
-def sizes_before(scenes, index: int) -> dict[str, float]:
+# What an action says -> the effect that shows it. Used when a writer describes magic but lists no effect.
+_SAID = (
+    ("normal_size", r"back to (?:his|her|its|their|the)?\s*normal|normal size"),
+    ("grow", r"\bgrow(?:s|ing)?\b|\b(?:becomes?|turns?|turning)\b[^.]{0,20}\b(?:giant|huge|massive|enormous|big)\b"),
+    ("shrink", r"\bshr(?:inks?|unk|inking)\b|\b(?:becomes?|turns?|turning)\b[^.]{0,20}\b(?:tiny|small)\b"),
+    ("lightning", r"\blightning\b|\belectric"),
+    ("magic_block", r"\b(?:magic(?:al)?|glowing|mysterious)\b[^.]{0,12}\bblock\b"),
+    ("fire", r"\bbreathes? fire\b|\bflames?\b"),
+    ("shake", r"\b(?:ground|earth|village|castle)\b[^.]{0,20}\b(?:shak|trembl|quak)|\bearthquake\b"),
+    ("samosa", r"\bsamosas?\b"),
+    ("dust", r"\bpuff\b|\bsmoke\b"),
+    ("confetti", r"\bcelebrat|\bconfetti\b|\bparty\b"),
+)
+_ONCE = {"grow", "shrink", "normal_size", "magic_block"}
+
+
+def add_missing_effects(payload) -> int:
+    """Gives scenes the effects their own action text describes. Scenes with effects of their own stay as they are."""
+
+    from app.schemas.script import SceneEffect
+
+    names = {c.id: {c.name.lower(), c.id.lower().removeprefix("char_").replace("_", " ")} for c in payload.characters}
+    seen = {(e.kind, e.who) for scene in payload.scenes for e in scene.effects if e.kind in _ONCE}
+    added = 0
+    for scene in payload.scenes:
+        if scene.effects:
+            continue
+        text = f"{scene.action_description}. {scene.setting_description}".lower()
+        present = [a.character_id for a in scene.actors]
+        for kind, pattern in _SAID:
+            found = re.search(pattern, text)
+            if not found or len(scene.effects) >= 2:
+                continue
+            before = [(hit.start(), cid) for cid, known in names.items() for name in known if name
+                      for hit in re.finditer(rf"(?<!\w){re.escape(name)}(?!\w)", text[:found.end()])]
+            who = max(before)[1] if before else scene.dialogue_speaker if scene.dialogue_speaker in names else present[0] if present else ""
+            key = (kind, "" if kind == "magic_block" else who)
+            if kind in _ONCE and (key in seen or (kind, who) in seen):
+                continue
+            seen.add(key)
+            scene.effects.append(SceneEffect(kind=kind, who=who, at_pct=0.7 if kind == "magic_block" else 0.35))
+            added += 1
+    return added
+
+
+def sizes_before(scenes, index: int) -> dict[str, str]:
     """Magic lasts: somebody made big stays big in the next scenes until a scene makes them normal again."""
 
-    sizes: dict[str, float] = {}
+    sizes: dict[str, str] = {}
     for scene in scenes[:index]:
         for effect in getattr(scene, "effects", None) or []:
             if effect.kind in {"grow", "shrink", "normal_size"} and effect.who:
-                sizes[effect.who] = {"grow": GROWN, "shrink": SHRUNK}.get(effect.kind, 1.0)
+                sizes[effect.who] = effect.kind
     return sizes
 
 
@@ -146,6 +191,13 @@ def sounds(scene) -> list[tuple[str, float, float]]:
     if scene.sfx:
         return []
     return [(_SOUND[e.kind], e.at_pct, 0.5) for e in (getattr(scene, "effects", None) or []) if e.kind in _SOUND][:3]
+
+
+def _times(look: dict, kind: str) -> float:
+    """How much bigger or smaller magic makes this person: a giant is a giant even when it was tiny before."""
+
+    own = float(look.get("scale") or 1)
+    return {"grow": max(1.35, GROWN / own), "shrink": min(0.6, SHRUNK / own)}.get(kind, 1.0)
 
 
 def _stand(people: list[str], looks: dict, sizes: dict[str, float], order: dict[str, float], lying: set[str]) -> dict[str, list[float]]:
@@ -160,10 +212,10 @@ def _stand(people: list[str], looks: dict, sizes: dict[str, float], order: dict[
         if number:
             before = people[number - 1]
             gap = (width[before] + width[who]) / 2
-            at += gap * (0.72 if (before in back) != (who in back) else 1.0)
+            at += gap * (0.85 if (before in back) != (who in back) else 1.0)
         spots[who] = at
     middle = (min(spots[w] - width[w] / 2 for w in people) + max(spots[w] + width[w] / 2 for w in people)) / 2
-    return {who: [round(spots[who] - middle, 3), 0.0, -1.5 if who in back else 0.0] for who in people}
+    return {who: [round(spots[who] - middle, 3), 0.0, -1.2 if who in back else 0.0] for who in people}
 
 
 def _cuts(duration: float, talk: list[dict], people: list[str], extra: list[float]) -> list[tuple[float, str]]:
@@ -200,7 +252,7 @@ def _cuts(duration: float, talk: list[dict], people: list[str], extra: list[floa
 
 
 def scene_plan(scene, *, cast: dict, background, frames: int, fps: int, width: int, height: int, speech: list[dict] | None = None,
-               voice: Path | str | None = None, sizes: dict[str, float] | None = None, seed: str = "", headroom: bool = False) -> dict:
+               voice: Path | str | None = None, sizes: dict[str, str] | None = None, seed: str = "", headroom: bool = False) -> dict:
     """The plan web/world.js draws. `headroom` leaves the upper part free for a title (thumbnails)."""
 
     length, seed_n = frames / fps, zlib.crc32(seed.encode())
@@ -213,11 +265,13 @@ def scene_plan(scene, *, cast: dict, background, frames: int, fps: int, width: i
     looks = {who: look_of(cast[who]) for who in people}
     speaker = talk[0]["who"] if talk else people[0]
     effects = effects_of(scene, people, speaker)
-    now = {who: (sizes or {}).get(who, 1.0) for who in people}
+    now = {who: _times(looks[who], (sizes or {}).get(who, "")) for who in people}
     largest = dict(now)
     for e in effects:
         if e["kind"] == "grow":
-            largest[e["who"]] = max(largest[e["who"]], GROWN)
+            largest[e["who"]] = max(largest[e["who"]], _times(looks[e["who"]], "grow"))
+        if e["kind"] == "normal_size":
+            largest[e["who"]] = max(largest[e["who"]], 1.0)
     spots = _stand(people, looks, largest, {who: actors[who].x if who in actors else 0.5 + n * 0.01 for n, who in enumerate(people)},
                    {who for who, a in actors.items() if _DO.get(a.pose) == "fall"})
     tall = {who: HEIGHT * float(looks[who].get("scale") or 1) * largest[who] for who in people}
@@ -265,11 +319,11 @@ def scene_plan(scene, *, cast: dict, background, frames: int, fps: int, width: i
             gaps = sorted(((a + b) / 2 for a, b in zip(line, line[1:])), key=abs) or [line[0] + 1.0]
             gap = gaps[0]  # between two people, so it hides nobody
             pop = max(at, 0.6)
-            out += [{"kind": "magic", "start": 0, "end": min(till, pop + 0.35), "at": [gap, 0.75, 1.5], "pop": pop},
+            out += [{"kind": "magic", "start": 0, "end": min(till, pop + 0.35), "at": [gap, 0.62, 1.0], "pop": pop, "size": 0.78},
                     {"kind": "flash", "start": pop + 0.3, "end": pop + 0.55}, {"kind": "burst", "start": pop + 0.3, "end": pop + 1.2, "at": [gap, 1.0, 1.2]}]
             big.append(pop)
         elif kind in {"grow", "shrink", "normal_size"}:
-            actions.append({"who": who, "start": at, "end": till, "size": {"grow": GROWN, "shrink": SHRUNK}.get(kind, 1.0)})
+            actions.append({"who": who, "start": at, "end": till, "size": _times(looks[who], kind)})
             out.append({"kind": "burst", "start": at, "end": at + 0.9, "who": who})
             big.append(at)
         elif kind == "samosa":
@@ -325,7 +379,10 @@ def scene_plan(scene, *, cast: dict, background, frames: int, fps: int, width: i
             shots.append({"start": start, "end": end, "from": [lean, aim + 0.25, front + far + 0.45], "to": [lean * 0.3, aim + 0.2, front + far], "look": [0, aim, 0]})
         else:
             x, y, z = spots[target]
-            size, away = tall[target], 1.7 + tall[target] * 1.12
+            changes = [_times(looks[target], e["kind"]) for e in effects if e["who"] == target and e["kind"] in {"grow", "shrink", "normal_size"}
+                       and e["at"] * length <= start + 0.5]
+            size = HEIGHT * float(looks[target].get("scale") or 1) * (changes[-1] if changes else now[target])
+            away = max(2.9, 1.7 + size * 1.12)
             eye = y + size * 0.66
             shots.append({"start": start, "end": end, "from": [x + lean * 1.6, eye + 0.12, z + away + 0.3], "to": [x + lean, eye + 0.05, z + away - 0.1],
                           "look": [x, eye, z]})

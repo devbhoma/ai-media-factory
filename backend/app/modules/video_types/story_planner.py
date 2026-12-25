@@ -217,7 +217,8 @@ def validate_character_consistency(payload: ScriptPayload, video_type: Renderabl
             current_rig=spec.rig_type,
             current_costume=spec.costume,
         )
-        if expected_rig in ANIMAL_RIGS and spec.rig_type != expected_rig:
+        # A cast member looks the way the owner set it: "सिंह" in a surname does not make a lion.
+        if expected_rig in ANIMAL_RIGS and spec.rig_type != expected_rig and not spec.locked:
             profile_mismatches += 1
             issues.append(f"Character '{spec.name}' describes '{expected_rig}' but rig_type is '{spec.rig_type}'")
         for field_name in ("skin_color", "outfit_color", "accent"):

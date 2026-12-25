@@ -3,7 +3,10 @@
 Our own 3D block show, drawn on this Mac by `video_rendering/block_world`. No picture costs, no game footage,
 no Minecraft names, characters or textures.
 
-Status: the show exists in the portal, **paused, without a cast**. Cast and voices below wait for the owner's approval.
+Status (26 Dec 2026): cast and voices approved, steps 1-5 built. Three test Shorts are in the portal, not published.
+The show is still **paused, without a schedule**; the owner decides on publishing. Step 6 (long videos) is not started.
+Known gaps: the local model's stories were thin, so the dialogue of all three was rewritten by hand; a prop without its
+own block shape uses a similar one (a plate looks like a coin, a sweater like a gift box).
 
 ## 1. What makes it different from बंटी का घर
 
@@ -61,7 +64,7 @@ First: "राजा खटपट का महल". Start after ten Shorts, whe
 
 ## 6. Building steps
 
-1. **Cast and voices** into the portal after approval (a show may have 6 members today; guests need a higher limit)
+1. **Cast and voices** into the portal (done; a show may now have 12 members)
 2. **Video type "block world"** and template: choosing the show chooses the block engine
 3. **Director**: story to places, movements, camera, effects and sounds, from fixed building blocks, with checks
    (everyone visible, nobody inside a wall, the speaker in the picture)
