@@ -111,3 +111,7 @@ def test_a_story_goes_through_the_portal(db, monkeypatch, tmp_path):
         assert Path(path).is_file()
     assert "0:00 पहला अध्याय" in db.get(rendering.Script, done.script_id).payload["description"]
     assert long.add_story(db, channel, show, "small").id == done.id  # again: the same episode, no second one
+    monkeypatch.setattr(block_world, "render", lambda *_, **__: pytest.fail("an unchanged scene is not drawn again"))
+    rendering.execute_render(str(rendering.begin_render(db, made.script_id).id))
+    db.expire_all()
+    assert db.get(type(made), made.id).state == "qc_passed"

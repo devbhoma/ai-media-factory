@@ -201,6 +201,7 @@ def _chapter(db, episode, channel, parsed, title: str, number: int, work: Path, 
 
     from app.modules.video_rendering import block_world, service, word_captions
     from app.modules.video_rendering.block_world import director
+    from app.modules.video_rendering.cache import file_hash, stable_hash
     from app.modules.video_rendering.encoder import h264_args
     from app.modules.video_rendering.ffmpeg_cmds import audio_command, concat_command, narration_command
 
@@ -214,12 +215,15 @@ def _chapter(db, episode, channel, parsed, title: str, number: int, work: Path, 
         raise StoryError(f"{title} runs {frames / FPS:.0f} s; a chapter may have {CHAPTER_SECONDS:.0f} s")
     narration, listing, picture, video, sound = (work / n for n in ("narration.wav", "scenes.ffconcat", "picture.mp4", "chapter.mp4", "chapter.wav"))
     service._run(narration_command(ffmpeg, clips, timeline, str(narration)))
-    made, tracks = [], []
+    made, tracks, stage = [], [], [file_hash(path) for path in sorted(block_world.WEB.glob("*"))]
     plans = scene_plans(parsed, title, timeline, clips, voices, f"{episode.id}:{number}", door)
     for index, (scene, beat, plan) in enumerate(zip(parsed.scenes, timeline, plans, strict=True)):
         report(index)
         clip = work / f"scene-{index}.mp4"
-        block_world.render(ffmpeg, plan, None, clip, preset="medium", crf=18)
+        key = stable_hash("block-scene", stage, plan)
+        if not cache.fetch("scenes", key, ".mp4", clip):  # one new line of speech does not draw the whole story again
+            block_world.render(ffmpeg, plan, None, clip, preset="medium", crf=18)
+            cache.store("scenes", key, ".mp4", clip)
         made.append(clip.name)
         for cue in [*scene.sfx, *(SfxEvent(cue=cue, at_pct=at, volume=loud) for cue, at, loud in director.sounds(scene))]:
             path = service.pick_sfx_variant(root, cue.cue, f"{episode.id}:{number}:{index}:{cue.at_pct}") or service.resolve_sfx_path(root, cue.cue)

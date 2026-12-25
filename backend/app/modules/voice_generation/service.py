@@ -188,7 +188,7 @@ def _edge_or_offline(text: str, out_path: Path, settings, name: str, rate: str, 
     return FALLBACK_PREFIX + _kokoro(text, out_path, settings, language, _offline_voice(name, language), prosody)
 
 
-EDGE_RETRY_PAUSES = (2, 6)
+EDGE_RETRY_PAUSES = (2, 6, 20)
 # Microsoft's male voices the app casts (casting.py): their offline stand-in must be a man too.
 _MALE_VOICES = ("Madhur", "Guy", "Davis", "Tony", "Prabhat", "Jason", "Brian", "Andrew", "William", "Hyunsu", "Manohar", "Sagar")
 
