@@ -102,12 +102,14 @@ class Settings(BaseSettings):
     llm_task_time_limit_s: int = 1200
     llm_input_cost_per_million: float = 0.15
     llm_output_cost_per_million: float = 0.60
-    # Gemini rates (USD per million tokens). Set both to 0 while you stay on the free tier.
-    gemini_input_cost_per_million: float = 0.10
-    # Rates for the story model when it differs from the default model (empty = use the default rates).
+    # Gemini rates (USD per million tokens). Empty = the price table in app/integrations/prices.py.
+    # Set both to 0 while you stay on the free tier.
+    gemini_input_cost_per_million: float | None = None
+    # Rates for the story model when it differs from the default model (empty = as above).
     gemini_story_input_cost_per_million: float | None = None
     gemini_story_output_cost_per_million: float | None = None
-    gemini_output_cost_per_million: float = 0.40
+    gemini_output_cost_per_million: float | None = None
+    # Per picture, for image models missing from the price table (OpenAI).
     image_cost_usd: float = 0.02
     # Local pictures (FLUX.2 Klein 4B via mflux; `make local-images`). Used by image_provider "local", and as the
     # free fallback of "illustrated" before the online service.

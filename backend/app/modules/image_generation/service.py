@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from app.core.config import get_settings
 from app.core.tenant import ai_settings
+from app.integrations.prices import image_price
 
 logger = logging.getLogger(__name__)
 
@@ -412,7 +413,7 @@ def image_provider_for(channel, *, on_wait=None):
         return IllustratedImages(
             api_key=settings.gemini_api_key,
             model=settings.gemini_image_model,
-            cost=settings.image_cost_usd,
+            cost=image_price(settings.gemini_image_model, settings.image_cost_usd),
             on_wait=on_wait,
         )
     return PlaceholderImages()

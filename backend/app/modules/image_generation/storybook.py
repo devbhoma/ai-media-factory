@@ -51,10 +51,11 @@ def background_prompt(bg: StageBackground, *, style: str | None = None, look: di
 
 
 def painted_background(provider, bg: StageBackground, out_dir: Path, *, width: int, height: int, seed_key: str,
-                       style: str | None = None, look: dict | None = None, source: str | None = None) -> Path:
+                       style: str | None = None, look: dict | None = None, source: str | None = None,
+                       costs: list[float] | None = None) -> Path:
     """Paint (or reuse from the image cache) one place. Returns the picture path.
 
-    source "flat_stage": the template's places are a near-empty pastel set drawn in pencil, with no image model."""
+    source "flat_stage": the template's places are a near-empty pastel set drawn in pencil, with no image model. What the picture cost is appended to `costs`."""
 
     out = out_dir / f"place-{bg.id}.png"
     if out.is_file() and source != "flat_stage":  # a drawn stage costs nothing: redraw it so fixes show up
@@ -65,8 +66,10 @@ def painted_background(provider, bg: StageBackground, out_dir: Path, *, width: i
         out.parent.mkdir(parents=True, exist_ok=True)
         doodle_stage(bg, width, height, look).save(out, format="PNG")
         return out
-    provider.generate(background_prompt(bg, style=style, look=look), out, (width, height),
-                      seed=series_seed(seed_key, bg.theme, bg.description or ""))
+    spent = provider.generate(background_prompt(bg, style=style, look=look), out, (width, height),
+                              seed=series_seed(seed_key, bg.theme, bg.description or ""))
+    if costs is not None:
+        costs.append(float(spent or 0.0))
     return out
 
 

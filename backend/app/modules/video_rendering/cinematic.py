@@ -253,7 +253,7 @@ def _latin(text: str) -> bool:
     return bool(letters) and sum(ch.isascii() for ch in letters) / len(letters) > 0.8
 
 
-def english_moments(llm, scene, shots: list[ShotPlan], names: dict[str, str]) -> int:
+def english_moments(llm, scene, shots: list[ShotPlan], names: dict[str, str], *, on_usage=None) -> int:
     """Fill each shot's `moment` with a short English description of what it shows, from the narration spoken
     over it. A narration line in another script must never reach the picture model as a quote: it gets drawn
     as made-up lettering. One cheap text call per scene; returns how many shots got a moment."""
@@ -274,6 +274,8 @@ def english_moments(llm, scene, shots: list[ShotPlan], names: dict[str, str]) ->
 
         reply = llm.complete("You turn narration into short visual descriptions for an illustrator.", prompt,
                              temperature=0.3)
+        if on_usage is not None:
+            on_usage(reply)
         moments = (extract_json(reply.text) or {}).get("moments") or []
     except Exception:  # without moments, non-English lines are simply left out of the prompts
         return 0

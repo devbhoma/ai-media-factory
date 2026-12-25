@@ -24,7 +24,7 @@ def record_usage(
         operation=operation,
         units=units,
         estimated_cost_usd=round(float(estimated_cost_usd or 0), 6),
-        detail=detail,
+        detail={**(detail or {}), "priced": 2},  # 2 = priced from prices.py; older rows: see reprice.py
     )
     db.add(row)
     return row

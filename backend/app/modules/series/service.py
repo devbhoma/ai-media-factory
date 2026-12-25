@@ -283,7 +283,7 @@ def _complete(db, channel: Channel, model, system: str, prompt: str, operation: 
         result = model.complete(system, prompt)
     except LLMError as exc:
         raise AppError(exc.message, 503) from exc
-    cost = llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None))
+    cost = llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None), result.model)
     record_usage(db, channel_id=channel.id, provider=getattr(result, "provider", "openai"), operation=operation,
                  units=result.input_tokens + result.output_tokens, estimated_cost_usd=cost, detail={"model": result.model})
     return result, cost

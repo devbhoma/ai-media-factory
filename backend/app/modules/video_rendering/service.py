@@ -20,6 +20,7 @@ from app.core.storage_guard import StorageUnavailable, require_storage
 from app.core.time import as_utc, iso, ist_day_start, utcnow
 from app.models import Asset, Episode, SceneRender, Script, TopicIdea
 from app.modules.channels.service import current_channel
+from app.integrations.llm import llm_cost
 from app.modules.costs.service import record_usage
 from app.modules.image_generation.service import (
     image_provider_for,
@@ -447,7 +448,14 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                                           opening=scene_index == 0)
             if "writer" not in cine_state:
                 cine_state["writer"] = pc.checker(settings)  # a cheap Gemini model (None when unavailable)
-            cine.english_moments(cine_state["writer"], scene_obj, shots, {cid: spec.name for cid, spec in cast.items()})
+            cine.english_moments(
+                cine_state["writer"], scene_obj, shots, {cid: spec.name for cid, spec in cast.items()},
+                on_usage=lambda reply: record_usage(
+                    db, channel_id=channel.id, episode_id=episode.id, provider="gemini", operation="shot_moments",
+                    units=reply.input_tokens + reply.output_tokens,
+                    estimated_cost_usd=llm_cost(reply.input_tokens, reply.output_tokens, "gemini", reply.model),
+                    detail={"scene": scene_index, "model": reply.model}),
+            )
             for cid in [c for shot in shots for c in shot.subjects]:
                 if cid in sheets or cid not in cast:
                     continue
@@ -608,14 +616,17 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         )
                     if place_id not in painted_places:
                         _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
+                        place_costs: list[float] = []
                         painted_places[place_id] = painted_background(
                             provider, bg_spec or StageBackground(id="default", theme="park"), image_dir,
                             width=config.width, height=config.height, seed_key=str(channel.id),
-                            **place_style(),
+                            costs=place_costs, **place_style(),
                         )
+                        cost += sum(place_costs)
                         record_usage(
                             db, channel_id=channel.id, episode_id=episode.id, provider=provider.name, operation="image",
-                            units=1, estimated_cost_usd=0.0, detail={"scene": index, "pipeline": "storybook", "place": place_id},
+                            units=1, estimated_cost_usd=sum(place_costs),
+                            detail={"scene": index, "pipeline": "storybook", "place": place_id},
                         )
                     painted = painted_places[place_id]
                     key = f"painted:{place_id}"
@@ -637,16 +648,18 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                         repaints += 1
                         _report(db, episode, "scenes", completed=index, total=total, activity="illustrating")
                         Path(painted).unlink(missing_ok=True)
+                        place_costs = []
                         painted = painted_background(
                             provider, bg_spec or StageBackground(id="default", theme="park"), image_dir,
                             width=config.width, height=config.height, seed_key=f"{channel.id}:repaint{repaints}",
-                            **place_style(),
+                            costs=place_costs, **place_style(),
                         )
+                        cost += sum(place_costs)
                         painted_places[place_id] = painted
                         stage_bg_cache[key] = build_stage_background(config.width, config.height, bg_spec, custom_image=painted)
                         record_usage(
                             db, channel_id=channel.id, episode_id=episode.id, provider=provider.name, operation="image",
-                            units=1, estimated_cost_usd=0.0,
+                            units=1, estimated_cost_usd=sum(place_costs),
                             detail={"scene": index, "pipeline": "storybook", "place": place_id, "repaint": repaints},
                         )
                         render_puppet_scene(

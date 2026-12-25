@@ -14,6 +14,7 @@ import shutil
 import uuid
 from pathlib import Path
 
+from app.modules.costs.service import record_usage
 from app.core.config import ensure_storage, get_settings
 from app.core.errors import AppError
 from app.core.time import iso, utcnow
@@ -112,8 +113,15 @@ def build_storyboard(db, script_id: uuid.UUID) -> dict:
                 place = bg or StageBackground(id="default", theme="park")
                 if place.id not in painted:
                     # Same size, prompt and seed as the render, so the render reuses this picture.
+                    place_costs: list[float] = []
                     painted[place.id] = painted_background(provider, place, folder, width=full.width, height=full.height,
-                                                           seed_key=str(channel.id), **place_style(parsed.template, look))
+                                                           seed_key=str(channel.id), costs=place_costs,
+                                                           **place_style(parsed.template, look))
+                    if sum(place_costs):
+                        record_usage(db, channel_id=channel.id, provider=provider.name, operation="image", units=1,
+                                     estimated_cost_usd=sum(place_costs),
+                                     detail={"pipeline": "storyboard", "place": place.id})
+                        db.commit()  # the money is spent even if a later scene fails
                 background = painted[place.id]
             stage = build_stage_background(THUMB_W, THUMB_H, bg, custom_image=background)
             moments = [min(frames - 1, (shot.start + shot.end) // 2) for shot in shots]

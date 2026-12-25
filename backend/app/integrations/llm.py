@@ -9,6 +9,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.tenant import ai_settings
+from app.integrations.prices import text_price
 
 logger = logging.getLogger(__name__)
 
@@ -112,16 +113,26 @@ def extract_json(text: str):
     return json.loads(cleaned[start : end + 1])
 
 
+# For a Gemini model missing from the price table: a Flash model's 2027 price, so the estimate errs high.
+UNKNOWN_GEMINI_PRICE = (1.50, 7.50)
+
+
 def llm_cost(input_tokens: int, output_tokens: int, provider: str | None = None, model: str | None = None) -> float:
-    """Estimated USD for one call, priced per provider (Gemini and OpenAI-compatible models differ)."""
+    """Estimated USD for one call. Gemini models use the price table (prices.py); rates set in .env win over it."""
 
     settings = get_settings()
+    table = text_price(model or settings.gemini_model) if provider == "gemini" else None
     if provider == "gemini" and model and model == settings.gemini_story_model and model != settings.gemini_model \
             and settings.gemini_story_input_cost_per_million is not None:
         rate_in = settings.gemini_story_input_cost_per_million
         rate_out = settings.gemini_story_output_cost_per_million or rate_in
+    elif provider == "gemini" and settings.gemini_input_cost_per_million is not None:
+        rate_in = settings.gemini_input_cost_per_million
+        rate_out = settings.gemini_output_cost_per_million if settings.gemini_output_cost_per_million is not None else rate_in
     elif provider == "gemini":
-        rate_in, rate_out = settings.gemini_input_cost_per_million, settings.gemini_output_cost_per_million
+        if table is None:
+            logger.warning("No price known for %s: add it to app/integrations/prices.py", model)
+        rate_in, rate_out = table or UNKNOWN_GEMINI_PRICE
     else:
         rate_in, rate_out = settings.llm_input_cost_per_million, settings.llm_output_cost_per_million
     return input_tokens * rate_in / 1_000_000 + output_tokens * rate_out / 1_000_000
@@ -228,7 +239,8 @@ class GeminiLLM:
         return LLMResult(
             text=text,
             input_tokens=int(usage.get("promptTokenCount") or 0),
-            output_tokens=int(usage.get("candidatesTokenCount") or 0),
+            # Thinking tokens are billed as output but counted separately.
+            output_tokens=int(usage.get("candidatesTokenCount") or 0) + int(usage.get("thoughtsTokenCount") or 0),
             model=self.model,
             provider=self.provider,
         )

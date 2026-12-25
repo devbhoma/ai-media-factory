@@ -156,11 +156,22 @@ def main() -> None:
     music.add_argument("--per-mood", type=int, default=3)
     audio = sub.add_parser("audio-check", help="music and sound files per folder, and files without a licence entry")
     audio.add_argument("--write-template", action="store_true", help="add empty licence entries to fill in")
+    reprice = sub.add_parser("reprice-usage", help="correct past Gemini costs logged at old rates (dry run without --apply)")
+    reprice.add_argument("--apply", action="store_true")
     sub.add_parser("audit-published", help="published videos whose title, description or tags name a franchise")
     sub.add_parser("audience-audit", help="videos whose 'made for kids' setting on YouTube differs from the platform's, "
                                           "and uploads the platform has no record of")
     args = parser.parse_args()
     init_engine()
+    if args.command == "reprice-usage":
+        from app.modules.costs.reprice import reprice
+
+        with get_session() as db:
+            result = reprice(db, apply=args.apply)
+        for name, g in sorted(result["groups"].items(), key=lambda kv: -kv[1]["after"]):
+            print(f"  {name:<20} {g['rows']:>5} rows  ${g['before']:.4f} -> ${g['after']:.4f}  ({g['how']})")
+        print(f"{'Updated' if args.apply else 'Dry run'}: ${result['before']:.2f} -> ${result['after']:.2f}")
+        return
     if args.command == "audit-published":
         from app.modules.publishing.service import audit_published
 

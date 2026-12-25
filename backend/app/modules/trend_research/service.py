@@ -296,7 +296,7 @@ def _angle_adjustments(db, channel_id, model, clusters, warnings: list[str]) -> 
         provider=getattr(result, "provider", "openai"),
         operation="angles",
         units=result.input_tokens + result.output_tokens,
-        estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None)),
+        estimated_cost_usd=llm_cost(result.input_tokens, result.output_tokens, getattr(result, "provider", None), result.model),
         detail={"model": result.model},
     )
     try:
