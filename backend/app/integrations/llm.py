@@ -8,7 +8,8 @@ from dataclasses import dataclass
 import httpx
 
 from app.core.config import get_settings
-from app.core.tenant import ai_settings
+from app.core.tenant import ai_routes, ai_settings
+from app.integrations.ai_tasks import CLOUD_ONLY, LOCAL_FIRST, LOCAL_ONLY, STORY_TASKS
 from app.integrations.prices import text_price
 
 logger = logging.getLogger(__name__)
@@ -40,6 +41,8 @@ def _provider_message(provider: str, model: str, status: int | None, detail: str
     name = _PROVIDER_NAMES.get(provider, provider)
     if status is None:
         return f"Could not reach {name} ({detail}). Check the network connection and try again."
+    if status == 402:
+        return f"{name} credit is used up (HTTP 402). Top it up in Google AI Studio, or let the local model take over in Settings."
     if status == 429:
         return f"{name} rate limit or quota reached (HTTP 429). Wait a minute and try again, or check your plan's quota."
     if status in (500, 502, 503, 504):
@@ -120,6 +123,8 @@ UNKNOWN_GEMINI_PRICE = (1.50, 7.50)
 def llm_cost(input_tokens: int, output_tokens: int, provider: str | None = None, model: str | None = None) -> float:
     """Estimated USD for one call. Gemini models use the price table (prices.py); rates set in .env win over it."""
 
+    if provider == "ollama":
+        return 0.0
     settings = get_settings()
     table = text_price(model or settings.gemini_model) if provider == "gemini" else None
     if provider == "gemini" and model and model == settings.gemini_story_model and model != settings.gemini_model \
@@ -158,7 +163,7 @@ class OpenAICompatibleLLM:
         if self._owns_client:
             self.client.close()
 
-    def complete(self, system: str, user: str) -> LLMResult:
+    def complete(self, system: str, user: str, *, temperature: float = 0.7) -> LLMResult:
         headers = {"Authorization": f"Bearer {self.api_key}"}
         if self.provider == "gemini":
             headers["x-goog-api-key"] = self.api_key
@@ -170,7 +175,7 @@ class OpenAICompatibleLLM:
             headers=headers,
             body={
                 "model": self.model,
-                "temperature": 0.7,
+                "temperature": temperature,
                 "messages": [
                     {"role": "system", "content": system},
                     {"role": "user", "content": user},
@@ -295,31 +300,32 @@ class FallbackLLM:
     COOLDOWN_S = 300
     _resting: dict[str, float] = {}  # "model:key fingerprint" -> monotonic time until which it is skipped
 
-    def complete(self, system: str, user: str) -> LLMResult:
+    @property
+    def answered_locally(self) -> bool:
+        return any(getattr(client, "answered_locally", False) for client in (self.primary, self.fallback))
+
+    def complete(self, system: str, user: str, **options) -> LLMResult:
         if time.monotonic() < self._resting.get(self._rest_key, 0.0):
-            return self.fallback.complete(system, user)
+            return self.fallback.complete(system, user, **options)
         try:
-            return self.primary.complete(system, user)
+            return self.primary.complete(system, user, **options)
         except LLMError as exc:
-            if not exc.retryable:
+            if not exc.retryable and exc.status != 402:  # 402: credit used up, the other model may still answer
                 raise
             # Don't spend the retry wait on every call while the busy model recovers.
             FallbackLLM._resting[self._rest_key] = time.monotonic() + self.COOLDOWN_S
             logger.warning("%s unavailable (%s); using %s for the next %d s", self.primary.model, exc.message,
                            self.fallback.model, self.COOLDOWN_S)
-            return self.fallback.complete(system, user)
+            return self.fallback.complete(system, user, **options)
 
     def close(self) -> None:
         for client in (self.primary, self.fallback):
             client.close()
 
 
-def maybe_llm(purpose: str = "default") -> OpenAICompatibleLLM | GeminiLLM | None:
-    """OpenAI stays the primary text client. Gemini is used only when that key is empty.
+def _cloud_llm(settings, story: bool):
+    """OpenAI stays the primary cloud text client. Gemini is used only when that key is empty."""
 
-    purpose "story" picks the configured story model (creative writing); anything else the default model."""
-    settings = ai_settings()
-    story = purpose == "story"
     if settings.openai_api_key:
         def openai(model: str):
             return OpenAICompatibleLLM(api_key=settings.openai_api_key, base_url=settings.openai_base_url, model=model, provider="openai")
@@ -333,3 +339,21 @@ def maybe_llm(purpose: str = "default") -> OpenAICompatibleLLM | GeminiLLM | Non
                                GeminiLLM(api_key=settings.gemini_api_key, model=settings.gemini_model))
         return GeminiLLM(api_key=settings.gemini_api_key, model=settings.gemini_model)
     return None
+
+
+def maybe_llm(task: str = "default"):
+    """The model for one task (integrations/ai_tasks.py), or None when none is set up.
+
+    Without a route the task goes to the cloud, exactly as before local models existed."""
+
+    settings = ai_settings()
+    mode = ai_routes().get(task, CLOUD_ONLY)
+    cloud = None if mode == LOCAL_ONLY else _cloud_llm(settings, task in STORY_TASKS)
+    if mode == CLOUD_ONLY or not settings.local_llm_enabled:
+        return cloud
+    from app.integrations.ollama import OllamaLLM
+
+    local = OllamaLLM(settings=settings)
+    if cloud is None:
+        return local
+    return FallbackLLM(local, cloud) if mode == LOCAL_FIRST else FallbackLLM(cloud, local)

@@ -46,7 +46,7 @@ def localizations_for(db, channel, script, payload: dict, metadata: dict, *, llm
     cached = (payload.get("localizations") or {}).get(target)
     if isinstance(cached, dict) and cached.get("title") and cached.get("source_title") == metadata["title"]:
         return language, {target: {"title": cached["title"], "description": cached.get("description", "")}}
-    model = maybe_llm() if llm == "auto" else llm
+    model = maybe_llm("localize") if llm == "auto" else llm
     if model is None:
         return language, {}
     try:

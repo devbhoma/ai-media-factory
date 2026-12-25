@@ -75,6 +75,7 @@ class SettingsBody(BaseModel):
     daily_script_cap: int | None = Field(default=None, ge=1, le=20)
     daily_render_cap: int | None = Field(default=None, ge=1, le=5)
     image_provider: str | None = None
+    ai_routes: dict[str, str] | None = None
     voice_provider: str | None = None
     pipeline_version: str | None = None
     default_video_type: str | None = None

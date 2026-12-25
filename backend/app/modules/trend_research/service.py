@@ -246,7 +246,7 @@ def _run(db, snapshot: TrendSnapshot, collectors=None, llm="auto") -> None:
     )
     top = [cluster for cluster, _score in preliminary[:12]]
     adjustments = {}
-    model = maybe_llm() if llm == "auto" else llm
+    model = maybe_llm("trend.angles") if llm == "auto" else llm
     if model is not None and top:
         adjustments = _angle_adjustments(db, channel.id, model, top, warnings)
         close = getattr(model, "close", None)

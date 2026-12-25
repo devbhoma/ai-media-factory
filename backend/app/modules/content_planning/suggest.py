@@ -171,7 +171,7 @@ def suggest_topic(
     )).all())
     taken = existing + [str(title) for title in (avoid or [])][:30]
 
-    model = maybe_llm() if llm == "auto" else llm
+    model = maybe_llm("topic.suggest") if llm == "auto" else llm
     suggestions: list[dict] = []
     source = "template"
     if model is not None:

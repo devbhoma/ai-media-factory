@@ -122,6 +122,12 @@ class Settings(BaseSettings):
     local_image_steps: int = 4
     local_image_timeout_s: int = 300
     local_image_load_timeout_s: int = 900
+    # Local text model through Ollama (`make ollama`). Which tasks use it is set per channel (AI models in Settings).
+    local_llm_enabled: bool = True
+    local_llm_url: str = "http://127.0.0.1:11434"
+    local_llm_model: str = "gemma4:12b"
+    local_llm_context: int = 16384
+    local_llm_timeout_s: int = 900
     # "Local first": below this much available memory the picture goes to Gemini instead of making the Mac swap.
     local_image_min_free_gb: float = 6.0
     # One large local model at a time across all processes: unload after this idle time; how long others wait.

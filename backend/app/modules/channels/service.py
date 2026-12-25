@@ -179,6 +179,18 @@ def update_settings(db, payload: dict) -> Channel:
         channel.daily_render_cap = int(payload["daily_render_cap"])
     if payload.get("image_provider"):
         channel.image_provider = checked_image_provider(db, channel, payload["image_provider"])
+    if payload.get("ai_routes") is not None:
+        from app.integrations.ai_tasks import clean_routes
+
+        try:
+            routes = clean_routes(payload["ai_routes"])
+        except ValueError as exc:
+            raise AppError(str(exc), 422) from exc
+        workspace = db.get(Workspace, channel.workspace_id)
+        if routes and not (workspace and workspace.uses_env_keys):
+            raise AppError("Local models are only available in the owner's workspace", 403)
+        channel.ai_routes = routes
+        bind_channel(db, channel)
     voice_provider = payload.get("voice_provider") or channel.voice_provider
     if voice_provider not in {"auto", "piper", "espeak", "hindi", "azure", "kokoro", "edge"}:
         raise AppError("Choose a supported voice provider")

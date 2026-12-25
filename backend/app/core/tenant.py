@@ -19,6 +19,12 @@ from app.models import entities as m
 SECRET_NAMES = ("openai_api_key", "gemini_api_key", "youtube_api_key", "azure_speech_key", "azure_speech_region")
 
 _keys: ContextVar[dict | None] = ContextVar("workspace_keys", default=None)
+_routes: ContextVar[dict | None] = ContextVar("ai_routes", default=None)
+
+
+def ai_routes() -> dict:
+    """{task: mode} of the bound channel. Empty outside the owner's workspace: local models run on the owner's Mac."""
+    return _routes.get() or {}
 
 
 def ai_settings():
@@ -45,6 +51,8 @@ def bind_channel(db, channel: m.Channel) -> m.Channel:
     db.info["workspace_id"] = channel.workspace_id
     db.info["channel_id"] = channel.id
     _keys.set(_load_keys(db, channel.workspace_id))
+    workspace = db.get(m.Workspace, channel.workspace_id)
+    _routes.set(dict(channel.ai_routes or {}) if workspace and workspace.uses_env_keys else None)
     return channel
 
 
@@ -58,12 +66,14 @@ def bind_workspace(db, workspace_id) -> None:
     db.info["workspace_id"] = workspace_id
     db.info.pop("channel_id", None)
     _keys.set(_load_keys(db, workspace_id))
+    _routes.set(None)
 
 
 def unbind(db) -> None:
     db.info.pop("workspace_id", None)
     db.info.pop("channel_id", None)
     _keys.set(None)
+    _routes.set(None)
 
 
 _BY_CHANNEL = (

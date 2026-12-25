@@ -126,6 +126,9 @@ class _Worker:
         gpu = GpuLock(getattr(settings, "gpu_lock_path", "") or None)
         gpu.acquire("drawing pictures", getattr(settings, "gpu_wait_s", 900))
         cls._gpu = gpu
+        from app.integrations.ollama import unload as unload_text_model
+
+        unload_text_model(settings)  # both models together do not fit in 16 GB
         started = time.monotonic()
         cls._proc = subprocess.Popen(
             [str(python), str(WORKER), settings.local_image_model, str(settings.local_image_quantize),

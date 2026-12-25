@@ -110,6 +110,8 @@ class Channel(Base):
     default_template_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     render_config: Mapped[dict] = mapped_column(JSON, default=dict)
     automation: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)
+    # {task: cloud_first | local_first | local_only | cloud_only}; see integrations/ai_tasks.py. Empty = cloud only.
+    ai_routes: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 

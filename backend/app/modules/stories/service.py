@@ -509,7 +509,7 @@ def generate_for_topic(
         skipped += meaning_dropped
     reviews: list = [None] * len(accepted)
     if accepted and model is not None:
-        reviewer = maybe_llm() if llm == "auto" else llm
+        reviewer = maybe_llm("story.review") if llm == "auto" else llm
 
         def on_usage(result, call_cost):
             nonlocal cost

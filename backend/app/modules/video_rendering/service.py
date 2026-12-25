@@ -20,7 +20,7 @@ from app.core.storage_guard import StorageUnavailable, require_storage
 from app.core.time import as_utc, iso, ist_day_start, utcnow
 from app.models import Asset, Episode, SceneRender, Script, Series, TopicIdea
 from app.modules.channels.service import current_channel
-from app.integrations.llm import llm_cost
+from app.integrations.llm import llm_cost, maybe_llm
 from app.modules.costs.service import record_usage
 from app.modules.image_generation.service import (
     image_provider_for,
@@ -443,6 +443,24 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
 
             return style_of(parsed.template)
 
+        def planned_shots(scene_obj, scene_index: int, frames: int) -> list:
+            """A scene's shots, each with a short English description of what it shows."""
+            from app.modules.video_rendering import cinematic as cine
+
+            shots = cine.plan_scene_shots(scene_obj, frames / FPS, scene_index=scene_index, cast_ids=list(cast),
+                                          opening=scene_index == 0)
+            if "writer" not in cine_state:
+                cine_state["writer"] = maybe_llm("shot.moments")  # None when no text model is set up
+            cine.english_moments(
+                cine_state["writer"], scene_obj, shots, {cid: spec.name for cid, spec in cast.items()},
+                on_usage=lambda reply: record_usage(
+                    db, channel_id=channel.id, episode_id=episode.id, provider=reply.provider, operation="shot_moments",
+                    units=reply.input_tokens + reply.output_tokens,
+                    estimated_cost_usd=llm_cost(reply.input_tokens, reply.output_tokens, reply.provider, reply.model),
+                    detail={"scene": scene_index, "model": reply.model}),
+            )
+            return shots
+
         def cinematic_scene(scene_obj, scene_index: int, frames: int, bg_obj, clip_path: Path, start_s: float):
             """Cinematic format: per-video look and characters, a new picture every ~2.5 s. Returns (cost, first picture)."""
             from app.modules.video_rendering import cinematic as cine
@@ -454,18 +472,11 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             bible, sheets = cine_state["bible"], cine_state["sheets"]
             spent = 0.0
             size = (config.width, config.height)
-            shots = cine.plan_scene_shots(scene_obj, frames / FPS, scene_index=scene_index, cast_ids=list(cast),
-                                          opening=scene_index == 0)
-            if "writer" not in cine_state:
-                cine_state["writer"] = pc.checker(settings)  # a cheap Gemini model (None when unavailable)
-            cine.english_moments(
-                cine_state["writer"], scene_obj, shots, {cid: spec.name for cid, spec in cast.items()},
-                on_usage=lambda reply: record_usage(
-                    db, channel_id=channel.id, episode_id=episode.id, provider="gemini", operation="shot_moments",
-                    units=reply.input_tokens + reply.output_tokens,
-                    estimated_cost_usd=llm_cost(reply.input_tokens, reply.output_tokens, "gemini", reply.model),
-                    detail={"scene": scene_index, "model": reply.model}),
-            )
+            if "plans" not in cine_state:
+                # Every scene at once, so a local text model loads once instead of taking turns with the picture model.
+                _report(db, episode, "scenes", completed=index, total=total, activity="designing")
+                cine_state["plans"] = {n: planned_shots(parsed.scenes[n], n, beat_n.frames) for n, beat_n in enumerate(timeline)}
+            shots = cine_state["plans"].get(scene_index) or planned_shots(scene_obj, scene_index, frames)
             for cid in [c for shot in shots for c in shot.subjects]:
                 if cid in sheets or cid not in cast:
                     continue

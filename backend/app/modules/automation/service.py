@@ -497,6 +497,9 @@ def _auto_produce(db, channel, settings, drafted: list[dict], *, llm="auto") -> 
         script = db.get(Script, uuid.UUID(item["script_id"]))
         if script is None or script.status != "draft":
             continue
+        if (script.content_config or {}).get("written_locally"):
+            held.append({"script_id": str(script.id), "reason": "Written by the local model: read it before rendering"})
+            continue
         review = review_facts(db, script, settings.fact_check, llm=llm)
         try:
             approve_script(db, script.id, facts_acknowledged=True)

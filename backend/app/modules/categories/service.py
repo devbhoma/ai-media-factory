@@ -318,7 +318,7 @@ def suggest_children(db, channel: Channel, category_id: uuid.UUID, *, count: int
             .limit(20)
         ).all()
     ]
-    model = maybe_llm() if llm == "auto" else llm
+    model = maybe_llm("category") if llm == "auto" else llm
     if model is None:
         suggestions = [
             {
@@ -361,7 +361,7 @@ def suggest_children(db, channel: Channel, category_id: uuid.UUID, *, count: int
 
 
 def discover_categories(db, channel: Channel, *, llm="auto", performance: list[dict] | None = None) -> dict:
-    model = maybe_llm() if llm == "auto" else llm
+    model = maybe_llm("category") if llm == "auto" else llm
     if model is None:
         return {"source": "none", "suggestions": [], "note": "Configure a writing model to discover new categories."}
     index = CategoryIndex.load(db, channel.id)

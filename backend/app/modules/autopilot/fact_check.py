@@ -33,7 +33,7 @@ def review_facts(db, script: Script, mode: str, *, llm="auto") -> dict:
     if mode == "review":
         return {"status": "needs_review", "mode": mode, "claims": [{"claim": c, "verdict": "unchecked", "note": ""} for c in claims], "checked_at": now}
 
-    model = maybe_llm() if llm == "auto" else llm
+    model = maybe_llm("fact_check") if llm == "auto" else llm
     if model is None:
         return {"status": "needs_review", "mode": mode, "claims": [{"claim": c, "verdict": "unchecked", "note": "No writing model configured"} for c in claims], "checked_at": now}
     try:

@@ -1,4 +1,4 @@
-.PHONY: up backend worker worker-media beat workers frontend test mac-setup local-ai models storage-check cleanup backup cleanup-report eval-render audio-check music
+.PHONY: ollama local-text up backend worker worker-media beat workers frontend test mac-setup local-ai models storage-check cleanup backup cleanup-report eval-render audio-check music
 
 up:
 	docker compose up -d
@@ -50,6 +50,22 @@ models:
 	(test -f kokoro-v1.0.int8.onnx || curl -fL -o kokoro-v1.0.int8.onnx https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.int8.onnx) && \
 	(test -f voices-v1.0.bin || curl -fL -o voices-v1.0.bin https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin) && \
 	echo "Kokoro model ready in $$DIR/kokoro"
+
+# Local text model (optional): Ollama inside tools/vendor, listening on this computer only.
+OLLAMA_DIR := $(CURDIR)/tools/vendor/ollama
+OLLAMA_ENV := OLLAMA_MODELS=$(CURDIR)/tools/vendor/models/ollama OLLAMA_HOST=127.0.0.1:11434 OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_NUM_PARALLEL=1
+OLLAMA_VERSION := v0.40.26
+OLLAMA_SHA := 9398294c675959cbe0e01aa87682dc01efd36a38d307eaa7ce1ba4bae040ab3c
+
+ollama:
+	$(OLLAMA_ENV) $(OLLAMA_DIR)/ollama serve
+
+# Installs Ollama (about 600 MB). Then, with `make ollama` running: make local-text MODEL=gemma4:12b (7.7 GB)
+local-text:
+	@test -x $(OLLAMA_DIR)/ollama || (mkdir -p $(OLLAMA_DIR) && FILE="$$(mktemp -d)/ollama.tgz" && \
+	curl -fL -o "$$FILE" https://github.com/ollama/ollama/releases/download/$(OLLAMA_VERSION)/ollama-darwin.tgz && \
+	echo "$(OLLAMA_SHA)  $$FILE" | shasum -a 256 -c && tar xzf "$$FILE" -C $(OLLAMA_DIR))
+	@test -z "$(MODEL)" || $(OLLAMA_ENV) $(OLLAMA_DIR)/ollama pull $(MODEL)
 
 storage-check:
 	cd backend && ../.venv/bin/python -c "from app.core.storage_guard import storage_status; print(storage_status().as_dict())"

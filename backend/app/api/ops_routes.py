@@ -42,6 +42,53 @@ def ops_status(db=Depends(get_db), _user: str = Depends(get_current_user)):
     }
 
 
+@router.get("/ai/models")
+def ai_models(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """Which model does each task, and what is installed on this Mac."""
+    from app.core.config import get_settings
+    from app.integrations.ai_tasks import CLOUD_ONLY, MODES, TASKS
+    from app.integrations.ollama import installed_models
+    from app.models import Workspace
+
+    channel = current_channel(db)
+    settings = get_settings()
+    workspace = db.get(Workspace, channel.workspace_id)
+    allowed = bool(workspace and workspace.uses_env_keys)
+    models = installed_models(settings) if allowed and settings.local_llm_enabled else []
+    routes = channel.ai_routes or {}
+    return {
+        "allowed": allowed, "running": bool(models), "model": settings.local_llm_model,
+        "installed": any(row["name"] == settings.local_llm_model for row in models), "models": models,
+        "modes": [{"id": key, "label": label} for key, label in MODES.items()],
+        "tasks": [{"id": key, "label": label, "mode": routes.get(key, CLOUD_ONLY)} for key, label in TASKS.items()],
+    }
+
+
+@router.post("/ai/models/test")
+def test_local_model(db=Depends(get_db), _user: str = Depends(get_current_user)):
+    """One short Hindi line from the local model, with how long it took."""
+    import time
+
+    from app.integrations.llm import LLMError
+    from app.integrations.ollama import OllamaLLM
+    from app.models import Workspace
+
+    channel = current_channel(db)
+    workspace = db.get(Workspace, channel.workspace_id)
+    if not (workspace and workspace.uses_env_keys):
+        raise AppError("Local models are only available in the owner's workspace", 403)
+    model = OllamaLLM()
+    started = time.monotonic()
+    try:
+        reply = model.complete("You write one short, funny spoken Hindi line in Devanagari. Reply with the line only.",
+                               "A boy explains to his mother why his homework is not done.")
+    except LLMError as exc:
+        raise AppError(exc.message, 409) from exc
+    finally:
+        model.close()
+    return {"text": reply.text.strip()[:400], "seconds": round(time.monotonic() - started, 1), "model": reply.model}
+
+
 @router.post("/ops/sweep")
 def run_sweep(db=Depends(get_db), _user: str = Depends(get_current_user)):
     from app.modules.ops.sweeper import sweep_stuck_work

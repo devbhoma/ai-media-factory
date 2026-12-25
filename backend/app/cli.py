@@ -131,6 +131,30 @@ def _eval(args) -> None:
             print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
+def _eval_llm(args) -> None:
+    import uuid as _uuid
+    from pathlib import Path
+
+    from sqlalchemy import func
+
+    from app.core.config import get_settings
+    from app.integrations.llm import maybe_llm
+    from app.integrations.ollama import OllamaLLM
+    from app.models import Script
+    from app.modules.ops.llm_eval import run_eval
+
+    settings = get_settings()
+    with get_session() as db:
+        channel_id = _uuid.UUID(args.channel) if args.channel else db.scalar(
+            select(Script.channel_id).group_by(Script.channel_id).order_by(func.count().desc()).limit(1))
+        channel = bind_channel(db, db.get(Channel, channel_id))
+        models = {name: maybe_llm("script.write") if name == "cloud" else OllamaLLM(name)
+                  for name in args.models or [settings.local_llm_model]}
+        out = Path(args.out) if args.out else settings.storage_path / "evals" / "llm"
+        run_eval(db, channel, models, count=args.count, out=out)
+        print(f"Read {out / 'blind-test.md'} first, then answer-key.json")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="app.cli")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -151,6 +175,11 @@ def main() -> None:
     ev.add_argument("--scripts", nargs="*", default=[], help="script ids (default: the saved test set)")
     ev.add_argument("--set", action="store_true", help="save --scripts as the test set")
     ev.add_argument("--label", default="")
+    writers = sub.add_parser("eval-llm", help="write saved stories again with other models and compare them blind")
+    writers.add_argument("--models", nargs="+", default=[], help="Ollama models, or 'cloud' (default: LOCAL_LLM_MODEL)")
+    writers.add_argument("--count", type=int, default=5)
+    writers.add_argument("--channel", default="", help="channel id (default: the one with the most scripts)")
+    writers.add_argument("--out", default="", help="folder for the report (default: storage/evals/llm)")
     sub.add_parser("eval-compare", help="average human rating per test-set run")
     music = sub.add_parser("make-music", help="generate original background music per mood (no licence needed)")
     music.add_argument("--per-mood", type=int, default=3)
@@ -163,6 +192,8 @@ def main() -> None:
                                           "and uploads the platform has no record of")
     args = parser.parse_args()
     init_engine()
+    if args.command == "eval-llm":
+        return _eval_llm(args)
     if args.command == "reprice-usage":
         from app.modules.costs.reprice import reprice
 

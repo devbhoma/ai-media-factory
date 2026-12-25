@@ -2,7 +2,9 @@ import os
 import tempfile
 from pathlib import Path
 
-_TMP = Path(tempfile.mkdtemp(prefix="mf-test-"))
+# Some tests import this file again as tests.conftest: keep the same database then.
+_TMP = Path(os.environ.setdefault("MF_TEST_TMP", "") or tempfile.mkdtemp(prefix="mf-test-"))
+os.environ["MF_TEST_TMP"] = str(_TMP)
 os.environ["DATABASE_URL"] = f"sqlite+pysqlite:///{_TMP}/test.db"
 os.environ["AUTH_SECRET"] = "test-secret"
 os.environ["STORAGE_ROOT"] = str(_TMP / "storage")
@@ -18,6 +20,8 @@ os.environ["REDIS_URL"] = "redis://127.0.0.1:6399/15"
 os.environ["CORS_ORIGINS"] = "http://localhost:3000"
 os.environ["VIDEO_ENCODER"] = "libx264"
 os.environ["LOCAL_IMAGES_ENABLED"] = "false"  # never start the local picture model in tests
+os.environ["LOCAL_LLM_URL"] = "http://127.0.0.1:9"  # never talk to a real Ollama in tests
+os.environ["GPU_LOCK_PATH"] = str(_TMP / "gpu.lock")
 os.environ["NARRATOR_ROTATION"] = "false"  # tests use the offline test voice; rotation has its own unit test
 
 import pytest

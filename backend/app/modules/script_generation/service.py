@@ -318,9 +318,9 @@ def generate_script(
         merged_rc,
         video_type=resolved_video_type,
     ).model_dump()
-    model = maybe_llm() if llm == "auto" else llm
+    model = maybe_llm("script.scenes") if llm == "auto" else llm
     two_step = get_settings().script_two_step and model is not None
-    writer = (maybe_llm("story") if llm == "auto" else model) if two_step else None
+    writer = (maybe_llm("script.write") if llm == "auto" else model) if two_step else None
     if model is None:
         from app.modules.script_generation.fallback import build_template_script
 
@@ -350,6 +350,8 @@ def generate_script(
                 close = getattr(client, "close", None)
                 if close and llm == "auto":
                     close()
+    if getattr(writer or model, "answered_locally", False):
+        content_config = {**content_config, "written_locally": True}  # never produced without a person reading it
     cast = _cast_for(db, topic)
     if cast:
         from app.modules.series.service import lock_cast

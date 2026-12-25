@@ -8,7 +8,7 @@ def translate_lines(lines: list[str]) -> list[str]:
     """Turn scene lines into spoken Hindi. Lines already in Devanagari are kept."""
     if lines and all(contains_devanagari(line) for line in lines):
         return lines
-    model = maybe_llm()
+    model = maybe_llm("translate")
     if model is None:
         raise RuntimeError("Hindi narration needs GEMINI_API_KEY or OPENAI_API_KEY")
     system = (
