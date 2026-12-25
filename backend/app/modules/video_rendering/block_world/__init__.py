@@ -35,8 +35,10 @@ def chrome_path() -> str:
     return found
 
 
-def frames_of(plan: dict):
-    """Yields (frame number, JPEG) in order, then the page's own report as (None, dict)."""
+def frames_of(plan: dict, stage: Path = WEB):
+    """Yields (frame number, JPEG) in order, then the page's own report as (None, dict).
+
+    `stage` is the folder of the page that draws; three.js always comes from this module's folder."""
 
     inbox: queue.Queue = queue.Queue(maxsize=8)
     token = secrets.token_urlsafe(12)
@@ -59,9 +61,10 @@ def frames_of(plan: dict):
             name = self.path.removeprefix(f"/{token}/")
             if name == "plan.json":
                 return self._reply(200, body, TYPES[".json"])
-            if name == self.path or name not in {p.name for p in WEB.iterdir()}:
+            folder = next((one for one in (stage, WEB) if name in {p.name for p in one.iterdir()}), None)
+            if name == self.path or folder is None:
                 return self._reply(404)
-            return self._reply(200, (WEB / name).read_bytes(), TYPES.get(Path(name).suffix, "text/plain"))
+            return self._reply(200, (folder / name).read_bytes(), TYPES.get(Path(name).suffix, "text/plain"))
 
         def do_POST(self):
             name = self.path.removeprefix(f"/{token}/")
@@ -108,7 +111,7 @@ def frames_of(plan: dict):
             server.server_close()
 
 
-def stills(plan: dict, moments: list[float]) -> list:
+def stills(plan: dict, moments: list[float], *, stage: Path = WEB) -> list:
     """Pictures (PIL) of the plan at these moments, in the order asked for."""
 
     import io
@@ -118,11 +121,11 @@ def stills(plan: dict, moments: list[float]) -> list:
     last = max(0, round(plan["duration"] * plan["fps"]) - 1)
     wanted = [min(last, max(0, int(at * plan["fps"]))) for at in moments]
     drawn = {number: Image.open(io.BytesIO(data)).convert("RGB")
-             for number, data in frames_of({**plan, "only": sorted(set(wanted))}) if number is not None}
+             for number, data in frames_of({**plan, "only": sorted(set(wanted))}, stage) if number is not None}
     return [drawn[number] for number in wanted]
 
 
-def render(ffmpeg: str, plan: dict, audio: Path | None, out: Path, *, preset: str = "medium", crf: int | str = 18) -> dict:
+def render(ffmpeg: str, plan: dict, audio: Path | None, out: Path, *, preset: str = "medium", crf: int | str = 18, stage: Path = WEB) -> dict:
     """Draws the whole plan into a video, with its sound when there is one. Returns the page's report (frames, seconds, gpu)."""
 
     total = round(plan["duration"] * plan["fps"])
@@ -134,7 +137,7 @@ def render(ffmpeg: str, plan: dict, audio: Path | None, out: Path, *, preset: st
     report: dict = {}
     try:
         expected = 0
-        for number, data in frames_of(plan):
+        for number, data in frames_of(plan, stage):
             if number is None:
                 report = data
                 break

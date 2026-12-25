@@ -1,0 +1,23 @@
+# The first song of the show (approved 26 Dec 2026).
+# tunes: one cell is half a beat; a number is semitones above Sa, "-" holds the note, "." is silence.
+title: "जंगल बैंड आया! 🐘🎶"
+bpm: 120
+sa: 62            # MIDI note of Sa (62 = D)
+place: jungle
+mix: classic
+tunes:
+  a1: "7 - 9 7 4 - 2 -  4 2 0 2 4 - - -"
+  a2: "7 - 9 12 9 - 7 -  4 7 4 2 0 - - -"
+  b1: "12 - 12 9 12 - 14 -  12 9 7 9 7 - - -"
+  end: "9 7 4 7 2 4 2 -3"
+  under: "0 4 7 4 0 4 7 4  0 4 7 4 0 4 7 4"
+parts:
+  - {bars: 2, join: elephant, fill: true}
+  - {bars: 2, join: monkey}
+  - {bars: 2, join: rabbit, tune: a1, by: [xylo], fill: true}
+  - {bars: 2, join: bear, tune: a2, by: [xylo]}
+  - {bars: 2, join: peacock, tune: a1, by: [flute], under: under, fill: true}
+  - {bars: 2, do: step, step: clap}
+  - {bars: 2, tune: b1, by: [xylo, flute], chords: [5, 0], view: friends}
+  - {bars: 1, tune: end, by: [xylo, flute], chords: [7], fill: true}
+  - {bars: 1, do: finale}

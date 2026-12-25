@@ -6,6 +6,8 @@ no words, no subtitles, no text on screen. Everything is made on this Mac, free.
 Status: the owner approved the look and the music of the test video on 26 December 2026. The show is in the portal,
 **paused**, with its five characters and the test video. Nothing is on YouTube. The name showed no exact match in a
 web search; search YouTube itself once more before the channel opens.
+Building step 1 is done; step 2 (song sheets) too. Step 3: four new sound versions wait for the owner's choice
+(`storage/local-ai-test/jungle-band-sounds/`).
 
 ## 1. Rules that never change
 
@@ -52,18 +54,19 @@ Later guests, one at a time: a frog with a ghatam, a tortoise with a sitar, a pa
 
 ## 5. Building steps
 
-1. **Engine into the app:** move the test code (now only in `storage/local-ai-test/jungle-band/`, which git does not
-   keep) into `backend/app/modules/video_rendering/`, with tests, as the video type "jungle band"
-2. **Song sheet:** one small file per song (speed, tune, who joins when, place, step, surprise), so a new song needs
-   no new code
-3. **Better sound:** three or four mixes of the same tune for the owner to choose from; rounder tuba, softer
-   xylophone, more air in the bansuri
+1. **Engine into the app:** done, `backend/app/modules/video_rendering/jungle_band/`. "Render again" works in the
+   portal; tall and wide pictures both work
+2. **Song sheet:** done, `jungle_band/songs/*.yaml` (speed, tune, who joins when, dance part). A sheet becomes a
+   finished video in the portal with `python -m app.cli jungle-song <name>`
+3. **Better sound:** the same tune in four new versions beside the test sound, all equally loud. `mitti`: warm and
+   soft. `mela`: Indian fair with tanpura and ghungroo. `party`: big bass, claps, shaker. `khilona`: toy box.
+   The owner chooses; songs may use different ones (a lullaby is not a party)
 4. **Places:** rain, train, night first; then the others
 5. **Dance steps:** puddle jump, wheel arms, freeze, sway
 6. **Checks:** loudness, no clipping, hands on the beat, no text, no new tune too close to an older one of ours
 7. **Songs 2–5** into the portal for approval, one at a time
 8. **Kids channel:** the owner opens it; the portal must then be able to publish this show there
-9. **Long video:** after about ten good songs, one 8–12 minute wide video with short links between songs
+9. **Long videos:** see section 9
 
 ## 6. The kids channel
 
@@ -85,4 +88,69 @@ second. If most viewers leave before the copy-me part, change the first ten seco
 - **A tune can sound like another by chance.** Listen to each one, and watch the copyright check at upload.
 - **Until the kids channel is connected** the portal would upload to VibeNova. The show stays paused; "publish all"
   buttons skip paused shows.
-- **"Render again" does not work** for the test video until step 1 is done.
+
+## 9. Long videos
+
+Not ten Shorts glued together: a **concert** with a small story, drawn again in wide format.
+
+### Three kinds
+
+| Kind | Length | What it is | When |
+|---|---|---|---|
+| **A. जंगल का कॉन्सर्ट** (main) | 8–10 min | 6–7 songs, one day in the jungle from morning to night | after ten songs |
+| **B. पहचानो कौन?** (game) | 4–6 min | hear an instrument, guess the friend, then see who it is | after song 6 |
+| **C. सो जा जंगल** (bedtime) | 15–20 min | slow songs only, the light goes down, no surprises | only if the lullaby does well |
+
+First a **pilot of 4–5 minutes** with the first five songs. If parents stay past the third song, make the full one.
+
+### Plan of one concert (kind A, about 9 minutes)
+
+| Time | Part | Song speed |
+|---|---|---|
+| 0:00 | Straight into the best song, no opening titles | 120 |
+| 1:15 | Link: rain starts, everybody runs with a leaf over the head | |
+| 1:25 | Rain dance | 108 |
+| 2:40 | Link: the paper train arrives | |
+| 2:50 | Train song, slow then fast | 90–130 |
+| 4:15 | Link: भालू is still asleep in the train | |
+| 4:25 | Freeze dance | 124 |
+| 5:45 | Link: a guest peeps out, only the ears are seen | |
+| 5:55 | Song with the guest | 116 |
+| 7:10 | Link: the sun goes down, stars come out on strings | |
+| 7:20 | Moon lullaby, the friends fall asleep one by one | 66 |
+| 8:50 | Only a small bansuri, then quiet | |
+
+- Each song is a **long version, 70–85 seconds**: the tune comes twice, with other instruments the second time, and
+  one more dance part. The Short stays as it is.
+- A **link is 6–10 seconds** without words: one small joke that takes the band to the next place.
+- Lively and calm songs take turns, and it ends calm, so a child can stop watching without tears.
+
+### What must be built
+
+1. **Long version** in the song sheet (a second list of parts, same tunes)
+2. **Wider stage for wide video:** the friends stand side by side; now they fill only the middle of the picture
+3. **Links:** walk, run, sleep, peep; three or four moves that all links share
+4. **Light of the day:** morning, noon, evening, night on the same stage
+5. **Concert sheet:** the list of songs and links. Each part is drawn alone and then joined, so one mistake means
+   drawing one part again, and memory stays small
+6. **Portal:** a long video belongs to the show like a Short, with chapters, a wide cover and the kids mark. The old
+   "Long video" button puts Shorts between blurred borders; it is not good enough for this show
+
+Drawing is no problem: the 32-second song took 16 seconds with its sound, so ten minutes of video should take about
+five to six minutes. Making it is free.
+
+### Rules
+
+- Same rules as section 1. No song twice in one video, and no two concerts with more than two songs in common:
+  YouTube refuses money to repeated content.
+- Same loudness from the first to the last minute; the lullaby is softer, never suddenly loud afterwards.
+- Videos over 15 minutes (kind C) need a YouTube account confirmed by phone.
+
+### Order and rhythm
+
+1. Songs 2–5 as Shorts, then the pilot
+2. Songs 6–10, then kind B and the first full concert
+3. Afterwards one concert every two or three weeks, beside two or three Shorts a week. Each Short names the concert
+   in its description
+
+Compare after 30 days: watch time per view of the pilot against the Shorts, and at which song people leave.

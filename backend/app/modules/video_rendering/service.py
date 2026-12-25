@@ -100,10 +100,11 @@ def begin_render(db, script_id: uuid.UUID) -> Episode:
         raise AppError("Approve the script before rendering", 409)
     if script.video_type == "compilation":
         raise AppError("A compilation is rebuilt from its series (Channel → Series → Long video), not rendered here", 409)
-    parsed = ScriptPayload.model_validate(script.payload)
-    if parsed.format != "short":
-        raise AppError("Long-form rendering is not in this version", 400)
-    require_pictures(pictures_for(db, channel, script), script.video_type or parsed.video_type)
+    if script.video_type != "jungle_band":  # a song has a song sheet, not a written script
+        parsed = ScriptPayload.model_validate(script.payload)
+        if parsed.format != "short":
+            raise AppError("Long-form rendering is not in this version", 400)
+        require_pictures(pictures_for(db, channel, script), script.video_type or parsed.video_type)
     episode = db.scalars(
         select(Episode).where(Episode.script_id == script.id).with_for_update().execution_options(populate_existing=True)
     ).first()
@@ -226,6 +227,10 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
     image_provider = None  # set when this format paints pictures; checked for the quota alert
     script = db.get(Script, episode.script_id)
     channel = current_channel(db)
+    if script.video_type == "jungle_band":
+        from app.modules.video_rendering.jungle_band.episode import render_song
+
+        return render_song(db, episode, script, root, work)
     parsed = ScriptPayload.model_validate(script.payload)
     settings = ai_settings()
     ffmpeg = settings.resolved_ffmpeg
