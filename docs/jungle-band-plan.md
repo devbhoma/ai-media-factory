@@ -3,11 +3,10 @@
 A music show for small children (2–6 years). Five clay animals play in a paper-craft jungle. Only instruments:
 no words, no subtitles, no text on screen. Everything is made on this Mac, free.
 
-Status: the owner approved the look and the music of the test video on 26 December 2026. The show is in the portal,
-**paused**, with its five characters and the test video. Nothing is on YouTube. The name showed no exact match in a
-web search; search YouTube itself once more before the channel opens.
-Building step 1 is done; step 2 (song sheets) too. Step 3: four new sound versions wait for the owner's choice
-(`storage/local-ai-test/jungle-band-sounds/`).
+Status, 26 December 2026: the first five songs and the first long video (5:42) are in the portal. The show is
+**paused** and nothing is on YouTube. The owner chose the sounds: **mela** for dance songs, **mitti** for calm ones.
+Next: the owner listens to everything and opens the kids channel. The name showed no exact match in a web search;
+search YouTube itself once more before the channel opens.
 
 ## 1. Rules that never change
 
@@ -41,11 +40,11 @@ Later guests, one at a time: a frog with a ghatam, a tortoise with a sitar, a pa
 
 | # | Song | Speed | Place | Copy-me step | Surprise |
 |---|---|---|---|---|---|
-| 1 | जंगल बैंड आया (done) | 120 | jungle stage | clap over the head, spin | confetti |
-| 2 | बारिश का डांस | 108 | rain, paper drops, puddles | jump in the puddle | rainbow |
-| 3 | छुक-छुक रेल | 90, then 130 | paper train through hills | arms go like wheels | the train stops, भालू still plays |
-| 4 | रुको-नाचो (freeze dance) | 124 | playground | freeze when the music stops | who moves? |
-| 5 | सो जा चंदा (lullaby) | 66 | night, paper moon | slow sway | the band falls asleep one by one |
+| 1 | जंगल बैंड आया (in the portal) | 120 | jungle stage | clap over the head, spin | confetti |
+| 2 | बारिश का डांस (in the portal) | 108 | rain, paper drops, puddles | jump in the puddle | rainbow |
+| 3 | छुक-छुक रेल (in the portal) | 90, then 130 | paper train through hills | arms go like wheels | the train stops, भालू still plays |
+| 4 | रुको-नाचो (freeze dance) (in the portal) | 124 | playground | freeze when the music stops | who moves? |
+| 5 | सो जा चंदा (lullaby) (in the portal) | 66 | night, paper moon | slow sway | the band falls asleep one by one |
 | 6 | कौन बजा रहा है? | 112 | behind a paper curtain | point at the friend | wrong animal comes out first |
 | 7 | धीरे-धीरे, जल्दी-जल्दी | 80, then 150 | jungle stage | walk, then run on the spot | all fall softly in the grass |
 | 8 | समुंदर की लहर | 100 | beach, paper waves | arms like waves | a crab plays manjira |
@@ -58,15 +57,15 @@ Later guests, one at a time: a frog with a ghatam, a tortoise with a sitar, a pa
    portal; tall and wide pictures both work
 2. **Song sheet:** done, `jungle_band/songs/*.yaml` (speed, tune, who joins when, dance part). A sheet becomes a
    finished video in the portal with `python -m app.cli jungle-song <name>`
-3. **Better sound:** the same tune in four new versions beside the test sound, all equally loud. `mitti`: warm and
-   soft. `mela`: Indian fair with tanpura and ghungroo. `party`: big bass, claps, shaker. `khilona`: toy box.
-   The owner chooses; songs may use different ones (a lullaby is not a party)
-4. **Places:** rain, train, night first; then the others
-5. **Dance steps:** puddle jump, wheel arms, freeze, sway
-6. **Checks:** loudness, no clipping, hands on the beat, no text, no new tune too close to an older one of ours
-7. **Songs 2–5** into the portal for approval, one at a time
+3. **Better sound:** done; mela and mitti chosen, `party` and `khilona` stay available for a special song
+4. **Places:** jungle, rain, train, playground, night and dusk are done; beach, mountain, party and curtain come with
+   songs 6–10
+5. **Dance steps:** done: clap, puddle jump, wheel arms, freeze, sway
+6. **Checks:** loudness, clipping, video as long as the music, a note never before its friend arrives. Not automatic:
+   whether a tune is beautiful, or too close to a known one. A person listens to every song
+7. **Songs 2–5:** done, in the portal for approval
 8. **Kids channel:** the owner opens it; the portal must then be able to publish this show there
-9. **Long videos:** see section 9
+9. **Long videos:** the pilot is done, see section 9. `python -m app.cli jungle-concert <name>` makes one from a sheet
 
 ## 6. The kids channel
 
@@ -101,7 +100,7 @@ Not ten Shorts glued together: a **concert** with a small story, drawn again in 
 | **B. पहचानो कौन?** (game) | 4–6 min | hear an instrument, guess the friend, then see who it is | after song 6 |
 | **C. सो जा जंगल** (bedtime) | 15–20 min | slow songs only, the light goes down, no surprises | only if the lullaby does well |
 
-First a **pilot of 4–5 minutes** with the first five songs. If parents stay past the third song, make the full one.
+First a **pilot** with the first five songs: done, "जंगल का पहला कॉन्सर्ट", 5:42 with four links and chapters. If parents stay past the third song, make the full one.
 
 ### Plan of one concert (kind A, about 9 minutes)
 
@@ -125,7 +124,7 @@ First a **pilot of 4–5 minutes** with the first five songs. If parents stay pa
 - A **link is 6–10 seconds** without words: one small joke that takes the band to the next place.
 - Lively and calm songs take turns, and it ends calm, so a child can stop watching without tears.
 
-### What must be built
+### What was built (all six done for the pilot)
 
 1. **Long version** in the song sheet (a second list of parts, same tunes)
 2. **Wider stage for wide video:** the friends stand side by side; now they fill only the middle of the picture
@@ -134,7 +133,7 @@ First a **pilot of 4–5 minutes** with the first five songs. If parents stay pa
 5. **Concert sheet:** the list of songs and links. Each part is drawn alone and then joined, so one mistake means
    drawing one part again, and memory stays small
 6. **Portal:** a long video belongs to the show like a Short, with chapters, a wide cover and the kids mark. The old
-   "Long video" button puts Shorts between blurred borders; it is not good enough for this show
+"Long video" button puts Shorts between blurred borders; it is not good enough for this show
 
 Drawing is no problem: the 32-second song took 16 seconds with its sound, so ten minutes of video should take about
 five to six minutes. Making it is free.
@@ -148,7 +147,7 @@ five to six minutes. Making it is free.
 
 ### Order and rhythm
 
-1. Songs 2–5 as Shorts, then the pilot
+1. Songs 2–5 as Shorts, then the pilot (done)
 2. Songs 6–10, then kind B and the first full concert
 3. Afterwards one concert every two or three weeks, beside two or three Shorts a week. Each Short names the concert
    in its description

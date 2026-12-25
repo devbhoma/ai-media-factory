@@ -60,7 +60,16 @@ First ten ideas:
 ## 5. Long videos (8–10 minutes, wide)
 
 One adventure in 5–6 chapters, each in another place, with a cliffhanger before each change.
-First: "राजा खटपट का महल". Start after ten Shorts, when we know which characters people like.
+**First one made: "राजा खटपट का महल: हँसी चोरी हो गई!"**, on the owner's wish before the ten Shorts. राजा खटपट steals
+the block that makes the whole world laugh; until it is found nobody can laugh. Eight chapters: village, desert, candy
+land, snow, lava, moon (by mistake), castle, playground. It ends with a door to the next story: the half-eaten moon.
+
+- One story sheet: `block_world/stories/raja_khatpat_ka_mahal.yaml`, written by hand
+- `python -m app.cli block-story <name>` puts it into the portal and draws it. New words in the sheet and the same
+  command again: same video entry, drawn new
+- Each chapter is drawn alone, has its own music and its name on the picture for two seconds; YouTube chapters go into
+  the description by themselves
+- It is shorter than the 8–10 minutes planned here: no filling. Longer only when a story needs it
 
 ## 6. Building steps
 
@@ -70,7 +79,7 @@ First: "राजा खटपट का महल". Start after ten Shorts, whe
    (everyone visible, nobody inside a wall, the speaker in the picture)
 4. **Several places in one video**, sound effects, wide and tall covers, quality check
 5. **Three test Shorts from the portal**; the owner decides; only then a schedule
-6. **Long videos**
+6. **Long videos**: done, see section 5
 
 Stories are written by the local model for now (no Gemini top-up). The weak point will be story quality, not pictures,
 so the first ten stories are read by a person before drawing.
