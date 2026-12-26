@@ -9,6 +9,7 @@ from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models import Series
 from app.modules.channels.service import current_channel
+from app.modules.content_library.backfill import backfill_stories
 from app.modules.publishing.audience import declared_made_for_kids
 from app.modules.video_rendering import block_world, jungle_band
 from app.modules.video_rendering import service as rendering
@@ -167,6 +168,9 @@ def test_a_concert_goes_through_the_portal(db, monkeypatch):
     db.commit()
     made = portal.add_concert(db, channel, show, "tiny")
     assert made.format == "long" and declared_made_for_kids(db, channel, made)[0] is True
+    assert backfill_stories(db, channel) == 1  # a blank story added later must not hide the audience
+    db.expire_all()
+    assert declared_made_for_kids(db, channel, made)[0] is True
     rendering.execute_render(str(rendering.begin_render(db, made.script_id).id))
     db.expire_all()
     done = db.get(type(made), made.id)

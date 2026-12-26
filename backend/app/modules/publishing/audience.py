@@ -46,7 +46,8 @@ def declared_made_for_kids(db, channel: Channel, episode: Episode) -> tuple[bool
     story = story_for(db, episode)
     if story is not None and is_kids_audience(story.target_audience):
         return True, f"Its story was written for children ({story.target_audience}), so it is declared made for kids."
-    if story is None:  # a long video has no story of its own: what the script says, else what the show says
+    # A long video has no story of its own, or a blank one filled in later: what the script says, else what the show says.
+    if story is None or not (story.target_audience or "").strip():
         script = db.get(Script, episode.script_id) if episode.script_id else None
         topic = db.get(TopicIdea, episode.topic_id) if episode.topic_id else None
         show = db.get(Series, topic.series_id) if topic is not None and topic.series_id else None
