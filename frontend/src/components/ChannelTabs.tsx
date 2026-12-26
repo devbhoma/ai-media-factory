@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-export type AreaTab = { href: string; label: string; exact?: boolean };
+export type AreaTab = { href: string; label: string; exact?: boolean; also?: string[] };
 
 export const SHOW_TABS: AreaTab[] = [
   { href: "/shows", label: "Shows" },
   { href: "/cast", label: "Characters" },
-  { href: "/episodes", label: "All work" },
+  { href: "/episodes", label: "All work", also: ["/topics", "/stories", "/scripts", "/production"] },
 ];
 
 export const PUBLISH_TABS: AreaTab[] = [
@@ -34,7 +34,8 @@ export const WORK_TABS: AreaTab[] = [
 ];
 
 export function tabActive(tab: AreaTab, pathname: string): boolean {
-  return tab.exact ? pathname === tab.href : pathname === tab.href || pathname.startsWith(`${tab.href}/`);
+  if (tab.exact) return pathname === tab.href;
+  return [tab.href, ...(tab.also || [])].some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 
 /** The tab bar shared by the pages of one menu area. */

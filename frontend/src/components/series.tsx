@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Banner, GhostButton, PrimaryButton, SHOWS_CHANGED } from "@/components/Shell";
+import { Banner, GhostButton, PrimaryButton } from "@/components/Shell";
 import { AuthedImage } from "@/components/media";
 import { defaultLabel, TemplateSelect } from "@/components/templates";
 import { api, ContentTemplate } from "@/lib/api";
@@ -96,7 +96,6 @@ export function useStudioShows() {
     try {
       const result = await action();
       await load();
-      window.dispatchEvent(new Event(SHOWS_CHANGED));
       if (done) setMessage(done(result));
       return result;
     } catch (err) {

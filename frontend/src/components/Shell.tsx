@@ -5,7 +5,7 @@ import { Fragment } from "react";
 import { AreaTab, PUBLISH_TABS, SETTINGS_TABS, SHOW_TABS, tabActive } from "@/components/ChannelTabs";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { api, clearToken, getInbox, getShows, getToken, ShowSummary } from "@/lib/api";
+import { api, clearToken, getInbox, getToken } from "@/lib/api";
 import { formatIST } from "@/lib/labels";
 import {
   getRealtimeClient,
@@ -14,9 +14,6 @@ import {
   useRealtimeReconnect,
   WebSocketProvider,
 } from "@/lib/realtime";
-
-/** Fired after a show is created, renamed, paused or archived, so the menu follows. */
-export const SHOWS_CHANGED = "studio-shows-changed";
 
 type NavLink = { href: string; label: string; badge?: boolean; also?: string[]; children?: AreaTab[] };
 
@@ -65,13 +62,11 @@ function NavGroup({
   links,
   pathname,
   inboxCount,
-  shows,
 }: {
   title: string | null;
   links: NavLink[];
   pathname: string;
   inboxCount: number | null;
-  shows: ShowSummary[];
 }) {
   return (
     <>
@@ -102,25 +97,10 @@ function NavGroup({
                   </span>
                 ) : null}
               </Link>
-              {link.href === "/shows" && shows.length ? (
-                // Every running show is one click away from any page.
-                <div className="hidden flex-col gap-0.5 pl-4 lg:flex">
-                  {shows.map((show) => {
-                    const on = pathname === `/shows/${show.id}`;
-                    return (
-                      <Link key={show.id} href={`/shows/${show.id}`} aria-current={on ? "page" : undefined}
-                        className={`flex items-center justify-between gap-2 rounded-lg px-3 py-1 text-[13px] transition ${on ? "bg-white/10 text-white" : "text-[#d7cbb8] hover:bg-white/5"}`}>
-                        <span className="truncate">{show.name}</span>
-                        {show.counts.waiting ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" title={`${show.counts.waiting} waiting for you`} /> : null}
-                      </Link>
-                    );
-                  })}
-                </div>
-              ) : null}
               {link.children && active ? (
                 // Desktop: the area's pages under it. Phones use the tab bar at the top of each page instead.
                 <div className="hidden flex-col gap-0.5 pb-1 pl-4 lg:flex">
-                  {link.children.filter((child) => child.href !== "/shows").map((child) => {
+                  {link.children.map((child) => {
                     const on = tabActive(child, pathname);
                     return (
                       <Link key={child.href} href={child.href} aria-current={on ? "page" : undefined}
@@ -388,16 +368,6 @@ function StudioFrame({ name, children }: { name: string; children: React.ReactNo
   const pathname = usePathname();
   const router = useRouter();
   const badge = useInboxCount();
-  const [shows, setShows] = useState<ShowSummary[]>([]);
-  // Refreshed when the inbox count moves (a video finished or was decided) and when a show is edited.
-  const loadShows = useCallback(() => {
-    getShows().then((rows) => setShows(rows.filter((row) => row.status === "active" && row.id !== "other"))).catch(() => {});
-  }, []);
-  useEffect(() => {
-    loadShows();
-    window.addEventListener(SHOWS_CHANGED, loadShows);
-    return () => window.removeEventListener(SHOWS_CHANGED, loadShows);
-  }, [loadShows, badge.count]);
 
   return (
     <InboxBadgeContext.Provider value={badge}>
@@ -417,7 +387,7 @@ function StudioFrame({ name, children }: { name: string; children: React.ReactNo
           </Link>
 
           {NAV_GROUPS.map((group) => (
-            <NavGroup key={group.title || "inbox"} title={group.title} links={group.links} pathname={pathname} inboxCount={badge.count} shows={shows} />
+            <NavGroup key={group.title || "inbox"} title={group.title} links={group.links} pathname={pathname} inboxCount={badge.count} />
           ))}
 
           <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0 lg:mt-auto lg:flex-col lg:items-stretch lg:pt-6">
