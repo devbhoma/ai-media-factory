@@ -373,6 +373,22 @@ export default function ScriptEditorPage() {
     }
   }
 
+  async function writeAgain() {
+    const ok = await confirm({
+      title: "Write this script again?",
+      message: dirty ? "Your unsaved edits will not be used. This script stays until the new one is ready." : "The same story with new lines. This script stays until the new one is ready.",
+      confirmLabel: "Write again",
+    });
+    if (!ok || !script) return;
+    setError("");
+    try {
+      await api(`/api/scripts/${params.id}/rewrite`, { method: "POST", body: JSON.stringify({}) });
+      router.push(`/new?topic=${script.topic_id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start writing");
+    }
+  }
+
   async function reopen() {
     setError("");
     setMessage("");
@@ -417,6 +433,7 @@ export default function ScriptEditorPage() {
           {script.status === "draft" ? (
             <>
               <GhostButton className="px-3 py-1.5 text-xs" onClick={save} disabled={!dirty}>Save</GhostButton>
+              <GhostButton className="px-3 py-1.5 text-xs" onClick={writeAgain}>↻ Write again</GhostButton>
               <GhostButton className="px-3 py-1.5 text-xs" onClick={reject}>Reject</GhostButton>
               <GhostButton className="px-3 py-1.5 text-xs" onClick={() => approve(false)} disabled={approving}>Approve</GhostButton>
               <PrimaryButton className="px-3 py-1.5 text-xs" onClick={() => approve(true)} disabled={approving}>

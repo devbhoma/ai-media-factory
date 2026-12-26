@@ -330,9 +330,9 @@ SUGGEST_SYSTEM = (
 
 TOPICS_SYSTEM = (
     "You write episode ideas for one recurring YouTube Shorts series. Return a JSON array only. Each item: "
-    "title (the episode title viewers see, curious and honest, max 80 characters, in the series language), "
-    "angle (one sentence: what happens and why it is interesting), lesson (what the viewer learns or feels), "
-    "keywords (3-5 search phrases). Rules: every idea fits the series premise and lesson focus, uses only the "
+    "title (the episode title viewers see, curious and honest, max 80 characters, no emoji), "
+    "angle (one or two sentences: what happens, and the turn that makes it worth watching), lesson (what the viewer learns or feels), "
+    "keywords (3-5 search phrases). Write title, angle and lesson in the language given (hi = Hindi in Devanagari). Rules: every idea fits the series premise and lesson focus, uses only the "
     "listed cast as recurring characters, is different from avoid_titles and from each other, is original (no "
     "existing franchises, brands, games or celebrities), and can be told in under 60 seconds in one or two places. "
     "Prefer ideas matching what people search (search_suggestions) when they fit. For a made-for-kids channel: "
@@ -387,37 +387,44 @@ def suggest_series(db, channel: Channel, count: int = 4, *, llm="auto") -> list[
     return ideas
 
 
-def generate_topics(db, channel: Channel, series_id: uuid.UUID, count: int = 6, *, llm="auto", suggest=None) -> dict:
-    """New topics (status "new") inside a series. Returns {"created": [...], "rejected": [{title, reason}]}."""
+def show_brief(db, channel: Channel, series: Series | None) -> dict:
+    """What a writer needs to know about the show (or about the channel, for a video outside every show)."""
+
+    if series is None:
+        profile = channel_profile(db, channel)
+        return {"series": channel.name, "premise": "One-off episodes that fit this channel.", "lesson_focus": "",
+                "audience": profile.audience if profile else "", "made_for_kids": bool(channel.made_for_kids), "cast": []}
+    return {
+        "series": series.name, "pillar": series.pillar, "premise": series.premise, "lesson_focus": series.lesson_focus,
+        "audience": series.audience, "made_for_kids": bool(channel.made_for_kids),
+        "cast": [{"name": c.name, "role": c.role, "personality": c.personality} for c in series_cast(db, series)],
+    }
+
+
+def episode_ideas(db, channel: Channel, series: Series | None, count: int, *, model, hint: str = "", avoid=(),
+                  suggest=None) -> tuple[list[dict], list[dict], list[str]]:
+    """New ideas as text, not saved: (candidates {title, angle, item, vector}, rejected {title, reason}, searches)."""
 
     import json
 
-    series = get_series(db, channel, series_id)
-    count = max(1, min(count, MAX_TOPICS_PER_CALL))
-    language = series.language or narration_language(channel)
+    language = (series.language if series else "") or narration_language(channel)
     existing = [row.title for row in db.scalars(select(TopicIdea).where(TopicIdea.channel_id == channel.id)
                                                    .order_by(TopicIdea.first_seen_at.desc()).limit(200)).all()]
+    existing = [str(title) for title in avoid] + existing
     if suggest is None:
         from app.integrations.search_suggest import suggestions as suggest
-    searches = suggest(series.seed_keywords or [series.name], language=language)
-    cast = series_cast(db, series)
-    model = _model(llm)
-    try:
-        prompt = {
-            "series": series.name, "pillar": series.pillar, "premise": series.premise, "lesson_focus": series.lesson_focus,
-            "audience": series.audience, "language": language, "made_for_kids": bool(channel.made_for_kids),
-            "cast": [{"name": c.name, "role": c.role, "personality": c.personality} for c in cast],
-            "search_suggestions": searches[:20], "avoid_titles": existing[:80], "count": count + 2,
-        }
-        result, _cost = _complete(db, channel, model, TOPICS_SYSTEM, json.dumps(prompt, ensure_ascii=False), "series.topics")
-    finally:
-        _close(model)
+    searches = suggest((series.seed_keywords or [series.name]), language=language) if series else []
+    prompt = {
+        **show_brief(db, channel, series), "language": language,
+        "search_suggestions": searches[:20], "avoid_titles": existing[:80], "count": count + 2,
+        **({"owner_hint": f"Every idea must follow this wish: {hint}"} if hint else {}),
+    }
+    result, _cost = _complete(db, channel, model, TOPICS_SYSTEM, json.dumps(prompt, ensure_ascii=False), "series.topics")
     try:
         items = extract_json(result.text)
     except (ValueError, TypeError) as exc:
         db.commit()
         raise AppError("The AI reply could not be read. Try again.", 502) from exc
-    created: list[TopicIdea] = []
     rejected: list[dict] = []
     seen = list(existing)
     candidates: list[dict] = []
@@ -442,12 +449,29 @@ def generate_topics(db, channel: Channel, series_id: uuid.UUID, count: int = 6, 
     from app.modules.stories import meaning
 
     meaning.screen_topics(db, channel.id, candidates, meaning.embedder(ai_settings()))
+    kept: list[dict] = []
     for candidate in candidates:
-        if len(created) >= count:
+        if len(kept) >= count:
             break
         if candidate.get("duplicate_of"):
             rejected.append({"title": candidate["title"], "reason": f"same idea as \"{candidate['duplicate_of']}\""})
             continue
+        kept.append(candidate)
+    return kept, rejected, searches
+
+
+def generate_topics(db, channel: Channel, series_id: uuid.UUID, count: int = 6, *, llm="auto", suggest=None) -> dict:
+    """New topics (status "new") inside a series. Returns {"created": [...], "rejected": [{title, reason}]}."""
+
+    series = get_series(db, channel, series_id)
+    count = max(1, min(count, MAX_TOPICS_PER_CALL))
+    model = _model(llm)
+    try:
+        candidates, rejected, searches = episode_ideas(db, channel, series, count, model=model, suggest=suggest)
+    finally:
+        _close(model)
+    created: list[TopicIdea] = []
+    for candidate in candidates:
         title, angle, item = candidate["title"], candidate["angle"], candidate["item"]
         keywords = [str(k)[:60] for k in item.get("keywords") or []][:6]
         topic = TopicIdea(

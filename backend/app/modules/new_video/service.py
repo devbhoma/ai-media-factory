@@ -18,6 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
 from app.core.errors import AppError
+from app.core.time import as_utc
 from app.models import Episode, Script, ScriptDraftRun, Story, StoryGenerationRun, TopicIdea
 
 logger = logging.getLogger(__name__)
@@ -28,7 +29,8 @@ IDEA_STATES = {"draft", "approved"}
 class NewVideoBody(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    idea: str = Field(default="", max_length=300)
+    idea: str = Field(default="", max_length=300)  # the title; with topic_id, the edited title of that idea
+    description: str = Field(default="", max_length=600)  # what happens in the video
     topic_id: uuid.UUID | None = None
     template_id: uuid.UUID | None = None
     series_id: uuid.UUID | None = None
@@ -50,15 +52,25 @@ def _flow(topic: TopicIdea) -> dict:
     return {"pick_story": auto.get("pick_story") or "me", "after_script": auto.get("after_script") or "review"}
 
 
+def story_guidance(title: str, description: str, extra: str) -> str:
+    """What the story writer is told: with a description the owner already chose the story, so it must be that one."""
+
+    told = f"Tell exactly this story, keep the title: {title}. What happens: {description}" if description else ""
+    return "\n".join(filter(None, [told[:700], extra and f"It must have: {extra}"]))[:1000] if told else extra
+
+
 def create_video(db, background, body: NewVideoBody) -> dict:
     """Make (or reuse) the topic with the chosen template, series and gates, then start writing story ideas."""
-    from app.modules.content_planning.service import add_topic
+    from app.modules.content_planning.service import add_topic, update_topic
+    from app.modules.new_video.suggest import not_from_form
     from app.modules.series.service import get_series
     from app.modules.stories.service import run_out, start_story_run
     from app.modules.channels.service import current_channel
 
     channel = current_channel(db)
     series = get_series(db, channel, body.series_id) if body.series_id else None
+    if not_from_form(series):
+        raise AppError(not_from_form(series), 409)
     template_id = body.template_id or (series.template_id if series is not None else None)
     gates = {"pick_story": body.pick_story, "after_script": body.after_script}
     if body.topic_id is not None:
@@ -67,13 +79,20 @@ def create_video(db, background, body: NewVideoBody) -> dict:
             raise AppError("Topic not found", 404)
         if topic.status == "dismissed":
             raise AppError("Restore this topic before making a video from it", 409)
+        edited = {}
+        if body.idea and body.idea != topic.title:
+            edited["title"] = body.idea
+        if body.description:
+            edited.update(angle=body.description, description=body.description)
+        if edited:
+            topic = update_topic(db, topic.id, edited)
         topic.status = "scripted" if topic.status == "scripted" else "accepted"
         topic.automation = {**(topic.automation or {}), **gates}
         if template_id:
             topic.template_id = template_id
     else:
         topic = add_topic(
-            db, title=body.idea, angle=body.guidance, template_id=template_id, accept=True,
+            db, title=body.idea, angle=body.description or body.guidance, description=body.description, template_id=template_id, accept=True,
             allow_similar=body.allow_similar,
             # A one-off video: the autopilot leaves this topic alone.
             automation={"enabled": False, **gates},
@@ -81,7 +100,8 @@ def create_video(db, background, body: NewVideoBody) -> dict:
     if series is not None:
         topic.series_id = series.id
     db.commit()
-    run = start_story_run(db, topic.id, background, count=body.ideas, guidance=body.guidance)
+    run = start_story_run(db, topic.id, background, count=body.ideas,
+                          guidance=story_guidance(topic.title, body.description, body.guidance))
     return {"topic_id": str(topic.id), "story_run": run_out(run)}
 
 
@@ -204,15 +224,21 @@ def video_status(db, topic_id: uuid.UUID) -> dict[str, Any]:
         stage, message = "failed", run.error or "The story ideas could not be written."
     elif stories and run is not None and run.status not in {"queued", "running"}:
         stage, message = "choose", "Pick the idea to make."
-    if draft is not None and (script is None or draft.created_at >= script.created_at):
+        if run.status == "failed" or not run.story_ids:
+            message = f"No new story this time. {run.error or ''} Pick one of these, or try again."
+    kept = ""
+    # A draft older than the newest story run belongs to stories the owner has since replaced.
+    if draft is not None and (run is None or as_utc(draft.created_at) >= as_utc(run.created_at)) and (
+            script is None or as_utc(draft.created_at) >= as_utc(script.created_at)):
         if draft.status in {"queued", "running"}:
             stage, message = "writing", "Writing the script…"
         elif draft.status == "failed":
             stage, message = "failed", draft.error or "The script could not be written."
+            kept = f"The new script could not be written, so the old one is kept. {draft.error or ''}".strip()
     if script is not None and stage != "writing":
-        stage, message = "script", "The script is ready for you to check."
+        stage, message = "script", kept or "The script is ready for you to check."
         hold = (script.payload or {}).get("new_video_hold")
-        if hold:
+        if hold and not kept:
             message = "Held for your review: " + " ".join(hold)
         if episode is not None and episode.state == "rendering":
             stage, message = "rendering", "Rendering the video…"
@@ -230,8 +256,43 @@ def video_status(db, topic_id: uuid.UUID) -> dict[str, Any]:
         "draft": {"id": str(draft.id), "status": draft.status, "phase": draft.phase, "error": draft.error,
                   "story_id": str(draft.story_id) if draft.story_id else None} if draft else None,
         "script_id": str(script.id) if script else None,
+        "script_status": script.status if script else None,
         "episode": {"id": str(episode.id), "state": episode.state} if episode else None,
     }
+
+
+def new_stories(db, background, topic_id: uuid.UUID, guidance: str = "") -> dict:
+    """The owner wants another story. A script not yet approved is set aside, and its replacement goes on to a script."""
+    from app.modules.channels.service import current_channel
+    from app.modules.script_generation.service import reject_script
+    from app.modules.stories.service import start_story_run
+
+    channel = current_channel(db)
+    topic = db.get(TopicIdea, topic_id)
+    if topic is None or topic.channel_id != channel.id:
+        raise AppError("Topic not found", 404)
+    drafting = db.scalar(select(ScriptDraftRun.id).where(
+        ScriptDraftRun.topic_id == topic.id, ScriptDraftRun.status.in_(("queued", "running"))).limit(1))
+    if drafting:
+        raise AppError("A script is being written now. Wait until it is ready.", 409)
+    scripts = list(db.scalars(select(Script).where(Script.topic_id == topic.id, Script.status.in_(("draft", "approved")))))
+    if any(script.status == "approved" for script in scripts):
+        raise AppError("This video's script is already approved. Start a new video instead.", 409)
+    told = story_guidance(topic.title, (topic.angle or "")[:600], "")
+    old = [s.title for s in db.scalars(select(Story).where(Story.topic_id == topic.id).limit(5))]
+    wish = " ".join(filter(None, [f"The owner did not like the last version and wants: {guidance}" if guidance else
+                                  "Tell it in a clearly different way than before.",
+                                  f"Earlier versions: {'; '.join(old)}"[:200] if old else ""]))
+    run = start_story_run(db, topic.id, background, count=1, guidance=f"{wish}\n{told}"[:1000])
+    if scripts:
+        for script in scripts:
+            reject_script(db, script.id)
+    # Without a script yet, the owner is choosing between stories: show the new one next to the others.
+    topic = db.get(TopicIdea, topic_id)
+    topic.automation = {**(topic.automation or {}), "pick_story": "best" if scripts else "me"}
+    db.commit()
+    logger.info("New video: story run %s replaces the story of topic %s", run.id, topic.id)
+    return video_status(db, topic_id)
 
 
 def choose_story(db, background, topic_id: uuid.UUID, story_id: uuid.UUID) -> dict:

@@ -494,6 +494,18 @@ def post_approve(
     return script_out(script, episode)
 
 
+class RewriteBody(BaseModel):
+    guidance: str = Field(default="", max_length=300)
+
+
+@router.post("/scripts/{script_id}/rewrite", status_code=202)
+def post_rewrite(script_id: uuid.UUID, background: BackgroundTasks, body: RewriteBody | None = None,
+                 db=Depends(get_db), _user: str = Depends(get_current_user)):
+    from app.modules.script_generation.jobs import rewrite_script
+
+    return draft_run_out(rewrite_script(db, script_id, background, body.guidance.strip() if body else ""))
+
+
 @router.post("/scripts/{script_id}/reject")
 def post_reject(script_id: uuid.UUID, db=Depends(get_db), _user: str = Depends(get_current_user)):
     script = reject_script(db, script_id)

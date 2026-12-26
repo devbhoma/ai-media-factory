@@ -5,6 +5,7 @@ from app.core.config import get_settings
 from sqlalchemy import select
 
 from app.core.db import get_session, init_engine
+from app.core.errors import AppError
 from app.core.tenant import bind_channel_id, unbind
 from app.models import Channel
 from app.modules.analytics.service import collect_channel_analytics
@@ -251,6 +252,29 @@ def drive_backup_task() -> dict:
     db = get_session()
     try:
         return backup_and_clear_all(db)
+    finally:
+        db.close()
+
+
+@celery_app.task(name="app.workers.tasks.keep_ideas_ready_task")
+def keep_ideas_ready_task() -> dict:
+    """A few unused ideas in every running show, written while the Mac is idle (see new_video/suggest.py)."""
+    from app.modules.new_video.suggest import keep_ideas_ready
+
+    init_engine()
+    db = get_session()
+    try:
+        done = {}
+        for channel_id in list(db.scalars(select(Channel.id))):
+            channel = bind_channel_id(db, channel_id)
+            if channel is None:
+                continue
+            try:
+                done[str(channel_id)] = keep_ideas_ready(db, channel)
+            except AppError as exc:
+                db.rollback()
+                done[str(channel_id)] = {"skipped": exc.message}
+        return done
     finally:
         db.close()
 

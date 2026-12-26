@@ -1,16 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
-import { Crumbs } from "@/components/ChannelTabs";
 import { Banner, GhostButton, PageHeader, PrimaryButton, StatusBadge } from "@/components/Shell";
 import { EpisodeRail } from "@/components/EpisodeRail";
-import { TemplateThumb, engineLabel, isTemplate, renderTimeLabel } from "@/components/templates";
-import { api, ContentTemplate, NewVideoStatus } from "@/lib/api";
-
-type SeriesRow = { id: string; name: string; status: string; template_id: string | null };
-type TopicRow = { id: string; title: string; status: string };
+import { NewVideoForm } from "@/components/NewVideoForm";
+import { api, NewVideoStatus } from "@/lib/api";
 
 const STEPS: { key: NewVideoStatus["stage"][]; label: string }[] = [
   { key: ["ideas"], label: "Story ideas" },
@@ -22,167 +18,12 @@ const STEPS: { key: NewVideoStatus["stage"][]; label: string }[] = [
 ];
 const WORKING = new Set(["ideas", "writing", "rendering"]);
 
-function Choice({ checked, onChange, title, detail, name }: {
-  checked: boolean; onChange: () => void; title: string; detail: string; name: string;
-}) {
-  return (
-    <label className={`flex cursor-pointer gap-3 rounded-xl border p-3 text-sm ${checked ? "border-accent bg-accent/5" : "border-line bg-card"}`}>
-      <input type="radio" name={name} checked={checked} onChange={onChange} className="mt-1" />
-      <span>
-        <span className="font-medium">{title}</span>
-        <span className="block text-muted">{detail}</span>
-      </span>
-    </label>
-  );
-}
-
-function NewVideoForm({ show, ideaId }: { show: string; ideaId: string }) {
-  const router = useRouter();
-  const [idea, setIdea] = useState("");
-  const [topicId, setTopicId] = useState(ideaId);
-  const [templateId, setTemplateId] = useState("");
-  const [seriesId, setSeriesId] = useState(show);
-  const [guidance, setGuidance] = useState("");
-  const [ideas, setIdeas] = useState(3);
-  const [pick, setPick] = useState<"me" | "best">("me");
-  const [then, setThen] = useState<"review" | "render">("review");
-  const [templates, setTemplates] = useState<ContentTemplate[]>([]);
-  const [series, setSeries] = useState<SeriesRow[]>([]);
-  const [topics, setTopics] = useState<TopicRow[]>([]);
-  const [error, setError] = useState("");
-  const [similar, setSimilar] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    api<ContentTemplate[]>("/api/templates?kind=template").then((rows) => setTemplates(rows.filter(isTemplate))).catch(() => {});
-    api<{ series: SeriesRow[] }>("/api/series").then((data) => setSeries(data.series.filter((s) => s.status === "active" || s.id === show))).catch(() => {});
-  }, [show]);
-  // Only the ideas of the chosen show are offered.
-  useEffect(() => {
-    api<TopicRow[]>(`/api/topics?status=accepted&limit=100${seriesId ? `&series_id=${seriesId}` : ""}`).then(setTopics).catch(() => {});
-  }, [seriesId]);
-
-  const channelDefault = templates.find((t) => t.is_default);
-  const showRow = series.find((s) => s.id === seriesId);
-  const seriesTemplate = showRow?.template_id || "";
-  const shown = templateId || seriesTemplate || channelDefault?.id || "";
-
-  async function start(allowSimilar = false) {
-    setBusy(true);
-    setError("");
-    try {
-      const result = await api<{ topic_id: string }>("/api/new-video", {
-        method: "POST",
-        body: JSON.stringify({
-          idea: topicId ? "" : idea, topic_id: topicId || null, template_id: templateId || null,
-          series_id: seriesId || null, guidance, ideas, pick_story: pick, after_script: then, allow_similar: allowSimilar,
-        }),
-      });
-      router.push(`/new?topic=${result.topic_id}`);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : "Could not start";
-      setError(message);
-      setSimilar(message.startsWith("Very similar"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const ready = Boolean(topicId) || idea.trim().length >= 3;
-  return (
-    <div>
-      <Crumbs items={[{ label: "Shows", href: "/shows" }, ...(showRow ? [{ label: showRow.name, href: `/shows/${showRow.id}` }] : []), { label: "New video" }]} />
-      <PageHeader kicker="Make" title="New video" subtitle="Say what it's about. We'll write story ideas, a script and the video, and stop where you choose." />
-      {error ? (
-        <Banner tone="bad">
-          {error}
-          {similar ? <button className="ml-2 underline" type="button" onClick={() => start(true)}>Make it anyway</button> : null}
-        </Banner>
-      ) : null}
-      <div className="space-y-4">
-        <section className="desk-card p-5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="font-display text-2xl">1 · Show and idea</h2>
-            {series.length ? (
-              <label className="text-sm text-muted">Show&nbsp;
-                <select className="field" value={seriesId} onChange={(e) => { setSeriesId(e.target.value); setTopicId(""); }}>
-                  <option value="">None</option>
-                  {series.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-              </label>
-            ) : null}
-          </div>
-          {seriesId ? <p className="mt-1 text-sm text-muted">The show&apos;s characters play the parts, with their own voices.</p> : null}
-          <input className="field mt-2 w-full" placeholder="e.g. Bunty hides the TV remote before exams" value={idea} maxLength={300}
-            disabled={Boolean(topicId)} onChange={(e) => setIdea(e.target.value)} />
-          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
-            <span>or use an idea you accepted:</span>
-            <select className="field" value={topicId} onChange={(e) => setTopicId(e.target.value)}>
-              <option value="">—</option>
-              {topics.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
-            </select>
-          </div>
-          <textarea className="field mt-3 w-full" rows={2} maxLength={600} placeholder="Anything the story must have (optional)"
-            value={guidance} onChange={(e) => setGuidance(e.target.value)} />
-        </section>
-
-        <section className="desk-card p-5">
-          <h2 className="font-display text-2xl">2 · Look</h2>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6">
-            {templates.map((t) => (
-              <button key={t.id} type="button" onClick={() => setTemplateId(t.id === templateId ? "" : t.id)}
-                className={`rounded-xl border p-2 text-left text-xs ${shown === t.id ? "border-accent ring-2 ring-accent/30" : "border-line"}`}>
-                <TemplateThumb template={t} />
-                <span className="mt-1 block font-medium text-sm">{t.name}</span>
-                <span className="block text-muted">{engineLabel(t.engine)}</span>
-                <span className="block text-muted">
-                  {t.id === channelDefault?.id ? "Channel default · " : t.id === seriesTemplate ? "This show's look · " : ""}
-                  {renderTimeLabel(t.est_render_s)}
-                </span>
-              </button>
-            ))}
-          </div>
-        </section>
-
-        <section className="desk-card p-5">
-          <h2 className="font-display text-2xl">3 · How far to go</h2>
-          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-2">
-              <p className="text-xs uppercase tracking-[0.18em] text-muted">Story ideas</p>
-              <Choice name="pick" checked={pick === "me"} onChange={() => setPick("me")} title="Show me the ideas"
-                detail="You pick the one to make." />
-              <Choice name="pick" checked={pick === "best"} onChange={() => setPick("best")} title="Pick the best for me"
-                detail="The highest-scoring idea with no problems is written straight away." />
-              <label className="block text-sm text-muted">Ideas to write&nbsp;
-                <select className="field" value={ideas} onChange={(e) => setIdeas(Number(e.target.value))}>
-                  {[1, 2, 3, 4, 5].map((n) => <option key={n} value={n}>{n}</option>)}
-                </select>
-              </label>
-            </div>
-            <div className="space-y-2">
-              <p className="text-xs uppercase tracking-[0.18em] text-muted">After the script</p>
-              <Choice name="then" checked={then === "review"} onChange={() => setThen("review")} title="Stop so I can check it"
-                detail="You read the script and its storyboard, then approve the render." />
-              <Choice name="then" checked={then === "render"} onChange={() => setThen("render")} title="Render it"
-                detail="Rendered straight away if the checks find nothing; otherwise it waits for you. Nothing is published without you." />
-            </div>
-          </div>
-        </section>
-
-        <div className="flex justify-end">
-          <PrimaryButton disabled={!ready || busy} onClick={() => start(false)}>
-            {busy ? "Starting…" : pick === "best" ? "Make the video" : "Write story ideas"}
-          </PrimaryButton>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function Tracker({ topicId }: { topicId: string }) {
   const [status, setStatus] = useState<NewVideoStatus | null>(null);
   const [error, setError] = useState("");
   const [choosing, setChoosing] = useState("");
+  const [wish, setWish] = useState("");
+  const [again, setAgain] = useState<"" | "script" | "story">("");
 
   const load = useCallback(() => api<NewVideoStatus>(`/api/new-video/${topicId}`).then(setStatus).catch((err) => setError(err.message)), [topicId]);
   useEffect(() => {
@@ -203,6 +44,22 @@ function Tracker({ topicId }: { topicId: string }) {
       setError(err instanceof Error ? err.message : "Could not use this idea");
     } finally {
       setChoosing("");
+    }
+  }
+
+  async function regenerate(what: "script" | "story") {
+    if (!status) return;
+    setAgain(what);
+    setError("");
+    try {
+      const url = what === "script" ? `/api/scripts/${status.script_id}/rewrite` : `/api/new-video/${topicId}/stories`;
+      await api(url, { method: "POST", body: JSON.stringify({ guidance: wish }) });
+      setWish("");
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start that");
+    } finally {
+      setAgain("");
     }
   }
 
@@ -232,6 +89,26 @@ function Tracker({ topicId }: { topicId: string }) {
         <Link className="inline-block rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white" href={`/scripts/${status.script_id}`}>
           Check the script &amp; storyboard →
         </Link>
+      ) : null}
+      {(status.stage === "script" && status.script_status === "draft") || canChoose || (status.stage === "failed" && !status.script_id) ? (
+        <section className="desk-card mt-4 p-4">
+          <h2 className="font-medium">Not happy with it?</h2>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <input className="field min-w-[200px] flex-1 !w-auto" aria-label="What should change (optional)" placeholder="What should change? (optional) e.g. funnier ending"
+              value={wish} maxLength={300} onChange={(e) => setWish(e.target.value)} />
+            {status.stage === "script" ? (
+              <GhostButton disabled={Boolean(again)} onClick={() => regenerate("script")}>{again === "script" ? "Starting…" : "↻ Write the script again"}</GhostButton>
+            ) : null}
+            <GhostButton disabled={Boolean(again)} onClick={() => regenerate("story")}>
+              {again === "story" ? "Starting…" : status.stage === "script" ? "↻ New story and script" : "↻ New story"}
+            </GhostButton>
+          </div>
+          {status.stage === "script" ? (
+            <p className="mt-2 text-xs text-muted">
+              Writing again keeps this script until the new one is ready. A new story puts this script aside straight away; you can still open it in Scripts.
+            </p>
+          ) : null}
+        </section>
       ) : null}
       {(status.stage === "rendering" || status.stage === "review") && status.episode ? (
         <Link className="inline-block rounded-full bg-accent px-4 py-2 text-sm font-semibold text-white" href={`/production/${status.episode.id}`}>

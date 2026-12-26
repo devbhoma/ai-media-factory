@@ -111,6 +111,21 @@ function privacyLabel(privacy: string | null | undefined): string {
   return "Private";
 }
 
+type TextField = "title" | "description" | "tags";
+
+/** Rewrite one box with the AI, and bring back what was there. Nothing is saved until Save or Publish. */
+function RewriteTools({ name, busy, disabled, canUndo, onRewrite, onUndo }: {
+  name: string; busy: boolean; disabled: boolean; canUndo: boolean; onRewrite: () => void; onUndo: () => void;
+}) {
+  const style = "rounded-full border border-line bg-card px-2.5 py-0.5 text-xs hover:border-ink/40 disabled:opacity-40";
+  return (
+    <div className="!mt-1.5 flex gap-1.5">
+      <button type="button" className={style} disabled={disabled} onClick={onRewrite}>{busy ? "Writing…" : `↻ New ${name}`}</button>
+      {canUndo ? <button type="button" className={style} disabled={disabled} aria-label={`Bring back the previous ${name}`} onClick={onUndo}>↶ Undo</button> : null}
+    </div>
+  );
+}
+
 export function PublishPanel({
   episodeId,
   connected,
@@ -123,6 +138,7 @@ export function PublishPanel({
   compact?: boolean;
 }) {
   const [settings, setSettings] = useState<PublishSettings | null>(null);
+  const shownEpisode = useRef(episodeId);
   const [loading, setLoading] = useState(true);
   // Safe defaults until the channel's autopilot defaults load: schedule, never public.
   const [mode, setMode] = useState<Mode>("schedule");
@@ -152,6 +168,8 @@ export function PublishPanel({
   // Live publish status
   const [status, setStatus] = useState<PublishStatus | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [rewriting, setRewriting] = useState<"" | TextField>("");
+  const [before, setBefore] = useState<{ title?: string; description?: string; tags?: string[] }>({});
   const [savingDraft, setSavingDraft] = useState(false);
   const [savedNotice, setSavedNotice] = useState("");
   const [error, setError] = useState("");
@@ -201,6 +219,8 @@ export function PublishPanel({
     setError("");
     setSavedNotice("");
     setStatus(null);
+    setBefore({});
+    shownEpisode.current = episodeId;
     api<PublishSettings>(`/api/episodes/${episodeId}/publish/settings`)
       .then((data) => {
         if (!active) return;
@@ -376,6 +396,33 @@ export function PublishPanel({
     } finally {
       setUploadingThumb(false);
     }
+  }
+
+  async function rewrite(what: TextField) {
+    setRewriting(what);
+    setError("");
+    try {
+      const fresh = await api<{ title?: string; description?: string; tags?: string[] }>(`/api/episodes/${episodeId}/publish/suggest`, {
+        method: "POST",
+        body: JSON.stringify({ what, title: title.slice(0, 200), description, tags }),
+      });
+      if (shownEpisode.current !== episodeId) return;
+      setBefore((now) => ({ ...now, [what]: what === "title" ? title : what === "description" ? description : tags }));
+      if (fresh.title) setTitle(fresh.title);
+      if (fresh.description) setDescription(fresh.description);
+      if (fresh.tags) setTags(fresh.tags);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not write that");
+    } finally {
+      setRewriting("");
+    }
+  }
+
+  function undoRewrite(what: TextField) {
+    if (what === "title" && before.title !== undefined) setTitle(before.title);
+    if (what === "description" && before.description !== undefined) setDescription(before.description);
+    if (what === "tags" && before.tags) setTags(before.tags);
+    setBefore((now) => ({ ...now, [what]: undefined }));
   }
 
   async function saveDraftSettings() {
@@ -782,6 +829,8 @@ export function PublishPanel({
                   />
                   {titleError ? <span className="mt-1 block text-xs text-bad">{titleError}</span> : null}
                 </label>
+                <RewriteTools name="title" busy={rewriting === "title"} disabled={Boolean(rewriting) || isUploading || Boolean(settings.youtube_video_id)}
+                      canUndo={before.title !== undefined} onRewrite={() => rewrite("title")} onUndo={() => undoRewrite("title")} />
 
                 {/* Description */}
                 <label className="block text-sm font-medium">
@@ -798,6 +847,8 @@ export function PublishPanel({
                     placeholder="Describe your video, include hashtags or call-to-action…"
                   />
                 </label>
+                <RewriteTools name="description" busy={rewriting === "description"} disabled={Boolean(rewriting) || isUploading || Boolean(settings.youtube_video_id)}
+                      canUndo={before.description !== undefined} onRewrite={() => rewrite("description")} onUndo={() => undoRewrite("description")} />
 
                 {/* Category + Audience */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -836,6 +887,8 @@ export function PublishPanel({
                     <span>Tags</span>
                     <span className="text-xs text-muted">{tags.length} / 15</span>
                   </div>
+                  <RewriteTools name="tags" busy={rewriting === "tags"} disabled={Boolean(rewriting) || isUploading || Boolean(settings.youtube_video_id)}
+                      canUndo={before.tags !== undefined} onRewrite={() => rewrite("tags")} onUndo={() => undoRewrite("tags")} />
                   <div className="mt-1 rounded-xl border border-line bg-[#fffdf8] p-2.5">
                     <div className="flex flex-wrap gap-1.5">
                       {tags.map((tag) => (

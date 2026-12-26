@@ -1105,6 +1105,7 @@ export type NewVideoStatus = {
   stories: { id: string; title: string; summary: string; hook: string; status: string; score: number; review_note: string; blocking: string[]; flags: string[] }[];
   draft: { id: string; status: string; phase: string | null; error: string | null; story_id: string | null } | null;
   script_id: string | null;
+  script_status: "draft" | "approved" | null;
   episode: { id: string; state: string } | null;
 };
 

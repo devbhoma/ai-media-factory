@@ -12,13 +12,14 @@ from app.core.tenant import bind_channel_id
 from app.core.db import get_session
 from app.core.errors import AppError
 from app.core.time import utcnow
-from app.models import Channel, Script, ScriptDraftRun
+from app.models import Channel, Script, ScriptDraftRun, Series, TopicIdea
 from app.modules.channels.service import current_channel
 from app.modules.script_generation.service import assert_script_cap, draft_target, generate_script
 from app.realtime import EventType, build_event, publish_event
 
 logger = logging.getLogger(__name__)
 ACTIVE = ("queued", "running")
+REWRITE = "rewrite_of"
 # Longer than the worst-case LLM path (two full calls, each with retries and ~90s timeouts).
 DRAFT_TIMEOUT = timedelta(minutes=15)
 
@@ -94,6 +95,8 @@ def queue_draft(
     video_type: str | None = None,
     render_config: dict | None = None,
     story_id: uuid.UUID | None = None,
+    replaces: uuid.UUID | None = None,
+    guidance: str = "",
 ) -> tuple[ScriptDraftRun, bool]:
     channel_id = current_channel(db).id
     _expire_stale(db, channel_id)
@@ -101,7 +104,9 @@ def queue_draft(
     existing = _active_run(db, channel_id, topic_id, story_id)
     if existing:
         return existing, False
-    draft_target(db, channel.id, topic_id, story_id)
+    draft_target(db, channel.id, topic_id, story_id, replaces=replaces)
+    if replaces is not None:  # kept with the run's options; run_draft takes it out again
+        render_config = {**(render_config or {}), REWRITE: {"script_id": str(replaces), "guidance": guidance[:300]}}
     assert_script_cap(db, channel, reserve_pending=True)
     run = ScriptDraftRun(
         channel_id=channel.id,
@@ -122,6 +127,28 @@ def queue_draft(
         raise
     _emit_draft_event(EventType.SCRIPT_DRAFT_QUEUED, run)
     return run, True
+
+
+def rewrite_script(db, script_id: uuid.UUID, background, guidance: str = "") -> ScriptDraftRun:
+    """Write a draft script again from the same story. The old one stays until the new one is saved."""
+    from app.models import Episode
+    from app.modules.new_video.suggest import not_from_form
+
+    channel = current_channel(db)
+    script = db.get(Script, script_id)
+    if script is None or script.channel_id != channel.id:
+        raise AppError("Script not found", 404)
+    if script.status != "draft":
+        raise AppError("Return the script to draft first, then write it again", 409)
+    topic = db.get(TopicIdea, script.topic_id)
+    episode = db.scalars(select(Episode).where(Episode.script_id == script.id)).first()
+    series = db.get(Series, topic.series_id) if topic is not None and topic.series_id else None
+    if script.story_id is None or not_from_form(series) or (episode is not None and episode.format != "short"):
+        raise AppError("This script can't be written again by the app. Edit its lines instead.", 409)
+    run, created = queue_draft(db, script.topic_id, story_id=script.story_id, replaces=script.id, guidance=guidance)
+    if created:
+        background.add_task(execute_draft if get_settings().run_jobs_inline else _submit_draft, str(run.id))
+    return run
 
 
 def start_draft(
@@ -196,6 +223,8 @@ def run_draft(db, run_id: uuid.UUID, llm="auto"):
     run = db.get(ScriptDraftRun, run_id, populate_existing=True)
     bind_channel_id(db, run.channel_id)
     _emit_draft_event(EventType.SCRIPT_DRAFT_PROGRESS, run)
+    options = dict(run.render_config or {})
+    rewrite = options.pop(REWRITE, None) or {}
     try:
         script = generate_script(
             db,
@@ -203,8 +232,10 @@ def run_draft(db, run_id: uuid.UUID, llm="auto"):
             llm=llm,
             draft_run_id=run_id,
             video_type=getattr(run, "video_type", None),
-            render_config=getattr(run, "render_config", None),
+            render_config=options or None,
             story_id=run.story_id,
+            replaces=uuid.UUID(rewrite["script_id"]) if rewrite else None,
+            guidance=rewrite.get("guidance") or "",
         )
     except AppError as exc:
         _fail_draft(db, run_id, "running", exc.message)
@@ -218,6 +249,8 @@ def run_draft(db, run_id: uuid.UUID, llm="auto"):
         message = "Could not finish this draft. Check the configured writing model, then retry."
         _fail_draft(db, run_id, "running", message)
         raise AppError(message, 502) from exc
+    if rewrite:
+        return script  # the owner is working on the script: it waits for them
     try:  # "+ New video" may go straight on to the render
         from app.modules.new_video.service import after_script
 

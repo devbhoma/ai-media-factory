@@ -221,7 +221,8 @@ def draft_topic(db, channel_id: uuid.UUID, topic_id: uuid.UUID, *, lock: bool = 
     return topic
 
 
-def draft_story(db, channel_id: uuid.UUID, topic_id: uuid.UUID, story_id: uuid.UUID, *, lock: bool = False) -> tuple[TopicIdea, Story]:
+def draft_story(db, channel_id: uuid.UUID, topic_id: uuid.UUID, story_id: uuid.UUID, *, lock: bool = False,
+                replaces: uuid.UUID | None = None) -> tuple[TopicIdea, Story]:
     topic = db.get(TopicIdea, topic_id, with_for_update=lock, populate_existing=lock)
     if topic is None or topic.channel_id != channel_id:
         raise AppError("Topic not found", 404)
@@ -233,16 +234,17 @@ def draft_story(db, channel_id: uuid.UUID, topic_id: uuid.UUID, story_id: uuid.U
     if story.status != "approved":
         raise AppError("Approve the story before writing its script", 409)
     active = db.scalars(
-        select(Script.id).where(Script.story_id == story.id, Script.status.in_(("draft", "approved")))
+        select(Script.id).where(Script.story_id == story.id, Script.status.in_(("draft", "approved")),
+                                *([Script.id != replaces] if replaces else []))
     ).first()
     if active:
         raise AppError("This story already has an active script", 409)
     return topic, story
 
 
-def draft_target(db, channel_id, topic_id, story_id=None, *, lock: bool = False) -> tuple[TopicIdea, Story | None]:
+def draft_target(db, channel_id, topic_id, story_id=None, *, lock: bool = False, replaces=None) -> tuple[TopicIdea, Story | None]:
     if story_id is not None:
-        return draft_story(db, channel_id, topic_id, story_id, lock=lock)
+        return draft_story(db, channel_id, topic_id, story_id, lock=lock, replaces=replaces)
     return draft_topic(db, channel_id, topic_id, lock=lock), None
 
 
@@ -263,6 +265,17 @@ def _story_brief(story: Story) -> dict:
     }
 
 
+def _rewrite_brief(db, story: Story, replaces: uuid.UUID | None, guidance: str) -> dict:
+    brief = _story_brief(story)
+    old = db.get(Script, replaces) if replaces else None
+    if old is not None:
+        brief["rewrite"] = {
+            "task": "Write this story again with clearly different lines. The owner's wish comes first.",
+            "owner_wish": guidance, "lines_not_to_repeat": (old.narration or "")[:1200],
+        }
+    return brief
+
+
 def generate_script(
     db,
     topic_id: uuid.UUID,
@@ -273,12 +286,14 @@ def generate_script(
     render_config: dict | None = None,
     story_id: uuid.UUID | None = None,
     template_id: uuid.UUID | None = None,
+    replaces: uuid.UUID | None = None,
+    guidance: str = "",
 ) -> Script:
     from app.modules.content_config.service import prompt_brief, render_config_for, resolve_config
     from app.modules.templates.service import resolve_template, template_brief
 
     channel = current_channel(db)
-    topic, story = draft_target(db, channel.id, topic_id, story_id)
+    topic, story = draft_target(db, channel.id, topic_id, story_id, replaces=replaces)
     assert_script_cap(db, channel)
     content_config = resolve_config(db, channel, topic=topic, story=story)["config"]
     if content_config.get("format") == "long":
@@ -350,7 +365,7 @@ def generate_script(
                 voice_style=content_config.get("voice_style") or (profile.voice_style if profile else ""),
                 video_type=resolved_video_type,
                 report=report,
-                story=_story_brief(story) if story else None,
+                story=_rewrite_brief(db, story, replaces, guidance) if story else None,
                 preferences={**prompt_brief(content_config), **({"template": template_brief(template)} if template else {})},
                 enhanced=(getattr(channel, "pipeline_version", None) or "v1") == "v2",
                 writer=writer,
@@ -384,7 +399,14 @@ def generate_script(
         add_missing_effects(parsed)
     report("saving")
     channel = db.get(Channel, channel.id, with_for_update=True, populate_existing=True)
-    topic, story = draft_target(db, channel.id, topic_id, story_id, lock=True)
+    topic, story = draft_target(db, channel.id, topic_id, story_id, lock=True, replaces=replaces)
+    if replaces is not None:
+        old = db.get(Script, replaces, with_for_update=True, populate_existing=True)
+        if old is None or old.status != "draft":
+            raise AppError("The old script changed while the new one was being written, so the old one is kept.", 409)
+        old.status, old.updated_at = "rejected", utcnow()
+        for row in db.scalars(select(Episode).where(Episode.script_id == old.id)):
+            row.state = "rejected"
     assert_script_cap(db, channel)
     if story is None:
         story = _legacy_story(db, channel.id, topic, parsed)
