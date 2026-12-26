@@ -506,7 +506,9 @@ def generate_for_topic(
 
         accepted, meaning_dropped = meaning.screen_briefs(db, channel.id, topic.id, accepted,
                                                          meaning.embedder(ai_settings()),
-                                                         canon=bool(series and series.content_nature != "fiction"))
+                                                         canon=bool(series and series.content_nature != "fiction"),
+                                                         series_id=series.id if series else None,
+                                                         owner_chose=meaning.OWNER_CHOSE in guidance)
         skipped += meaning_dropped
     reviews: list = [None] * len(accepted)
     if accepted and model is not None:

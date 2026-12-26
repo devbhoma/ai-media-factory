@@ -55,7 +55,9 @@ def _flow(topic: TopicIdea) -> dict:
 def story_guidance(title: str, description: str, extra: str) -> str:
     """What the story writer is told: with a description the owner already chose the story, so it must be that one."""
 
-    told = f"Tell exactly this story, keep the title: {title}. What happens: {description}" if description else ""
+    from app.modules.stories.meaning import OWNER_CHOSE
+
+    told = f"{OWNER_CHOSE}, keep the title: {title}. What happens: {description}" if description else ""
     return "\n".join(filter(None, [told[:700], extra and f"It must have: {extra}"]))[:1000] if told else extra
 
 

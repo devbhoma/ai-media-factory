@@ -330,12 +330,16 @@ SUGGEST_SYSTEM = (
 
 TOPICS_SYSTEM = (
     "You write episode ideas for one recurring YouTube Shorts series. Return a JSON array only. Each item: "
+    "event (write this first: the one specific incident, as an action you could film: who does what, to whom, where. "
+    "\"A warrior plants his foot in the enemy court and nobody can move it\" is an event; \"his devotion\" is not), "
     "title (the episode title viewers see, curious and honest, max 80 characters, no emoji), "
-    "angle (one or two sentences: what happens, and the turn that makes it worth watching), lesson (what the viewer learns or feels), "
+    "angle (two sentences telling that event: what happens, then the turn and how it ends; no moral, no praise), lesson (what the viewer learns or feels), "
     "keywords (3-5 search phrases). Write title, angle and lesson in the language given (hi = Hindi in Devanagari). Rules: every idea fits the series premise and lesson focus, uses only the "
     "listed cast as recurring characters, is different from avoid_titles and from each other, is original (no "
     "existing franchises, brands, games or celebrities), and can be told in under 60 seconds in one or two places. "
-    "Prefer ideas matching what people search (search_suggestions) when they fit. For a made-for-kids channel: "
+    "Every angle is one concrete event: who does what, what changes, how it ends. Never only praise or describe someone. "
+    "For a show that retells scripture, epics or history, use a real, specific episode from it. avoid_titles are already "
+    "told: do not tell the same event under another title. Prefer ideas matching what people search (search_suggestions) when they fit. For a made-for-kids channel: "
     "gentle, positive, nothing scary or violent."
 )
 
@@ -448,7 +452,7 @@ def episode_ideas(db, channel: Channel, series: Series | None, count: int, *, mo
     from app.core.tenant import ai_settings
     from app.modules.stories import meaning
 
-    meaning.screen_topics(db, channel.id, candidates, meaning.embedder(ai_settings()))
+    meaning.screen_topics(db, channel.id, candidates, meaning.embedder(ai_settings()), series_id=series.id if series else None)
     kept: list[dict] = []
     for candidate in candidates:
         if len(kept) >= count:
