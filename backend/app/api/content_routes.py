@@ -7,7 +7,6 @@ from sqlalchemy import func, select
 
 from app.api.deps import get_current_user, get_db
 from app.api.serialize import draft_run_out, topic_out
-from app.core.config import get_settings
 from app.core.errors import AppError
 from app.models import ContentTemplate, TopicIdea
 from app.modules.analytics.insights import build_insights
@@ -632,10 +631,14 @@ def post_automation_run(background: BackgroundTasks, db=Depends(get_db), _user: 
     run, created = automation.start_run(db, current_channel(db), trigger="manual")
     if not created:
         raise AppError("An automation run is already in progress", 409)
-    if get_settings().run_jobs_inline:
-        background.add_task(automation.execute_run_by_id, str(run.id))
-    else:
+    from app.modules.work.queue import submit
+
+    run_id = str(run.id)
+
+    def celery() -> None:
         from app.workers.tasks import automation_run_task
 
-        automation_run_task.delay(str(run.id))
+        automation_run_task.delay(run_id)
+
+    submit(db, "autopilot", run_id, background=background, celery=celery)
     return automation.run_out(run)

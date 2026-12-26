@@ -24,9 +24,15 @@ def sweep_stuck_work(db, now=None) -> dict:
     moment = now or utcnow()
     result = {"renders": 0, "uploads": 0, "automation_runs": 0, "drafts_checked": 0}
 
+    # What waits its turn, is paused, or runs in a living worker is not stuck; the queue looks after it.
+    from app.modules.work.queue import open_refs
+
+    making = open_refs(db, "render") | open_refs(db, "compilation")
+    uploading, on_autopilot = open_refs(db, "upload"), open_refs(db, "autopilot")
+
     for episode in db.scalars(select(Episode).where(Episode.state == "rendering").execution_options(populate_existing=True)).all():
         last = as_utc(episode.updated_at or episode.render_started_at)
-        if last and moment - last > RENDER_STALE:
+        if last and moment - last > RENDER_STALE and str(episode.id) not in making:
             from app.modules.video_rendering.service import _fail
 
             _fail(db, episode, "The render stopped reporting progress (worker restart or crash). Retry the render.")
@@ -34,7 +40,7 @@ def sweep_stuck_work(db, now=None) -> dict:
 
     for job in db.scalars(select(PublishingJob).where(PublishingJob.status == "uploading").execution_options(populate_existing=True)).all():
         last = as_utc(job.updated_at)
-        if last and moment - last > UPLOAD_STALE and not job.youtube_video_id:
+        if last and moment - last > UPLOAD_STALE and not job.youtube_video_id and str(job.episode_id) not in uploading:
             job.status = "failed"
             job.error = "The upload stopped reporting progress (worker restart or network drop). Retry the upload."
             result["uploads"] += 1
@@ -42,7 +48,7 @@ def sweep_stuck_work(db, now=None) -> dict:
 
     for run in db.scalars(select(AutomationRun).where(AutomationRun.status.in_(("queued", "running"))).execution_options(populate_existing=True)).all():
         last = as_utc(run.started_at)
-        if last and moment - last > AUTOMATION_STALE:
+        if last and moment - last > AUTOMATION_STALE and str(run.id) not in on_autopilot:
             run.status = "failed"
             run.error = "The automation run stopped before finishing. It will run again at the next scheduled hour."
             run.finished_at = moment

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { StatusStrip, Upcoming } from "@/components/HomeStatus";
 import { ShowCard } from "@/components/ShowCard";
-import { Banner, PageHeader } from "@/components/Shell";
+import { Banner, PageHeader, useIsAdmin } from "@/components/Shell";
 import { api, getInbox, getOpsStatus, getShows, Inbox, OpsStatus, ShowSummary } from "@/lib/api";
 import { plainError } from "@/lib/labels";
 import { useRealtimeEvent, useRealtimeReconnect } from "@/lib/realtime";
@@ -18,6 +18,7 @@ export default function HomePage() {
   const [ops, setOps] = useState<OpsStatus | null>(null);
   const [cost, setCost] = useState<number | null>(null);
   const [error, setError] = useState("");
+  const admin = useIsAdmin();
 
   const load = useCallback(async () => {
     try {
@@ -77,7 +78,7 @@ export default function HomePage() {
       {inbox ? <Upcoming inbox={inbox} /> : null}
 
       <section>
-        <SectionHead title="System" href="/settings" link="Settings" />
+        <SectionHead title="System" href={admin ? "/control-room" : "/settings"} link={admin ? "Control room" : "Settings"} />
         <StatusStrip inbox={inbox} ops={ops} monthCost={cost} />
       </section>
     </div>

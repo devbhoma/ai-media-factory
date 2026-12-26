@@ -20,6 +20,7 @@ from app.modules.video_types.story_planner import plan_story_assets
 from app.realtime import EventType, build_event, publish_event
 from app.schemas.script import NarrationLanguage, ScriptPayload
 from app.modules.script_generation.lint import lint_script
+from app.modules.work.context import checkpoint, progress as work_progress
 from app.textutil import BLOCKLIST, contains_devanagari, foreign_letters
 
 logger = logging.getLogger(__name__)
@@ -300,6 +301,9 @@ def generate_script(
         raise AppError("Long-form scripts aren't supported by the renderer yet. Switch this topic's format to Shorts.", 422)
 
     def report(phase: str) -> None:
+        checkpoint()
+        label, percent = _DRAFT_STEPS.get(phase, (phase, None))
+        work_progress(label, percent)
         if draft_run_id is not None:
             _advance_draft(db, draft_run_id, phase=phase)
             db.commit()
@@ -547,6 +551,11 @@ def _sync_characters(db, channel_id: uuid.UUID, parsed: ScriptPayload) -> None:
             existing.rig_type = spec.rig_type
             existing.appearance_prompt = spec.appearance_prompt or existing.appearance_prompt
             existing.updated_at = utcnow()
+
+
+_DRAFT_STEPS = {"using_template": ("Reading the template", 10), "writing": ("Writing the spoken lines", 15),
+                "directing": ("Planning the scenes", 45), "checking": ("Checking the script", 75),
+                "revising": ("Improving the script", 80), "saving": ("Saving", 95)}
 
 
 def _advance_draft(db, draft_run_id: uuid.UUID, **values) -> None:

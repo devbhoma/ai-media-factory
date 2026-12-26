@@ -83,6 +83,13 @@ class Settings(BaseSettings):
     # With RUN_JOBS_INLINE the API also runs the daily schedule (analytics, research, autopilot, cleanup)
     # unless Celery beat is used. Set false to run no periodic jobs at all.
     inline_scheduler: bool = True
+    # Who does the background work with RUN_JOBS_INLINE: "auto" = the separate worker (`make worker`) when it is
+    # running, else this web server; "off" = the old way, straight after each request and invisible to the Control room.
+    work_queue: str = "auto"
+    # Small lock files that show which worker is alive. Default: .run in the project folder.
+    run_dir: str = ""
+    # Google ends the YouTube sign-in of an app in "Testing" after this many days; 0 = it does not end.
+    youtube_signin_days: int = 7
     research_fixtures: bool = False
     # Language for a newly created channel (Hindi first; English and others can be chosen per channel or per idea).
     default_channel_language: str = "hi"
@@ -190,6 +197,12 @@ class Settings(BaseSettings):
         if self.storage_root:
             return Path(self.storage_root)
         return ROOT / "storage"
+
+    @property
+    def run_path(self) -> Path:
+        path = Path(self.run_dir) if self.run_dir else ROOT / ".run"
+        path.mkdir(parents=True, exist_ok=True)
+        return path
 
     @property
     def models_path(self) -> Path:

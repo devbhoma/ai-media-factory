@@ -14,6 +14,7 @@ import httpx
 from app.core.config import get_settings
 from app.core.gpu import GpuBusy, GpuLock
 from app.integrations.llm import LLMError, LLMResult
+from app.modules.work.context import checkpoint
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,7 @@ class OllamaLLM:
     def complete(self, system: str, user: str, *, images: list[bytes] | None = None, temperature: float = 0.7) -> LLMResult:
         from app.modules.image_generation.local import _Worker
 
+        checkpoint()
         if _Worker.loaded():
             _Worker.unload()  # this process's own picture model; another process's is waited for below
         gpu = GpuLock(self.settings.gpu_lock_path or None)

@@ -88,6 +88,13 @@ def replace_thumbnail(credentials, video_id: str, thumbnail_path: str) -> str:
     return (items[0].get("snippet") or {}).get("title") or ""
 
 
+def uploaded_video_id(credentials, title: str) -> str | None:
+    """The channel's recent video with this title, if any. Raises when YouTube cannot be asked."""
+
+    youtube = build("youtube", "v3", credentials=credentials, cache_discovery=False, static_discovery=True)
+    return find_recent_upload(youtube, title[:100])
+
+
 def upload_video(
     credentials,
     *,
@@ -103,6 +110,8 @@ def upload_video(
     progress_callback: Callable[[int, str], None] | None = None,
     language: str | None = None,
     localizations: dict | None = None,
+    on_uploaded: Callable[[str], None] | None = None,
+    must_check: bool = False,
 ) -> tuple[str, str | None]:
     def _report(pct: int, stage: str) -> None:
         if progress_callback is not None:
@@ -148,7 +157,9 @@ def upload_video(
     try:
         existing = find_recent_upload(youtube, title[:100])
     except Exception:
-        existing = None  # the check must not block an upload; the database check still ran
+        if must_check:  # an earlier try may have arrived without us knowing: rather not send than send twice
+            raise
+        existing = None  # the check must not block a first upload; the database check still ran
     if existing:
         raise AlreadyOnYouTube(f"This channel already has a video with this title: https://youtube.com/watch?v={existing}. "
                                "Not uploaded again. Change the title if this is a different video.")
@@ -164,6 +175,8 @@ def upload_video(
             _report(pct, f"Uploading video… {int(fraction * 100)}%")
 
     video_id = response["id"]
+    if on_uploaded is not None:
+        on_uploaded(video_id)
     warning = None
     if thumbnail_path and Path(thumbnail_path).is_file():
         _report(95, "Uploading thumbnail…")

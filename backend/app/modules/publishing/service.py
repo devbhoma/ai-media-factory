@@ -15,7 +15,7 @@ from app.core.tenant import bind_channel_id
 from app.core.db import get_session, init_engine
 from app.core.errors import AppError
 from app.core.time import as_utc, iso, utcnow
-from app.integrations.youtube_publish import VALID_CATEGORY_IDS, YOUTUBE_CATEGORIES, AlreadyOnYouTube, replace_thumbnail, upload_video
+from app.integrations.youtube_publish import VALID_CATEGORY_IDS, YOUTUBE_CATEGORIES, AlreadyOnYouTube, replace_thumbnail, upload_video, uploaded_video_id
 from app.models import Channel, Episode, PublishingJob, Script
 from app.modules.channels.service import current_channel
 from app.modules.costs.service import record_usage
@@ -23,6 +23,7 @@ from app.modules.ops.quota import THUMBNAIL_UNITS
 from app.modules.publishing.audience import declared_made_for_kids
 from app.modules.publishing.oauth import load_credentials
 from app.modules.video_rendering.thumbnail import for_youtube
+from app.modules.work.context import progress as work_progress
 from app.realtime import EventType, build_event, publish_event
 
 logger = logging.getLogger(__name__)
@@ -510,7 +511,11 @@ def _validate_and_prepare_job(
             job = db.scalars(select(PublishingJob).where(PublishingJob.episode_id == episode.id)).one()
             if job.youtube_video_id:
                 return channel, episode, job, metadata, True
+    from app.modules.work.queue import open_task
+
     if job.status == "uploading":
+        if open_task(db, "upload", episode.id) is not None:
+            raise AppError("This upload is already running or waits its turn", 409)
         last = as_utc(job.updated_at)
         if last is None or (utcnow() - last).total_seconds() < UPLOAD_STALE_MINUTES * 60:
             raise AppError("Upload already in progress", 409)
@@ -557,6 +562,7 @@ def _execute_upload(
     )
 
     def _on_progress(pct: int, stage: str) -> None:
+        work_progress(stage.split("…")[0], pct)
         _set_progress(episode.id, status="uploading", progress=pct, stage=stage)
         if _should_emit_progress(episode.id, pct, stage):
             publish_event(
@@ -733,7 +739,9 @@ def start_publish_episode(
     description: str | None = None,
     tags: list[str] | None = None,
     category_id: str | None = None,
+    background=None,
 ) -> PublishingJob:
+    earlier = db.scalar(select(PublishingJob.status).where(PublishingJob.episode_id == episode_id))
     channel, episode, job, metadata, already_uploaded = _validate_and_prepare_job(
         db,
         episode_id,
@@ -747,7 +755,7 @@ def start_publish_episode(
     if already_uploaded:
         return job
     try:
-        credentials = load_credentials(db, channel.id)
+        load_credentials(db, channel.id)
     except Exception as exc:
         _mark_failed(db, channel, episode, job, metadata, str(exc))
         if isinstance(exc, AppError):
@@ -774,52 +782,31 @@ def start_publish_episode(
     ep_id = episode.id
     job_id = job.id
 
-    if not get_settings().run_jobs_inline:
+    from app.modules.work.queue import submit
+
+    def celery() -> None:
         from app.workers.tasks import publish_episode_task
 
-        try:
-            publish_episode_task.delay(
-                str(channel_id),
-                str(ep_id),
-                str(job_id),
-                metadata,
-                privacy,
-                iso(publish_at),
-            )
-            return job
-        except Exception as exc:
-            logger.warning("Could not enqueue publish task for %s: %s", ep_id, type(exc).__name__)
-            # Fall back to background thread if Celery broker is unreachable
+        publish_episode_task.delay(str(channel_id), str(ep_id), str(job_id), metadata, privacy, iso(publish_at))
 
-    def _run_in_background() -> None:
-        bg_db = get_session()
-        try:
-            bg_channel = bind_channel_id(bg_db, channel_id)
-            bg_episode = bg_db.get(Episode, ep_id)
-            bg_job = bg_db.get(PublishingJob, job_id)
-            if bg_channel is None or bg_episode is None or bg_job is None:
-                return
-
-            def _uploader(**kwargs):
-                return upload_video(credentials, **kwargs)
-
-            _execute_upload(
-                bg_db,
-                bg_channel,
-                bg_episode,
-                bg_job,
-                metadata,
-                privacy=privacy,
-                publish_at=publish_at,
-                uploader=_uploader,
-            )
-        except Exception:
-            logger.exception("Background YouTube upload failed for episode %s", ep_id)
-        finally:
-            bg_db.close()
-
-    threading.Thread(target=_run_in_background, name=f"yt-upload-{ep_id}", daemon=True).start()
+    submit(db, "upload", ep_id, {"channel_id": str(channel_id), "job_id": str(job_id), "metadata": metadata, "privacy": privacy,
+                                 "publish_at": iso(publish_at), "again": earlier not in (None, "pending")}, background=background, celery=celery)
     return job
+
+
+def adopt_upload(db, episode: Episode, job: PublishingJob, video_id: str) -> None:
+    """The video did reach YouTube before the worker ended: record it instead of sending it again."""
+
+    job.youtube_video_id, job.status, job.error = video_id, "uploaded", None
+    episode.youtube_video_id = video_id
+    episode.state = _episode_state_for(job.privacy)
+    episode.published_at = job.scheduled_for if job.privacy == "scheduled" and job.scheduled_for else utcnow()
+    db.commit()
+    from app.modules.work.queue import announce, open_task
+
+    task = open_task(db, "upload", episode.id)
+    if task is not None:
+        announce(db, task)
 
 
 def execute_publish_job(
@@ -829,7 +816,11 @@ def execute_publish_job(
     metadata: dict,
     privacy: str,
     publish_at_iso: str | None = None,
+    recovering: bool = False,
+    again: bool = False,
 ) -> None:
+    """`recovering`: the worker ended during this upload, so it may already be on YouTube. Look first, never send twice."""
+
     init_engine()
     bg_db = get_session()
     try:
@@ -838,15 +829,34 @@ def execute_publish_job(
         bg_job = bg_db.get(PublishingJob, uuid.UUID(job_id))
         if bg_channel is None or bg_episode is None or bg_job is None:
             return
+        if bg_job.youtube_video_id:  # recorded before the worker ended
+            adopt_upload(bg_db, bg_episode, bg_job, bg_job.youtube_video_id)
+            return
         try:
             credentials = load_credentials(bg_db, bg_channel.id)
         except Exception as exc:
             _mark_failed(bg_db, bg_channel, bg_episode, bg_job, metadata, str(exc))
             return
+        if recovering:
+            try:
+                found = uploaded_video_id(credentials, metadata["title"])
+            except Exception as exc:
+                logger.warning("Could not look for %s on YouTube: %s", episode_id, exc)
+                _mark_failed(bg_db, bg_channel, bg_episode, bg_job, metadata,
+                             "The last upload was cut off, and YouTube could not be asked whether it arrived. Not sent again. "
+                             "Press Retry in a few minutes.")
+                return
+            if found:
+                adopt_upload(bg_db, bg_episode, bg_job, found)
+                return
         publish_at = datetime.fromisoformat(publish_at_iso) if publish_at_iso else None
 
+        def _arrived(video_id: str) -> None:
+            bg_job.youtube_video_id = video_id  # at once: the thumbnail and the checks after it take a while
+            bg_db.commit()
+
         def _uploader(**kwargs):
-            return upload_video(credentials, **kwargs)
+            return upload_video(credentials, on_uploaded=_arrived, must_check=again or recovering, **kwargs)
 
         _execute_upload(
             bg_db,
@@ -891,9 +901,14 @@ def get_publish_progress(db, episode_id: uuid.UUID) -> dict:
     elif job.status == "uploading" and live:
         progress = int(live.get("progress") or 5)
         stage = live.get("stage") or "Uploading video…"
-    elif job.status == "uploading":
-        progress = 10
-        stage = "Uploading video…"
+    elif job.status == "uploading":  # the worker is another process: its progress is in the task
+        from app.modules.work.queue import open_task
+
+        task = open_task(db, "upload", episode.id)
+        told = (task.progress or {}) if task is not None else {}
+        waiting = task is not None and task.status != "running"
+        progress = told.get("percent") or (0 if waiting else 10)
+        stage = "Waiting for its turn" if waiting else told.get("label") or "Uploading video…"
     else:
         progress = 0
         stage = live.get("stage") if live else None

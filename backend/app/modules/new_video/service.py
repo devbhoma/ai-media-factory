@@ -121,8 +121,7 @@ def after_stories(db, run: StoryGenerationRun | None) -> None:
     topic = db.get(TopicIdea, run.topic_id)
     if topic is None or _flow(topic)["pick_story"] != "best":
         return
-    from app.core.config import get_settings
-    from app.modules.script_generation.jobs import _submit_draft, execute_draft, queue_draft
+    from app.modules.script_generation.jobs import queue_draft, submit_draft
     from app.modules.stories.service import change_status
 
     stories = [db.get(Story, uuid.UUID(str(sid))) for sid in run.story_ids]
@@ -142,7 +141,7 @@ def after_stories(db, run: StoryGenerationRun | None) -> None:
                 return  # a daily limit: the owner picks later
             continue
         if created:
-            (execute_draft if get_settings().run_jobs_inline else _submit_draft)(str(draft.id))
+            submit_draft(db, draft)
         return
 
 
@@ -173,10 +172,8 @@ def after_script(db, script: Script | None) -> None:
         script.payload = {**(script.payload or {}), "new_video_hold": blockers}
         db.commit()
         return
-    from app.core.config import get_settings
-    from app.core.time import iso
     from app.modules.script_generation.service import approve_script
-    from app.modules.video_rendering.service import begin_render, enqueue_render, execute_render
+    from app.modules.video_rendering.service import begin_render, start_render
 
     try:
         approve_script(db, script.id, facts_acknowledged=False)
@@ -187,7 +184,7 @@ def after_script(db, script: Script | None) -> None:
         script.payload = {**(script.payload or {}), "new_video_hold": [exc.message]}
         db.commit()
         return
-    (execute_render if get_settings().run_jobs_inline else enqueue_render)(str(episode.id), iso(episode.render_started_at))
+    start_render(db, episode)
 
 
 def _story_card(story: Story) -> dict:

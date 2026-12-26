@@ -5,7 +5,6 @@ from datetime import timedelta
 
 from sqlalchemy import select
 
-from app.core.config import get_settings
 from app.core.tenant import ai_settings, bind_channel_id
 from app.core.db import get_session, init_engine
 from app.core.time import utcnow
@@ -120,12 +119,14 @@ def start_research(db, background) -> TrendSnapshot:
         return existing
     snapshot = open_snapshot(db, channel.id)
     snapshot_id = str(snapshot.id)
-    if get_settings().run_jobs_inline:
-        background.add_task(execute_snapshot, snapshot_id)
-    else:
+    from app.modules.work.queue import submit
+
+    def celery() -> None:
         from app.workers.tasks import research_snapshot
 
         research_snapshot.delay(snapshot_id)
+
+    submit(db, "research", snapshot_id, background=background, celery=celery)
     return snapshot
 
 

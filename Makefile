@@ -1,4 +1,4 @@
-.PHONY: ollama local-text up backend worker worker-media beat workers frontend test mac-setup local-ai models storage-check cleanup backup cleanup-report eval-render audio-check music
+.PHONY: worker-celery ollama local-text up backend worker worker-media beat workers frontend test mac-setup local-ai models storage-check cleanup backup cleanup-report eval-render audio-check music
 
 up:
 	docker compose up -d
@@ -6,9 +6,14 @@ up:
 backend:
 	cd backend && ../.venv/bin/uvicorn app.main:app --reload --port 8000
 
-# Production (RUN_JOBS_INLINE=false) runs three processes: `make worker`, `make worker-media`, `make beat`.
-# `make workers` starts all three in the foreground (Ctrl-C stops them together).
+# Does the background work (AI writing, videos, uploads, periodic jobs) in its own processes, so restarting the web
+# server never cuts a video off. Without it the web server does the same work itself. Watch it under Control room.
 worker:
+	cd backend && ../.venv/bin/python -m app.workers.supervisor
+
+# The old way with Celery and Redis (RUN_JOBS_INLINE=false): `make worker-celery`, `make worker-media`, `make beat`.
+# `make workers` starts all three in the foreground (Ctrl-C stops them together).
+worker-celery:
 	cd backend && ../.venv/bin/celery -A app.workers.celery_app worker -Q default -n default@%h --loglevel=info --concurrency=$${WORKER_CONCURRENCY:-2}
 
 # Renders and uploads: one at a time, so a 16 GB Mac mini never runs two FFmpeg renders together.
@@ -19,7 +24,7 @@ beat:
 	cd backend && ../.venv/bin/celery -A app.workers.celery_app beat --loglevel=info
 
 workers:
-	$(MAKE) -j3 worker worker-media beat
+	$(MAKE) -j3 worker-celery worker-media beat
 
 frontend:
 	cd frontend && npm run dev

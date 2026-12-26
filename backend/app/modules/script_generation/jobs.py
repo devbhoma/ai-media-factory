@@ -7,7 +7,6 @@ from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.api.serialize import draft_run_out
-from app.core.config import get_settings
 from app.core.tenant import bind_channel_id
 from app.core.db import get_session
 from app.core.errors import AppError
@@ -49,6 +48,11 @@ def _expire_stale(db, channel_id: uuid.UUID) -> None:
             )
         ).all()
     )
+    from app.modules.work.queue import open_refs
+
+    if stale_ids:  # waiting its turn, or paused, is not stuck
+        queued = open_refs(db, "script")
+        stale_ids = [run_id for run_id in stale_ids if str(run_id) not in queued]
     if not stale_ids:
         return
     db.execute(
@@ -147,7 +151,7 @@ def rewrite_script(db, script_id: uuid.UUID, background, guidance: str = "") -> 
         raise AppError("This script can't be written again by the app. Edit its lines instead.", 409)
     run, created = queue_draft(db, script.topic_id, story_id=script.story_id, replaces=script.id, guidance=guidance)
     if created:
-        background.add_task(execute_draft if get_settings().run_jobs_inline else _submit_draft, str(run.id))
+        submit_draft(db, run, background)
     return run
 
 
@@ -162,9 +166,16 @@ def start_draft(
 ) -> ScriptDraftRun:
     run, created = queue_draft(db, topic_id, video_type=video_type, render_config=render_config, story_id=story_id)
     if created:
-        worker = execute_draft if get_settings().run_jobs_inline else _submit_draft
-        background.add_task(worker, str(run.id))
+        submit_draft(db, run, background)
     return run
+
+
+def submit_draft(db, run: ScriptDraftRun, background=None) -> None:
+    from app.modules.work.queue import submit
+
+    run_id = str(run.id)
+    submit(db, "script", run_id, {"link": f"/stories/{run.story_id}" if run.story_id else f"/topics/{run.topic_id}"},
+           background=background, celery=lambda: _submit_draft(run_id))
 
 
 def _submit_draft(run_id: str) -> None:

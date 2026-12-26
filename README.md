@@ -222,16 +222,22 @@ The automatic checks do not catch every wrong picture, so watch each video befor
 The menu has five areas: **Home**, **Shows**, **Inbox** (everything that needs you), **Publishing** (calendar and
 statistics) and **Settings** (including Autopilot).
 
+The administrator also has the **Control room**: the schedules of all shows, how far each video is, everything that
+runs in the background (pause, stop, retry, order) and the health of the system. On a phone, open it from Home.
+
 **Autopilot** can run the chain once a day: ideas, stories, scripts, rendering, and publishing if you allow it. It is
 off until you turn it on. Details: [docs/autopilot.md](docs/autopilot.md).
 
 ### Two ways to run it
 
-| | Simple | Production |
+| | Simple | With a separate worker (recommended) |
 |---|---|---|
-| `.env` | `RUN_JOBS_INLINE=true` | `RUN_JOBS_INLINE=false` |
-| Start | `make backend`, `make frontend` | the same, plus `make workers` |
-| If the API restarts | running renders stop | renders go on |
+| Start | `make backend`, `make frontend` | the same, plus `make worker` |
+| If the API restarts | the running video starts its current step again | it goes on undisturbed |
+
+Both need `RUN_JOBS_INLINE=true` in `.env`. Nothing is lost when you stop either of them: unfinished work goes on the
+next time. After an update of the app, press **Restart** on the worker in the Control room. The older setup with Celery
+and Redis (`RUN_JOBS_INLINE=false`, `make workers`) still works, but its work cannot be controlled from the Control room.
 
 With local text, `make ollama` must also be running.
 
@@ -246,7 +252,7 @@ With local text, `make ollama` must also be running.
 | 20:00 | statistics |
 
 **The Mac must be awake.** Nothing is made or uploaded while it sleeps. Videos already scheduled on YouTube still go
-out. To keep it awake while the API runs:
+out. While a video, script or upload is being made, the app keeps the Mac awake by itself. To keep it awake always:
 
 ```bash
 caffeinate -i make backend
@@ -261,7 +267,7 @@ caffeinate -i make backend
 |---|---|
 | `DATABASE_URL`, `REDIS_URL` | connections; the defaults fit `docker-compose.yml` |
 | `AUTH_SECRET`, `ENCRYPTION_KEY` | sign-in and encryption secrets |
-| `RUN_JOBS_INLINE` | `true` simple, `false` with workers |
+| `RUN_JOBS_INLINE` | `true` (normal), `false` for the older Celery setup |
 | `STORAGE_ROOT` | where videos are kept (empty: `storage/`) |
 | `STORAGE_VOLUME` | name of an external drive that must be connected |
 | `MODELS_DIR` | voice and Whisper models (empty: `storage/models`) |
@@ -278,7 +284,8 @@ Restart the API and any workers after a change.
 |---|---|
 | `make up` | start Postgres and Redis |
 | `make backend` / `make frontend` | start the API / the portal |
-| `make workers` | start all background workers and the daily schedule |
+| `make worker` | do the background work in its own processes |
+| `make workers` | the older Celery workers (`RUN_JOBS_INLINE=false`) |
 | `make ollama` | start the local text model |
 | `make test` | run the tests |
 | `make backup` | back up the database now |
@@ -324,7 +331,7 @@ The tests use their own temporary database and do not touch your data.
 |---|---|
 | API cannot reach the database | run `make up`; check that `DATABASE_URL` uses port 5533 |
 | "relation does not exist" | run `alembic upgrade head` (setup step 4) |
-| Renders never start | with `RUN_JOBS_INLINE=false`, `make workers` must be running |
+| Renders never start | look in the Control room: is everything paused, or the heavy worker stopped? |
 | Local text model is not found | start `make ollama`; check that the model was downloaded |
 | Picture videos are very slow or fail | close other apps; about 6 GB of memory must be free |
 | "Block-world videos need Google Chrome" | install Google Chrome |

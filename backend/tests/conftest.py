@@ -22,6 +22,7 @@ os.environ["VIDEO_ENCODER"] = "libx264"
 os.environ["LOCAL_IMAGES_ENABLED"] = "false"  # never start the local picture model in tests
 os.environ["LOCAL_LLM_URL"] = "http://127.0.0.1:9"  # never talk to a real Ollama in tests
 os.environ["GPU_LOCK_PATH"] = str(_TMP / "gpu.lock")
+os.environ["RUN_DIR"] = str(_TMP / "run")
 os.environ["NARRATOR_ROTATION"] = "false"  # tests use the offline test voice; rotation has its own unit test
 
 import pytest

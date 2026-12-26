@@ -61,6 +61,9 @@ class EventType:
     # Analytics
     ANALYTICS_COLLECTED = "analytics.collected"
 
+    # Background work (administrators only; channel "*" = whatever channel their page is on)
+    WORK_CHANGED = "work.changed"
+
 
 class RealtimeEvent(BaseModel):
     v: int = 1

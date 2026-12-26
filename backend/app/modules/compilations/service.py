@@ -25,6 +25,7 @@ from app.core.tenant import ai_settings
 from app.core.time import utcnow
 from app.models import Episode, Script, Series, TopicIdea
 from app.modules.video_rendering.encoder import h264_args
+from app.modules.work.context import checkpoint, progress as work_progress
 
 logger = logging.getLogger(__name__)
 
@@ -240,6 +241,8 @@ def render_compilation(episode_id: str) -> None:
                 work = Path(tmp)
                 parts, durations = [], []
                 for number, (source, title) in enumerate(zip(sources, titles), start=1):
+                    checkpoint()
+                    work_progress("Joining the Shorts", 90 * (number - 1) / len(sources), f"video {number} of {len(sources)}")
                     card = work / f"card-{number}.mp4"
                     subprocess.run(card_command(ffmpeg, title_card(title, number, work / f"card-{number}.png"), card),
                                    check=True, capture_output=True, timeout=120)
@@ -252,6 +255,8 @@ def render_compilation(episode_id: str) -> None:
                     episode.render_progress = {"phase": "compilation", "completed": number, "total": len(sources)}
                     episode.updated_at = utcnow()
                     db.commit()
+                checkpoint()
+                work_progress("Finishing the long video", 90)
                 manifest = work / "parts.txt"
                 manifest.write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
                 out = root / "rendered" / f"{episode.id}.mp4"

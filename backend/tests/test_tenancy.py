@@ -11,7 +11,7 @@ from app.models import (
     Character,
     Series,
     AutomationRun, Category, Channel, ContentTemplate, Episode, OAuthCredential, PublishingJob, Script,
-    Story, SystemAlert, TopicIdea, TrendSnapshot, User,
+    Story, SystemAlert, TopicIdea, TrendSnapshot, User, WorkTask,
 )
 from app.modules.channels.service import current_channel, seed_if_needed
 from app.modules.identity import service as identity
@@ -19,7 +19,7 @@ from tests.conftest import login
 
 # A second account with one record of every addressable kind.
 PARAMS = ("topic_id", "script_id", "episode_id", "story_id", "category_id", "template_id", "snapshot_id", "alert_id", "run_id",
-          "series_id", "character_id")
+          "series_id", "character_id", "task_id")
 SECRET = "OTHER-USERS-PRIVATE-TEXT"
 
 
@@ -58,8 +58,12 @@ def _seed_private_records(db, email):
     db.add(episode)
     db.flush()
     db.add(PublishingJob(channel_id=channel.id, episode_id=episode.id, status="failed", error=SECRET))
+    task = WorkTask(channel_id=channel.id, series_id=series.id, kind="render", lane="heavy", subject=f"episode:{episode.id}",
+                    ref_id=str(episode.id), title=SECRET, status="failed", error=SECRET, log=SECRET,
+                    progress={"label": "Rendering", "detail": SECRET}, history=[{"at": "2026-12-26T00:00:00+00:00", "text": SECRET}])
+    db.add(task)
     db.commit()
-    return dict(zip(PARAMS, (str(x.id) for x in (topic, script, episode, story, category, template, snapshot, alert, run, series, character))))
+    return dict(zip(PARAMS, (str(x.id) for x in (topic, script, episode, story, category, template, snapshot, alert, run, series, character, task))))
 
 
 @pytest.fixture
@@ -99,6 +103,8 @@ def test_no_route_reaches_another_workspace(client, db, two_users):
             response = client.request(method, path, headers=admin, json=body)
             assert SECRET not in response.text, f"{method} {template} leaked another workspace's data"
             assert response.status_code < 500, f"{method} {template}: {response.status_code} {response.text[:200]}"
+            if template == "/api/control-room/tasks/{task_id}" and method == "GET":
+                continue  # one queue for the whole computer: the administrator sees that the work is there, not what it is
             if "{" in template and response.status_code < 300:
                 accepted.append(f"{method} {template} {response.text[:120]}")
             checked += 1

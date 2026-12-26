@@ -57,6 +57,15 @@ export type CategoryChangedPayload = {
   status: string;
 };
 
+/** Background work changed (administrators only). id null: a worker, a periodic job or "pause all" changed. */
+export type WorkChangedPayload = {
+  id: string | null;
+  control?: string;
+  status?: string;
+  request?: string | null;
+  progress?: { label?: string; percent?: number | null; detail?: string };
+};
+
 export type RealtimeEventPayloadMap = {
   "research.started": Snapshot;
   "research.completed": Snapshot;
@@ -85,6 +94,7 @@ export type RealtimeEventPayloadMap = {
   "automation.started": AutomationRun;
   "automation.completed": AutomationRun;
   "automation.failed": AutomationRun;
+  "work.changed": WorkChangedPayload;
 };
 
 export type RealtimeEventType = keyof RealtimeEventPayloadMap;

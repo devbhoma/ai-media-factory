@@ -11,6 +11,7 @@ from app.core.config import get_settings
 from app.core.tenant import ai_routes, ai_settings
 from app.integrations.ai_tasks import CLOUD_ONLY, LOCAL_FIRST, LOCAL_ONLY, STORY_TASKS
 from app.integrations.prices import text_price
+from app.modules.work.context import checkpoint
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +165,7 @@ class OpenAICompatibleLLM:
             self.client.close()
 
     def complete(self, system: str, user: str, *, temperature: float = 0.7) -> LLMResult:
+        checkpoint()
         headers = {"Authorization": f"Bearer {self.api_key}"}
         if self.provider == "gemini":
             headers["x-goog-api-key"] = self.api_key
@@ -216,6 +218,7 @@ class GeminiLLM:
 
     def complete(self, system: str, user: str, *, images: list[bytes] | None = None, temperature: float = 0.7) -> LLMResult:
         """Text reply. `images` (JPEG bytes) are shown to the model before the text: used by the picture check."""
+        checkpoint()
         import base64
 
         parts: list[dict] = [{"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(raw).decode()}}

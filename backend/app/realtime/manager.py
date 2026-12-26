@@ -163,7 +163,10 @@ class ConnectionManager:
             return False
 
     async def dispatch(self, event: RealtimeEvent) -> int:
-        targets = list(self._by_channel.get(event.channel_id, ()))
+        if event.channel_id == "*":  # by user, whatever channel they look at; never without naming the users
+            targets = [conn for user_id in event.target_user_ids or () for conn in self._by_user.get(user_id, ())]
+        else:
+            targets = list(self._by_channel.get(event.channel_id, ()))
         if not targets:
             return 0
         wire = event.to_wire()

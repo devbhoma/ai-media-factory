@@ -58,6 +58,7 @@ from app.modules.video_types.story_planner import plan_story_assets, validate_ch
 from app.modules.voice_generation.alignment import align
 from app.modules.voice_generation.performance import plan_episode_voice, render_beat_voice, resolve_provider
 from app.modules.voice_generation.service import FALLBACK_PREFIX, synthesize
+from app.modules.work.context import checkpoint, progress as work_progress
 from app.schemas.script import ScriptPayload, SfxEvent, StageBackground
 
 logger = logging.getLogger(__name__)
@@ -110,11 +111,17 @@ def begin_render(db, script_id: uuid.UUID) -> Episode:
     ).first()
     if episode is None:
         raise AppError("Episode not found", 404)
+    from app.modules.work.queue import open_task
+
+    if episode.state == "rendering" and open_task(db, "render", episode.id) is not None:
+        raise AppError("This video is already being made or waits its turn", 409)
     retry_at = render_retry_at(episode)
     if retry_at and utcnow() < retry_at:
         raise AppError("Render already in progress", 409)
     if episode.state not in {"script_approved", "qc_failed", "qc_passed", "approved_for_upload", "rendering"}:
         raise AppError("This episode cannot be rendered from its current state", 409)
+    # Where to go back to when the owner stops this render.
+    episode.before_render = {"state": episode.state, "error": episode.error}
     episode.render_started_at = utcnow()
     episode.render_progress = render_progress("queued")
     episode.state = "rendering"
@@ -131,6 +138,15 @@ def begin_render(db, script_id: uuid.UUID) -> Episode:
         )
     )
     return episode
+
+
+def start_render(db, episode: Episode, *, background=None, by: str = "you") -> None:
+    """Queue the render that begin_render prepared."""
+    from app.modules.work.queue import submit
+
+    episode_id, started_at = str(episode.id), iso(episode.render_started_at)
+    submit(db, "render", episode_id, {"before": getattr(episode, "before_render", None) or {}}, background=background, by=by,
+           celery=lambda: enqueue_render(episode_id, started_at))
 
 
 def enqueue_render(episode_id: str, started_at: str | None) -> None:
@@ -202,7 +218,23 @@ def _episode_title(db, episode: Episode) -> str | None:
     return script.title if script else None
 
 
+# Share of a render's time that lies before each step, and how much the step itself takes (percent).
+_STEP_SHARE = {"preparing": (0, 2), "narration": (2, 18), "scenes": (20, 65), "assembly": (85, 10), "quality": (95, 5)}
+_STEP_LABEL = {"preparing": "Preparing", "narration": "Recording the voices", "scenes": "Making the scenes",
+               "assembly": "Joining the video", "quality": "Checking the video"}
+
+
+def _tell_queue(phase: str, completed: int | None = None, total: int | None = None, **_more) -> None:
+    start, share = _STEP_SHARE.get(phase, (0, 0))
+    percent = start + (share * min(completed or 0, total) / total if total else 0)
+    word = {"narration": "line", "scenes": "scene"}.get(phase)
+    detail = f"{word} {min((completed or 0) + 1, total)} of {total}" if total and word else ""
+    work_progress(_STEP_LABEL.get(phase, phase), percent, detail)
+
+
 def _report(db, episode: Episode, phase: str, **details) -> None:
+    checkpoint()
+    _tell_queue(phase, **details)
     progress = render_progress(phase, **details)
     _update_render(db, episode, render_progress=progress)
     db.commit()

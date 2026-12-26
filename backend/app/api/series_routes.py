@@ -232,6 +232,7 @@ def _make_sprites(character_id: str) -> None:
     from app.modules.costs.service import record_usage
     from app.modules.image_generation.service import image_provider_for
     from app.modules.image_generation.sprites import make_sprite_set
+    from app.modules.work.context import checkpoint, progress as work_progress
 
     db = get_session()
     try:
@@ -241,9 +242,11 @@ def _make_sprites(character_id: str) -> None:
         channel = bind_channel_id(db, character.channel_id)
 
         def progress(done: int, total: int, variants: dict) -> None:
+            work_progress("Painting the character", 100 * done / max(1, total), f"picture {min(done + 1, total)} of {total}")
             character.sprite_set = {"status": "making", "variants": variants, "done": len(variants), "total": total,
                                     "error": "", "updated_at": _iso(utcnow())}
             db.commit()
+            checkpoint()
 
         try:
             result = make_sprite_set(image_provider_for(channel), character, on_progress=progress)
@@ -286,7 +289,10 @@ def make_cast_sprites(character_id: uuid.UUID, background: BackgroundTasks, db=D
     current.update({"status": "making", "error": "", "updated_at": _iso(utcnow())})
     character.sprite_set = current
     db.commit()
-    background.add_task(_make_sprites, str(character.id))
+    from app.modules.work.queue import submit
+
+    character_id = str(character.id)
+    submit(db, "pictures", character_id, background=background, celery=lambda: _make_sprites(character_id))
     db.refresh(character)
     return cast_out(character)
 
@@ -325,5 +331,8 @@ def make_compilation(series_id: uuid.UUID, body: CompilationBody, background: Ba
     from app.modules.compilations.service import render_compilation, start_compilation
 
     episode = start_compilation(db, current_channel(db), series_id, body.episode_ids)
-    background.add_task(render_compilation, str(episode.id))
+    from app.modules.work.queue import submit
+
+    episode_id = str(episode.id)
+    submit(db, "compilation", episode_id, background=background, celery=lambda: render_compilation(episode_id))
     return {"episode_id": str(episode.id), "state": episode.state}

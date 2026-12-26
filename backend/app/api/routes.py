@@ -57,7 +57,7 @@ from app.modules.publishing.service import (
 from app.modules.script_generation.jobs import latest_drafts, queue_draft, run_draft, start_draft
 from app.modules.script_generation.service import approve_script, reject_script, reopen_script, update_script
 from app.modules.trend_research.service import start_research
-from app.modules.video_rendering.service import approve_for_upload, begin_render, enqueue_render, execute_render
+from app.modules.video_rendering.service import approve_for_upload, begin_render, start_render
 from app.schemas.script import NarrationLanguage
 
 router = APIRouter()
@@ -488,8 +488,7 @@ def post_approve(
         db.commit()
     if body.render:
         episode = begin_render(db, script.id)
-        run = execute_render if get_settings().run_jobs_inline else enqueue_render
-        background.add_task(run, str(episode.id), iso(episode.render_started_at))
+        start_render(db, episode, background=background)
     episode = episodes_by_script(db, [script.id]).get(script.id)
     return script_out(script, episode)
 
@@ -533,8 +532,7 @@ def post_render(
     _user: str = Depends(get_current_user),
 ):
     episode = begin_render(db, script_id)
-    run = execute_render if get_settings().run_jobs_inline else enqueue_render
-    background.add_task(run, str(episode.id), iso(episode.render_started_at))
+    start_render(db, episode, background=background)
     script = db.get(Script, episode.script_id)
     return episode_out(episode, script.title if script else None)
 
@@ -664,7 +662,7 @@ def get_episode_publish_status(episode_id: uuid.UUID, db=Depends(get_db), _user:
 
 
 @router.post("/episodes/{episode_id}/publish")
-def post_publish(episode_id: uuid.UUID, body: PublishBody, db=Depends(get_db), _user: str = Depends(get_current_user)):
+def post_publish(episode_id: uuid.UUID, body: PublishBody, background: BackgroundTasks, db=Depends(get_db), _user: str = Depends(get_current_user)):
     if body.async_upload:
         job = start_publish_episode(
             db,
@@ -675,6 +673,7 @@ def post_publish(episode_id: uuid.UUID, body: PublishBody, db=Depends(get_db), _
             description=body.description,
             tags=body.tags,
             category_id=body.category_id,
+            background=background,
         )
     else:
         job = publish_episode(
@@ -761,7 +760,7 @@ def youtube_callback(code: str | None = None, state: str | None = None, error: s
             return RedirectResponse(f"{settings.frontend_origin}/settings?drive=connected")
         flow = build_flow()
         flow.fetch_token(code=code)
-        save_token(db, channel_id, flow.credentials)
+        save_token(db, channel_id, flow.credentials, by_owner=True)
     except Exception:
         logging.getLogger(__name__).exception("Google OAuth callback failed")
         flag = "drive" if kind == "gd" else "youtube"

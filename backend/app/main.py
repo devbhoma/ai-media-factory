@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from app.api.content_routes import router as content_router
+from app.api.control_room_routes import router as control_room_router
 from app.api.identity_routes import router as identity_router
 from app.api.ops_routes import router as ops_router
 from app.api.routes import router
@@ -45,18 +46,25 @@ async def lifespan(_app: FastAPI):
     finally:
         db.close()
     await event_bus.start(connection_manager)
-    from app.workers.inline_scheduler import scheduler_loop, should_run
-
     stop = asyncio.Event()
-    scheduler = asyncio.create_task(scheduler_loop(stop)) if should_run(settings) else None
+    relay = host = None
+    if settings.run_jobs_inline and settings.app_env != "test":
+        from app.modules.work.runner import web_host
+        from app.realtime.outbox import relay_loop
+
+        relay = asyncio.create_task(relay_loop(stop, event_bus.publish))
+        host = web_host()
+        host.start()
     try:
         yield
     finally:
         stop.set()
-        if scheduler is not None:
-            scheduler.cancel()
+        if host is not None:
+            await asyncio.to_thread(host.stop, 1.0)  # what is still running goes on in the next process
+        if relay is not None:
+            relay.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):
-                await scheduler
+                await relay
         await connection_manager.close_all(code=1001, reason="Server shutting down")
         await event_bus.stop()
 
@@ -82,6 +90,7 @@ def create_app() -> FastAPI:
     app.include_router(series_router, prefix="/api")
     app.include_router(new_video_router, prefix="/api")
     app.include_router(ops_router, prefix="/api")
+    app.include_router(control_room_router, prefix="/api")
     app.include_router(realtime_router, prefix="/api")
     return app
 

@@ -95,7 +95,7 @@ Then in three terminal tabs:
 ```bash
 make backend
 make frontend
-make worker      # scheduled jobs + background renders; WORKER_CONCURRENCY=2 by default
+make worker      # background work and periodic jobs; needs RUN_JOBS_INLINE=true
 ```
 
 Open http://localhost:3000 and sign in.

@@ -3,6 +3,7 @@ from datetime import date, datetime
 
 from sqlalchemy import false as sa_false
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     Date,
     DateTime,
@@ -231,6 +232,8 @@ class OAuthCredential(Base):
     refresh_token: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
     token_expiry: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     scopes: Mapped[list] = mapped_column(JSON, default=list)
+    # When the owner last signed in by hand (a token refresh does not change it).
+    signed_in_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -681,6 +684,10 @@ class Series(Base):
     cast_ids: Mapped[list] = mapped_column(JSON, default=list)
     # When this show goes out: {"days": [0..6, Monday=0], "times": ["13:00"]} in IST. None: the channel's slots.
     schedule: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # The same for its long videos; None: no long videos planned.
+    long_schedule: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # Per format ("short", "long"): the two owner checks, where long videos come from, days kept while switched off.
+    automation: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # Where this show's pictures come from (a channel image_provider value); None = the channel's setting.
     image_provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
     # The series' locked template (content_templates.id); None = the channel default.
@@ -767,6 +774,95 @@ class ScheduledJobRun(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[str] = mapped_column(String(16), default="idle")
     error: Mapped[str] = mapped_column(Text, default="")
+    paused: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class WorkTask(Base):
+    """One piece of background work (a render, a script, an upload, a periodic job): the queue and its history.
+
+    The story, script, video and upload tables stay the truth about the content; a task only points to them."""
+
+    __tablename__ = "work_tasks"
+    __table_args__ = (
+        Index("ix_work_tasks_lane_status", "lane", "status"),
+        # The same work is never queued twice.
+        Index("uq_open_work_task", "subject", unique=True,
+              postgresql_where=text("status IN ('waiting', 'running', 'paused')"),
+              sqlite_where=text("status IN ('waiting', 'running', 'paused')")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    kind: Mapped[str] = mapped_column(String(24))
+    lane: Mapped[str] = mapped_column(String(16))
+    subject: Mapped[str] = mapped_column(String(120))
+    ref_id: Mapped[str] = mapped_column(String(80))
+    channel_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    series_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    title: Mapped[str] = mapped_column(Text, default="")
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="waiting")
+    priority: Mapped[int] = mapped_column(Integer, default=0)
+    attempt: Mapped[int] = mapped_column(Integer, default=0)
+    auto_retries: Mapped[int] = mapped_column(Integer, default=0)
+    crashes: Mapped[int] = mapped_column(Integer, default=0)
+    not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    progress: Mapped[dict] = mapped_column(JSON, default=dict)
+    history: Mapped[list] = mapped_column(JSON, default=list)
+    # What the owner asked of a running task: pause, stop or restart. Obeyed at its next safe point.
+    request: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    worker: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    error: Mapped[str] = mapped_column(Text, default="")
+    log: Mapped[str] = mapped_column(Text, default="")
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    queued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class WorkControl(Base):
+    """What the owner wants of each worker and what it reports. Rows: all, supervisor, heavy, side, lane:<name>."""
+
+    __tablename__ = "work_controls"
+
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    wanted: Mapped[str] = mapped_column(String(16), default="run")
+    status: Mapped[str] = mapped_column(String(16), default="off")
+    mode: Mapped[str] = mapped_column(String(16), default="")
+    worker: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    code_stamp: Mapped[str] = mapped_column(String(40), default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class WorkAction(Base):
+    """Every button pressed in the Control room: who, when, what."""
+
+    __tablename__ = "work_actions"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    user_name: Mapped[str] = mapped_column(String(200), default="")
+    action: Mapped[str] = mapped_column(String(40))
+    target: Mapped[str] = mapped_column(String(300), default="")
+    detail: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class RealtimeOutbox(Base):
+    """Live events written by a worker process; the web server reads them and sends them to the open pages."""
+
+    __tablename__ = "realtime_outbox"
+
+    id: Mapped[int] = mapped_column(BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
+    event: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class SystemAlert(Base):

@@ -215,7 +215,7 @@ def main() -> None:
         from app.models import Series
         from app.modules.video_rendering.block_world import long as stories
         from app.modules.video_rendering.jungle_band.episode import SHOW, add_concert, add_song
-        from app.modules.video_rendering.service import begin_render, execute_render
+        from app.modules.video_rendering.service import begin_render
 
         with get_session() as db:
             wanted = stories.SHOW if args.command == "block-story" else SHOW
@@ -230,7 +230,9 @@ def main() -> None:
                 added = add_song(db, channel, show, args.song, args.mix) if args.command == "jungle-song" else add_concert(db, channel, show, args.concert)
             episode = begin_render(db, added.script_id)
             made = str(episode.id)
-        execute_render(made)
+        from app.modules.work.runner import run_here
+
+        run_here("render", made)  # in this window, and visible in the Control room
         with get_session() as db:
             from app.models import Episode
 

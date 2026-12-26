@@ -81,7 +81,7 @@ def read_any_oauth_state(state: str) -> tuple[str, str]:
     return kind, channel_id
 
 
-def save_token(db, channel_id, credentials: Credentials) -> OAuthCredential:
+def save_token(db, channel_id, credentials: Credentials, *, by_owner: bool = False) -> OAuthCredential:
     row = db.scalars(
         select(OAuthCredential).where(
             OAuthCredential.channel_id == channel_id,
@@ -100,6 +100,8 @@ def save_token(db, channel_id, credentials: Credentials) -> OAuthCredential:
     row.token_expiry = expiry
     row.scopes = list(credentials.scopes or YOUTUBE_SCOPES)
     row.updated_at = utcnow()
+    if by_owner:
+        row.signed_in_at = utcnow()
     from app.modules.ops.alerts import YOUTUBE_AUTH, resolve_alerts
 
     resolve_alerts(db, kind=YOUTUBE_AUTH, channel_id=channel_id, commit=False)

@@ -9,7 +9,6 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from app.core.config import get_settings
 from app.core.tenant import bind_channel_id
 from app.core.errors import AppError
 from app.core.time import IST, iso, ist_day_start, utcnow
@@ -487,7 +486,7 @@ def _auto_produce(db, channel, settings, drafted: list[dict], *, llm="auto") -> 
         return [], []
     from app.modules.autopilot.fact_check import review_facts
     from app.modules.script_generation.service import approve_script
-    from app.modules.video_rendering.service import begin_render, enqueue_render, execute_render
+    from app.modules.video_rendering.service import begin_render, start_render
 
     started, held = [], []
     for item in drafted:
@@ -516,8 +515,7 @@ def _auto_produce(db, channel, settings, drafted: list[dict], *, llm="auto") -> 
             if exc.status_code == 429:
                 break
             continue
-        runner = execute_render if get_settings().run_jobs_inline else enqueue_render
-        runner(str(episode.id), iso(episode.render_started_at))
+        start_render(db, episode, by="schedule")
         started.append(str(episode.id))
     return started, held
 

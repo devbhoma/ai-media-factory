@@ -31,6 +31,16 @@ const NAV_GROUPS: Array<{ title: string | null; links: NavLink[] }> = [
   },
 ];
 
+// Only the administrator sees this one. Phones open it from Home, so the bar stays at five.
+const CONTROL_ROOM: NavLink = { href: "/control-room", label: "Control room" };
+
+const AdminContext = createContext(false);
+
+/** Is the signed-in user the administrator? */
+export function useIsAdmin() {
+  return useContext(AdminContext);
+}
+
 /** Phones: the five places as a bar at the bottom, always in reach. */
 function PhoneNav({ pathname, inboxCount }: { pathname: string; inboxCount: number | null }) {
   return (
@@ -302,6 +312,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [name, setName] = useState("Curiosity Desk");
+  const [admin, setAdmin] = useState(false);
   const [problem, setProblem] = useState("");
   const [attempt, setAttempt] = useState(0);
 
@@ -312,8 +323,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
     }
     let cancelled = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    api<{ username: string }>("/api/auth/me")
-      .then(() => api<{ name: string }>("/api/settings"))
+    api<{ is_admin?: boolean }>("/api/auth/me")
+      .then((me) => {
+        if (!cancelled) setAdmin(Boolean(me.is_admin));
+        return api<{ name: string }>("/api/settings");
+      })
       .then((settings) => {
         if (cancelled) return;
         setName(settings.name);
@@ -357,9 +371,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <WebSocketProvider>
-      <StudioFrame name={name}>
-        {children}
-      </StudioFrame>
+      <AdminContext.Provider value={admin}>
+        <StudioFrame name={name}>
+          {children}
+        </StudioFrame>
+      </AdminContext.Provider>
     </WebSocketProvider>
   );
 }
@@ -368,6 +384,7 @@ function StudioFrame({ name, children }: { name: string; children: React.ReactNo
   const pathname = usePathname();
   const router = useRouter();
   const badge = useInboxCount();
+  const admin = useIsAdmin();
 
   return (
     <InboxBadgeContext.Provider value={badge}>
@@ -387,7 +404,7 @@ function StudioFrame({ name, children }: { name: string; children: React.ReactNo
           </Link>
 
           {NAV_GROUPS.map((group) => (
-            <NavGroup key={group.title || "inbox"} title={group.title} links={group.links} pathname={pathname} inboxCount={badge.count} />
+            <NavGroup key={group.title || "inbox"} title={group.title} links={admin ? [...group.links, CONTROL_ROOM] : group.links} pathname={pathname} inboxCount={badge.count} />
           ))}
 
           <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0 lg:mt-auto lg:flex-col lg:items-stretch lg:pt-6">

@@ -36,6 +36,9 @@ class EventBus:
         self._subscriber_connected: bool = False
         self._stop_event: asyncio.Event | None = None
 
+        # Set in a worker process: hands events to the web server, which has the open pages.
+        self.relay = None
+
         self._sync_redis = None
         self._sync_redis_lock = threading.Lock()
 
@@ -213,6 +216,9 @@ class EventBus:
         return self._mode == "redis"
 
     def publish(self, event: RealtimeEvent) -> str:
+        if self.relay is not None:
+            self.relay(event)
+            return event.event_id
         settings = get_settings()
         if self._should_use_redis():
             try:

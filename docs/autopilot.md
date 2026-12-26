@@ -65,11 +65,11 @@ Hindi is the default for a new channel (`DEFAULT_CHANNEL_LANGUAGE=hi`). When a s
 
 ## Running it on the Mac mini (production)
 
-Set `RUN_JOBS_INLINE=false` in `.env`, then run these alongside the API and the dashboard:
+Keep `RUN_JOBS_INLINE=true` in `.env`, then run these alongside the API and the dashboard:
 
 ```bash
 make up        # Postgres + Redis
-make workers   # Celery: default queue, media queue (renders/uploads, one at a time) and beat
+make worker    # AI writing and renders one at a time, uploads, periodic jobs; watch it in the Control room
 ```
 
 Checks and recovery:

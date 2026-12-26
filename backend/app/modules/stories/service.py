@@ -230,6 +230,11 @@ def _expire_stale_runs(db, channel_id: uuid.UUID) -> None:
         StoryGenerationRun.status.in_(ACTIVE_RUN),
         StoryGenerationRun.updated_at < now - RUN_TIMEOUT,
     )).all())
+    from app.modules.work.queue import open_refs
+
+    if stale:  # waiting its turn, or paused, is not stuck
+        queued = open_refs(db, "story")
+        stale = [run_id for run_id in stale if str(run_id) not in queued]
     if not stale:
         return
     db.execute(
@@ -293,12 +298,12 @@ def queue_story_run(
 
 
 def start_story_run(db, topic_id: uuid.UUID, background, **kwargs) -> StoryGenerationRun:
-    from app.core.config import get_settings
+    from app.modules.work.queue import submit
 
     run, created = queue_story_run(db, topic_id, **kwargs)
     if created:
-        worker = execute_story_run if get_settings().run_jobs_inline else _submit_story_run
-        background.add_task(worker, str(run.id))
+        run_id = str(run.id)
+        submit(db, "story", run_id, background=background, celery=lambda: _submit_story_run(run_id))
     return run
 
 

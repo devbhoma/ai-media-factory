@@ -1,18 +1,15 @@
-"""Runs the Celery beat schedule inside the API process when there is no beat process.
+"""Which periodic jobs are due, read from the Celery beat table, so the schedule has one definition.
 
-Single-process mode (RUN_JOBS_INLINE=true) used to run no periodic job at all: no analytics, no
-autopilot, no sweeper. This loop reads the same beat table, so the schedule has one definition.
+The worker (app/modules/work/runner.py) turns due jobs into tasks of the queue.
 
 Safety:
 - A job is claimed in a row-locked transaction that moves last_run_at forward before it runs, so a
-  second API process or a --reload restart cannot start it again.
-- Jobs run one at a time in a worker thread, so the event loop stays responsive.
+  second process or a --reload restart cannot start it again.
 - A job left "running" by a killed process is retried after STALE_AFTER.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -67,8 +64,8 @@ def is_due(schedule: crontab, last_run_at: datetime, tz: ZoneInfo) -> bool:
     return bool(schedule.is_due(_local(last_run_at, tz)).is_due)
 
 
-def claim(db, name: str, schedule: crontab, tz: ZoneInfo, now: datetime | None = None) -> bool:
-    """True when this process should run the job now. Commits its claim before returning."""
+def claim(db, name: str, schedule: crontab, tz: ZoneInfo, now: datetime | None = None, *, status: str = "running") -> bool:
+    """True when this process should run (or queue) the job now. Commits its claim before returning."""
 
     moment = now or _clock()
     row = db.get(ScheduledJobRun, name, with_for_update=True, populate_existing=True)
@@ -83,12 +80,15 @@ def claim(db, name: str, schedule: crontab, tz: ZoneInfo, now: datetime | None =
     if row.status == "running" and row.started_at and as_utc(row.started_at) > moment - STALE_AFTER:
         db.rollback()
         return False
+    if row.paused:
+        db.rollback()
+        return False
     if not is_due(schedule, as_utc(row.last_run_at), tz):
         db.rollback()
         return False
     row.last_run_at = moment
     row.started_at = moment
-    row.status = "running"
+    row.status = status
     db.commit()
     return True
 
@@ -132,25 +132,3 @@ def run_due_jobs(session_factory, entries: dict, tasks: dict, tz: ZoneInfo) -> l
 
 def should_run(settings) -> bool:
     return settings.run_jobs_inline and settings.inline_scheduler and settings.app_env != "test"
-
-
-async def scheduler_loop(stop: asyncio.Event) -> None:
-    from app.core.db import get_session
-    from app.workers import tasks as task_module
-    from app.workers.celery_app import celery_app
-
-    entries = build_entries(celery_app.conf.beat_schedule, celery_app)
-    tasks = {}
-    for _name, (_schedule, task_name) in entries.items():
-        tasks[task_name] = getattr(task_module, task_name.rsplit(".", 1)[1])
-    tz = ZoneInfo(str(celery_app.conf.timezone))
-    logger.info("In-process scheduler running %d jobs: %s", len(entries), ", ".join(entries))
-    while not stop.is_set():
-        try:
-            await asyncio.to_thread(run_due_jobs, get_session, entries, tasks, tz)
-        except Exception:
-            logger.exception("Scheduler tick failed")
-        try:
-            await asyncio.wait_for(stop.wait(), timeout=TICK_SECONDS)
-        except asyncio.TimeoutError:
-            pass
