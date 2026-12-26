@@ -61,6 +61,9 @@ Hindi captions use a font that comes with macOS. On Linux install Noto Sans Deva
 
 ## Setup
 
+To move an existing studio with its shows and videos, or to invite people, see
+[docs/new-system-setup.md](docs/new-system-setup.md). For a first install, go on here.
+
 Allow time for the downloads. All commands start in the project folder.
 
 ### 1. Get the code
@@ -345,6 +348,7 @@ tools/vendor           local programs and models (not in git)
 
 ## More documents
 
+- [**Set up on another computer:** move the studio, new accounts, onboarding](docs/new-system-setup.md)
 - [Mac mini with an external drive](docs/mac-setup.md)
 - [Autopilot](docs/autopilot.md)
 - [Local AI: choices and test results](docs/local-ai-plan.md)
