@@ -1,167 +1,354 @@
 # AI Media Factory
 
-A local YouTube desk for one curiosity channel in English or Hindi. It researches topics, drafts Shorts, renders illustrated videos, and uploads only after you approve them.
+A YouTube studio that runs on your own Mac. You create **shows** with a fixed cast; the app finds ideas, writes
+stories and scripts, records voices, draws the videos, checks them, and uploads them to YouTube after you approve them.
+It works in Hindi and English, for Shorts and long videos.
 
-The first channel profile is general-audience curiosity entertainment: What If scenarios, strange facts, and short original funny situations. The database is shaped for more channels later. The screen operates one channel.
+Pictures, text and voices can all be made without paid services. Cloud models (Gemini, OpenAI, Azure Speech) are optional.
 
-## What runs where
+**Contents:** [Requirements](#requirements) · [Setup](#setup) · [Free local AI](#free-local-ai) ·
+[YouTube](#connect-youtube) · [First video](#first-video) · [Daily use](#daily-use) · [Settings](#settings-in-env) ·
+[Commands](#commands) · [Tests](#tests) · [Problems](#problems-and-fixes) · [Project layout](#project-layout) ·
+[More documents](#more-documents)
 
-- Postgres and Redis run in Docker.
-- FastAPI, the Next.js dashboard, Celery, FFmpeg, and local speech run on the machine.
-- Paid calls can include the writing model, the image provider, and Azure Speech when selected.
-- Scene-by-scene generative video APIs are not part of this version.
+## How it fits together
 
-## Daily operating model
+| Part | What it does | Where it runs |
+|---|---|---|
+| Portal (Next.js) | the screens you use | http://localhost:3000 |
+| API (FastAPI) | all the work; in development also the daily jobs | http://localhost:8000 |
+| Postgres 16 | shows, scripts, videos, schedule | Docker, port **5533** |
+| Redis 7 | live updates and the job queue | Docker, port 6379 |
+| Workers (Celery) | renders and daily jobs, for production use | on the Mac, optional |
+| Ollama | local text model | on the Mac, port 11434, optional |
+| `storage/` | videos, pictures, audio, backups | on disk, not in git |
 
-Turn on **Channel → Autopilot** and the desk runs the whole loop once a day: topics (from your series, or trend research), story ideas, scripts, a fact check, renders, and release. The **Inbox** (home page) lists only what needs you: videos to approve and schedule, scripts it could not approve, failures and alerts.
+## Requirements
 
-**Auto-publish** is a toggle:
-- **Off (default):** finished videos wait for one-tap **Approve & schedule**, which uses the next free publish slot.
-- **On:** videos that pass quality and fact checks are scheduled automatically.
+### Computer
 
-Per-run limits and a monthly budget keep spend predictable. See [docs/autopilot.md](docs/autopilot.md).
+| | Minimum | Recommended |
+|---|---|---|
+| Machine | any Mac or Linux PC, with cloud models | Mac with Apple chip (M1 or newer) |
+| Memory | 8 GB | 16 GB (needed for local pictures and text) |
+| Free disk | 10 GB | 50 GB with the local models and room for videos |
+
+Local pictures need an Apple chip. The app is developed and tested on a Mac mini M4 with 16 GB.
+
+### Programs
+
+| Program | Version | Needed for |
+|---|---|---|
+| Python | 3.12 | API and workers |
+| Node.js | 20 or newer | portal |
+| Docker (Docker Desktop or Colima) with Compose | current | Postgres and Redis |
+| FFmpeg and ffprobe | 7 or newer | every video |
+| Google Chrome | current | ब्लॉक वर्ल्ड and jungle band videos (used hidden) |
+| espeak-ng | any | optional, simplest offline voice |
+| Homebrew | current | only for `make mac-setup` |
+
+Hindi captions use a font that comes with macOS. On Linux install Noto Sans Devanagari.
+
+### Accounts and keys
+
+| Account | Needed? | Used for |
+|---|---|---|
+| Google Cloud project with a sign-in client | to publish | YouTube upload, statistics, Google Drive backup |
+| YouTube API key | optional | trend search |
+| Gemini API key | optional | cloud text and pictures, automatic picture check |
+| OpenAI API key | optional | cloud text and pictures |
+| Azure Speech key | optional | official neural voices |
 
 ## Setup
 
-That runs the following, from the backend directory:
+Allow time for the downloads. All commands start in the project folder.
+
+### 1. Get the code
 
 ```bash
-cd backend && ../.venv/bin/uvicorn app.main:app --reload --port 8000
-cd backend && ../.venv/bin/alembic upgrade head
-source .venv/bin/activate
-
+git clone <repository url> ai-media-factory
+cd ai-media-factory
 ```
 
-```bash
-cp .env.example .env
-# Set AUTH_SECRET and ENCRYPTION_KEY before anyone else can open the dashboard.
+### 2. Install
 
-docker compose up -d
-python3 -m venv .venv
+On a Mac with [Homebrew](https://brew.sh), install and start Docker, then:
+
+```bash
+make mac-setup
+```
+
+This installs Python 3.12, Node, FFmpeg and espeak-ng, creates `.venv`, installs all packages, and creates `.env`.
+
+By hand (Linux, or without Homebrew), once the programs above are installed:
+
+```bash
+python3.12 -m venv .venv
 .venv/bin/pip install -r backend/requirements.txt
-cd backend
-../.venv/bin/alembic upgrade head
-../.venv/bin/uvicorn app.main:app --reload --port 8000
+(cd frontend && npm install)
+cp .env.example .env
 ```
 
-In another terminal:
+### 3. Fill in `.env`
 
 ```bash
-cd frontend
-npm install
-npm run dev
+AUTH_SECRET=<output of: openssl rand -hex 32>
+ENCRYPTION_KEY=<another output of: openssl rand -hex 32>
+RUN_JOBS_INLINE=true
 ```
 
-Background workers and the daily schedule (research 06:00, autopilot at its run hour, analytics 20:00 IST):
+- Keep `ENCRYPTION_KEY` safe and never change it later: it locks the stored YouTube sign-in and API keys.
+- `RUN_JOBS_INLINE=true` lets the API do everything itself, the simplest way to start. See [Daily use](#daily-use).
+- `DATABASE_URL` must use port **5533**, as in `.env.example`.
+- `.env` holds secrets. It is ignored by git; never commit or share it.
+
+### 4. Start the database and create the tables
 
 ```bash
-make workers
+make up
+(cd backend && ../.venv/bin/alembic upgrade head)
 ```
 
-With `RUN_JOBS_INLINE=true`, the dashboard buttons run work in the API process, so you can use the desk before starting Celery. The API then also runs the daily schedule itself (analytics 20:00, autopilot, morning research for autopilot channels, cleanup and the stuck-work sweeper); set `INLINE_SCHEDULER=false` to turn that off. Admins can see each job's last run at `GET /api/admin/schedule`.
-
-Analytics needs two Google APIs enabled in the Google Cloud project of your YouTube sign-in: **YouTube Data API v3** (live views, likes, comments) and **YouTube Analytics API** (time viewed, retention; these arrive about two days late). If the second is off, the Inbox shows an alert. For daily use set `RUN_JOBS_INLINE=false` and run `make workers` (default queue, a one-at-a-time media queue for renders and uploads, and the beat scheduler). A restart then no longer kills a running render, and a sweeper recovers anything that stops.
-
-Create the administrator once, from `backend/` (it asks for a password):
+### 5. Create your administrator account (once)
 
 ```bash
-../.venv/bin/python -m app.cli create-admin --email you@example.com --name "Your Name" --phone +910000000000
+(cd backend && ../.venv/bin/python -m app.cli create-admin --email you@example.com --name "Your Name" --phone +910000000000)
 ```
 
-Open http://localhost:3000 and sign in with that email or phone number. Sign-up is invite-only: the administrator invites people from the **Account** page, and each person gets a separate workspace and enters their own AI keys.
+It asks for a password.
 
-Text generation uses `OPENAI_API_KEY` when it is set. If that key is empty and `GEMINI_API_KEY` is set, topic angles and scripts use Gemini instead. Scene art uses Gemini's image model when that plan allows images. If the image quota is closed, scenes are still illustrated rather than drawn as text cards.
+### 6. Start the app
 
-## Series, stories and the cast
+In two terminals:
 
-- **Channel → Series & cast.** A series is a recurring show (premise, lesson, search phrases) with a fixed cast.
-  *Suggest series* proposes original shows with characters; *New topics* writes episode ideas inside a series, using
-  what people search on YouTube. While any series is active, autopilot takes its topics from series instead of trend
-  research (`topic_source` in Autopilot settings).
-- **Cast = character bible.** Look, colours and voice are fixed: scripts can't change them and every render draws them
-  the same. *Draw reference picture* makes a picture of each character; image providers that accept references
-  (Gemini with image quota, OpenAI) use it to keep painted scenes consistent.
-- **Writing.** Stories use a stronger model (`GEMINI_STORY_MODEL`, default `gemini-3.5-flash`, falling back to
-  `GEMINI_MODEL` when busy) and know the series, the cast and what the animation can draw. A second, cheaper call
-  checks each story against a checklist (hook, places, lesson, kid safety, drawable, cast, originality); that score
-  ranks stories. Scripts are written in two steps: the words first, then the scene data from exactly those words
-  (`SCRIPT_TWO_STEP=false` returns to one step). Words in the wrong script (Latin letters in Hindi) are repaired, or the
-  draft is refused.
-- **Safety.** Other people's characters, franchises, games and brands (English and Hindi) are blocked in topics,
-  stories, cast and video checks; add your own in Settings. Made-for-kids channels also block unsuitable themes.
+```bash
+make backend     # API on port 8000
+```
 
-## Formats, storyboard and episodes
+```bash
+make frontend    # portal on port 3000
+```
 
-- **Storybook** format: each place is painted once by the image provider (no characters in it) and the cast is drawn on
-  top, so characters look identical in every video. Needs an image provider (Illustrated is free; it works without a
-  key but is slow and can't use reference pictures). Picture formats never fall back to text cards.
-- Every scene is cut into 2–3 second shots (wide, medium, close-up, reaction) following who speaks (`shot_pacing`,
-  `shot_seconds` in the render settings).
-- **Storyboard** on the script page shows every shot with its lines in seconds, before the full render, and lists
-  anything that can't be drawn. Storybook places painted for the storyboard are reused by the render.
-- **Episodes** shows the whole pipeline on one board; each card opens one episode with Idea, Story, Script and Video
-  tabs. The older list pages stay available from each column's *Full list*.
+Open http://localhost:3000 and sign in. To check the API, open http://localhost:8000/api/health: `database` and
+`redis` should be `true`.
 
-## Roadmap v2 tools
+Sign-up is by invitation: the administrator invites people on the **Account** page, and each person gets a separate
+workspace.
 
-See [docs/roadmap-v2.md](docs/roadmap-v2.md).
+## Free local AI
 
-- **Sprite sets.** Channel → Series & cast → *Make sprite set* paints 14 poses of a cast member from the reference
-  picture (needs Gemini image billing or an OpenAI key). Videos then draw that character from the painted poses.
-- **Picture check.** With a Gemini key, one frame per scene is checked against the script; results are on the
-  episode's Video tab. Storybook places that fail are repainted once.
-- **Variety.** Stories and series topics that mean the same as earlier ones (also across Hindi and English) are
-  skipped; recent story shapes are avoided.
-- **Long video.** *Long video* on a series card makes a 16:9 compilation of its finished Shorts, with chapters.
-- **Hero shots** (paid, off): `HERO_SHOTS=1` animates an early wordless scene with Gemini Omni.
-- **Maintenance.** `make backup` (also nightly), `make cleanup-report` (dry run; nothing is deleted without the
-  printed confirmation code), `make eval-render` / `python -m app.cli eval-compare` (test-set contact sheets and
-  ratings), `make audio-check` (music/sound licences; unlicensed audio holds auto-publish).
-- **Where viewers leave.** After each analytics collection, Insights shows the second where most viewers swipe
-  away (from YouTube's retention curves). The script writer keeps the first scene shorter than that.
-- **Music.** `make music` writes original background tracks (3 per mood) into `storage/music/<mood>/` and records
-  them as made by the app, so they need no outside licence. Add your own tracks next to them and record their
-  licence with `python -m app.cli audio-check --write-template`.
+Each part is optional and can be added later. Together they need about 16 GB on disk, and more while downloading.
 
-## Narration and preview
+### Voices
 
-In **Topics**, select **Generate topics** to run research on demand, or **Add topic** to enter your own idea. Accept a topic, then select **Draft script** in **Scripts** to queue it. Draft progress and retry actions are saved in the dashboard so you can return later.
+```bash
+make local-ai    # Kokoro voices and Whisper word timings
+make models      # Kokoro voice model, about 120 MB
+```
 
-Choose the script language and narrator in **Settings**. Hindi draft generation uses the configured writing model. In **Scripts**, edit each beat's spoken line, planned length, and overlay before approval. Rendering measures the recorded line for each beat, then builds the picture and downloadable subtitles on the same timeline.
+The **Hindi neural narrator** uses Microsoft's free online Edge voices, without an account. That service is unofficial
+and sometimes drops a line; the app then uses an offline voice and shows a warning on the video.
 
-For Azure Speech, set `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` in `.env`, restart the API and any worker, and choose **Azure Speech** in Settings. Set `AZURE_SPEECH_EN_VOICE` or `AZURE_SPEECH_HI_VOICE` to change the narrator. `AZURE_SPEECH_COST_PER_MILLION_CHARS` enables estimated cost tracking using your regional rate.
+### Text (stories and scripts)
 
-## Enhanced pipeline (beta)
+```bash
+make local-text                      # installs Ollama inside tools/vendor
+make ollama                          # keep this running in its own terminal
+make local-text MODEL=gemma4:12b     # in another terminal: downloads the model, 7.7 GB
+```
 
-Switch **Settings → Production pipeline** to **Enhanced** to turn on:
+### Pictures (Mac with Apple chip)
 
-- per-character voices for dialogue;
-- emotion-aware delivery (speaking styles, pace and pitch per line);
-- automatic speed-up when a Short runs past 60 seconds;
-- word-timed captions;
-- a mood-based music and sound-effects library;
-- a render cache, so unchanged voice lines, pictures and scenes are reused on re-render.
+FLUX.2 Klein 4B runs through mflux in its own Python environment:
 
-The **Classic** pipeline is unchanged and stays the default.
+```bash
+python3.12 -m venv tools/vendor/mflux-venv
+tools/vendor/mflux-venv/bin/pip install mflux==0.24.0
+tools/vendor/mflux-venv/bin/mflux-save --model flux2-klein-4b --quantize 4 --path tools/vendor/models/flux2-klein-4b-q4
+```
 
-Free local voices: `make local-ai && make models` (Kokoro). For running on a Mac mini with an external SSD,
-see [docs/mac-setup.md](docs/mac-setup.md).
+The last command downloads the full model (about 16 GB) and saves a small 4.3 GB copy, which the app uses. Making a
+picture needs about 6 GB of free memory, so close large apps before drawing picture videos.
 
-## Machine tools
+### Switch it on in the portal
 
-- FFmpeg and ffprobe on `PATH`, or `FFMPEG_BIN` / `FFPROBE_BIN`.
-- Local speech: `espeak-ng`, or Piper via `PIPER_BIN` and `PIPER_MODEL`.
-- Optional royalty-free music file at `storage/music/bed.mp3` or `MUSIC_BED_PATH`. The renderer still finishes without it.
-- macOS: `brew install ffmpeg espeak-ng`.
+In **Settings**:
 
-## YouTube
+- **Image provider:** *This Mac only (free)*
+- **AI models:** choose the local model for each task, then press *Test the local model*
+- **Narrator:** *Hindi neural narrator*, or *Kokoro (local, free)*
+- **Production pipeline:** *Enhanced*, for character voices, word captions, music and faster repeat renders
 
-- `YOUTUBE_API_KEY` is used for public search. `search.list` costs 100 quota units, so the collector caps keywords and results.
-- Upload and analytics use OAuth. Create a desktop/web client and set `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, and `YOUTUBE_REDIRECT_URI` (`http://localhost:8000/api/youtube/oauth/callback` for local use).
-- Connect the account from Settings. Uploads use a resumable request and will not upload the same episode twice.
+Scripts written by the local model always wait for you to read them.
+
+## Connect YouTube
+
+1. In [Google Cloud Console](https://console.cloud.google.com), create a project and enable **YouTube Data API v3**
+   and **YouTube Analytics API**. Also enable **Google Drive API** if you want video backups.
+2. Set up the OAuth consent screen and add your Google account as a test user.
+3. Create an OAuth client of type **Web application** with this redirect address:
+   `http://localhost:8000/api/youtube/oauth/callback`
+4. Put the values in `.env` and restart the API:
+   ```bash
+   YOUTUBE_CLIENT_ID=
+   YOUTUBE_CLIENT_SECRET=
+   YOUTUBE_REDIRECT_URI=http://localhost:8000/api/youtube/oauth/callback
+   YOUTUBE_API_KEY=          # optional, for trend search
+   ```
+5. In the portal, open **Settings** and press **Connect YouTube**.
+
+Good to know:
+
+- While the Google app is in "Testing", the sign-in ends after 7 days and must be renewed in Settings.
+- Google may keep uploads from unverified projects private until the project passes its API audit.
+- YouTube also limits uploads per account and day. Refused uploads are tried again automatically.
+- Each workspace publishes to one YouTube channel.
+
+## First video
+
+1. **Shows:** create a show and its cast. Looks and voices stay the same in every episode.
+2. Add ideas to the show, or let the app suggest them.
+3. Open an idea and go through story and script. Read the script and approve it.
+4. Render. The finished video is checked for length, sound and picture faults.
+5. **Inbox:** watch the video, then press **Approve & schedule**.
+
+The automatic checks do not catch every wrong picture, so watch each video before you publish it.
+
+## Daily use
+
+The menu has five areas: **Home**, **Shows**, **Inbox** (everything that needs you), **Publishing** (calendar and
+statistics) and **Settings** (including Autopilot).
+
+**Autopilot** can run the chain once a day: ideas, stories, scripts, rendering, and publishing if you allow it. It is
+off until you turn it on. Details: [docs/autopilot.md](docs/autopilot.md).
+
+### Two ways to run it
+
+| | Simple | Production |
+|---|---|---|
+| `.env` | `RUN_JOBS_INLINE=true` | `RUN_JOBS_INLINE=false` |
+| Start | `make backend`, `make frontend` | the same, plus `make workers` |
+| If the API restarts | running renders stop | renders go on |
+
+With local text, `make ollama` must also be running.
+
+### Automatic jobs (India time)
+
+| Time | Job |
+|---|---|
+| 02:50 | database backup into `storage/backups` |
+| 03:10 – 03:45 | Drive backup, clean-up |
+| 06:00 | trend research |
+| your run hour | Autopilot, if it is on |
+| 20:00 | statistics |
+
+**The Mac must be awake.** Nothing is made or uploaded while it sleeps. Videos already scheduled on YouTube still go
+out. To keep it awake while the API runs:
+
+```bash
+caffeinate -i make backend
+```
+
+## Settings in `.env`
+
+[.env.example](.env.example) lists the usual settings with explanations; all of them, with defaults, are in
+[backend/app/core/config.py](backend/app/core/config.py). The most used:
+
+| Name | Meaning |
+|---|---|
+| `DATABASE_URL`, `REDIS_URL` | connections; the defaults fit `docker-compose.yml` |
+| `AUTH_SECRET`, `ENCRYPTION_KEY` | sign-in and encryption secrets |
+| `RUN_JOBS_INLINE` | `true` simple, `false` with workers |
+| `STORAGE_ROOT` | where videos are kept (empty: `storage/`) |
+| `STORAGE_VOLUME` | name of an external drive that must be connected |
+| `MODELS_DIR` | voice and Whisper models (empty: `storage/models`) |
+| `GEMINI_API_KEY`, `OPENAI_API_KEY` | optional cloud models |
+| `AZURE_SPEECH_KEY`, `AZURE_SPEECH_REGION` | optional Azure voices |
+| `LOCAL_LLM_MODEL` | local text model (default `gemma4:12b`) |
+| `FFMPEG_BIN`, `FFPROBE_BIN` | only when FFmpeg is not on the `PATH` |
+
+Restart the API and any workers after a change.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `make up` | start Postgres and Redis |
+| `make backend` / `make frontend` | start the API / the portal |
+| `make workers` | start all background workers and the daily schedule |
+| `make ollama` | start the local text model |
+| `make test` | run the tests |
+| `make backup` | back up the database now |
+| `make cleanup` | delete old temporary files and unused cache |
+| `make storage-check` | show whether storage is ready and the free space |
+| `make music` | make original background music |
+| `make audio-check` | list music and sounds without a recorded licence |
+
+Special videos, from the `backend/` folder:
+
+```bash
+../.venv/bin/python -m app.cli block-story <name>      # long block-world story
+../.venv/bin/python -m app.cli jungle-song <name>      # jungle band song
+../.venv/bin/python -m app.cli jungle-concert <name>   # long jungle band concert
+```
+
+These need their shows in the portal first. The names are the files in `block_world/stories`, `jungle_band/songs` and
+`jungle_band/concerts` under `backend/app/modules/video_rendering/`.
+
+### Update to a new version
+
+```bash
+make backup
+git pull
+.venv/bin/pip install -r backend/requirements.txt
+(cd frontend && npm install)
+(cd backend && ../.venv/bin/alembic upgrade head)
+```
+
+Then restart the API, the portal and any workers.
 
 ## Tests
 
 ```bash
-cd backend && ../.venv/bin/pytest
+make test
 ```
+
+The tests use their own temporary database and do not touch your data.
+
+## Problems and fixes
+
+| Problem | Fix |
+|---|---|
+| API cannot reach the database | run `make up`; check that `DATABASE_URL` uses port 5533 |
+| "relation does not exist" | run `alembic upgrade head` (setup step 4) |
+| Renders never start | with `RUN_JOBS_INLINE=false`, `make workers` must be running |
+| Local text model is not found | start `make ollama`; check that the model was downloaded |
+| Picture videos are very slow or fail | close other apps; about 6 GB of memory must be free |
+| "Block-world videos need Google Chrome" | install Google Chrome |
+| YouTube sign-in expired | **Settings → Reconnect YouTube** |
+| "Render paused: the storage drive … is not mounted" | connect the external drive and render again |
+| Portal breaks after `npm run build` | do not build while `make frontend` runs; restart it |
+
+## Project layout
+
+```
+backend/app/api        web addresses of the API
+backend/app/modules    the work: stories, scripts, voices, pictures, video, publishing, autopilot
+backend/app/workers    background jobs and the daily schedule
+backend/alembic        database changes
+backend/tests          tests
+frontend/src           the portal
+docs                   plans and guides
+storage                videos, audio, backups (not in git)
+tools/vendor           local programs and models (not in git)
+```
+
+## More documents
+
+- [Mac mini with an external drive](docs/mac-setup.md)
+- [Autopilot](docs/autopilot.md)
+- [Local AI: choices and test results](docs/local-ai-plan.md)
+- [Shows in the portal](docs/ux-shows-plan.md)
+- [Video templates](docs/video-templates-plan.md)
+- [Block-world show](docs/block-world-plan.md) and [jungle band show](docs/jungle-band-plan.md)
+- [January 2027 plan](docs/january-2027-plan.md)
