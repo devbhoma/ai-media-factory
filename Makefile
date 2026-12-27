@@ -1,4 +1,4 @@
-.PHONY: worker-celery ollama local-text up backend worker worker-media beat workers frontend test mac-setup local-ai models storage-check cleanup backup cleanup-report eval-render audio-check music
+.PHONY: autostart autostart-off worker-celery ollama local-text up backend worker worker-media beat workers frontend test mac-setup local-ai models storage-check cleanup backup cleanup-report eval-render audio-check music
 
 up:
 	docker compose up -d
@@ -28,6 +28,14 @@ workers:
 
 frontend:
 	cd frontend && npm run dev
+
+# macOS: start the AI, the backend and the portal at every login, start them again when they stop, and keep the Mac
+# awake. Logs: ~/Library/Logs/ai-media-factory. `make autostart-off` takes it away.
+autostart:
+	bash scripts/autostart-install.sh on
+
+autostart-off:
+	bash scripts/autostart-install.sh off
 
 test:
 	cd backend && ../.venv/bin/pytest

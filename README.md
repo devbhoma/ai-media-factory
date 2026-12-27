@@ -262,6 +262,15 @@ out. While a video, script or upload is being made, the app keeps the Mac awake 
 caffeinate -i make backend
 ```
 
+### Start by itself (macOS)
+
+`make autostart` starts the AI, the backend and the portal at every login, starts each again when it stops, and keeps the
+Mac awake. A copy that already runs in a terminal is left alone and replaced only after it ends. `make autostart-off`
+takes it away. Logs are in `~/Library/Logs/ai-media-factory`. To stop the backend for good, switch autostart off first.
+
+It needs a login: after a restart, an update or a power cut a Mac with FileVault waits for your password, and until then
+nothing is made. The database must start by itself too (Colima or Docker Desktop at login).
+
 ## Settings in `.env`
 
 [.env.example](.env.example) lists the usual settings with explanations; all of them, with defaults, are in
