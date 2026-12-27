@@ -428,6 +428,7 @@ PERIODIC = {
     "published-asset-retention": ("Clean files of published videos", "light", ""),
     "daily-research": ("Morning topic research", "heavy", ""),
     "content-automation": ("Autopilot check", "heavy", ""),
+    "make-by-schedule": ("Make videos by schedule", "light", "No new video is started for the coming publish times."),
     "keep-ideas-ready": ("Keep ideas ready for each show", "heavy", ""),
 }
 

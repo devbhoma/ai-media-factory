@@ -91,6 +91,13 @@ def show_of(db, episode: Episode):
     return db.get(Series, topic.series_id) if topic is not None and topic.series_id else None
 
 
+def made_by_schedule(db, episode: Episode) -> bool:
+    from app.models import TopicIdea
+
+    topic = db.get(TopicIdea, episode.topic_id) if episode.topic_id else None
+    return bool(topic is not None and (topic.automation or {}).get("slot"))
+
+
 def hold_reasons(db, channel: Channel, episode: Episode) -> list[str]:
     """Why autopilot would NOT publish this video on its own (empty list = it would)."""
 
@@ -100,6 +107,8 @@ def hold_reasons(db, channel: Channel, episode: Episode) -> list[str]:
         reasons.append("Autopilot is off")
     if not settings.auto_publish:
         reasons.append("Auto-publish is off: videos wait for your approval")
+    if made_by_schedule(db, episode):
+        reasons.append("Made by the schedule: you check the video and book it")
     if episode.state != "qc_passed":
         reasons.append(f"Video is {episode.state.replace('_', ' ')}")
     report = episode.qc_report or {}

@@ -1,16 +1,18 @@
 """One user must never see or change another user's data."""
 
 import uuid
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import func, select, text, update
 
 from app.core.errors import AppError
 from app.core.tenant import ai_settings, bind_channel, unbind
+from app.core.time import utcnow
 from app.models import (
     Character,
     Series,
-    AutomationRun, Category, Channel, ContentTemplate, Episode, OAuthCredential, PublishingJob, Script,
+    AutomationRun, Category, Channel, ContentTemplate, Episode, OAuthCredential, ProductionSlot, PublishingJob, Script,
     Story, SystemAlert, TopicIdea, TrendSnapshot, User, WorkTask,
 )
 from app.modules.channels.service import current_channel, seed_if_needed
@@ -19,7 +21,7 @@ from tests.conftest import login
 
 # A second account with one record of every addressable kind.
 PARAMS = ("topic_id", "script_id", "episode_id", "story_id", "category_id", "template_id", "snapshot_id", "alert_id", "run_id",
-          "series_id", "character_id", "task_id")
+          "series_id", "character_id", "task_id", "slot_id")
 SECRET = "OTHER-USERS-PRIVATE-TEXT"
 
 
@@ -61,9 +63,11 @@ def _seed_private_records(db, email):
     task = WorkTask(channel_id=channel.id, series_id=series.id, kind="render", lane="heavy", subject=f"episode:{episode.id}",
                     ref_id=str(episode.id), title=SECRET, status="failed", error=SECRET, log=SECRET,
                     progress={"label": "Rendering", "detail": SECRET}, history=[{"at": "2026-12-26T00:00:00+00:00", "text": SECRET}])
-    db.add(task)
+    slot = ProductionSlot(channel_id=channel.id, series_id=series.id, topic_id=topic.id, status="stuck", note=SECRET,
+                          publish_at=utcnow() + timedelta(days=1))
+    db.add_all([task, slot])
     db.commit()
-    return dict(zip(PARAMS, (str(x.id) for x in (topic, script, episode, story, category, template, snapshot, alert, run, series, character, task))))
+    return dict(zip(PARAMS, (str(x.id) for x in (topic, script, episode, story, category, template, snapshot, alert, run, series, character, task, slot))))
 
 
 @pytest.fixture

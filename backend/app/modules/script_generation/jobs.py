@@ -170,12 +170,12 @@ def start_draft(
     return run
 
 
-def submit_draft(db, run: ScriptDraftRun, background=None) -> None:
+def submit_draft(db, run: ScriptDraftRun, background=None, by: str = "you") -> None:
     from app.modules.work.queue import submit
 
     run_id = str(run.id)
     submit(db, "script", run_id, {"link": f"/stories/{run.story_id}" if run.story_id else f"/topics/{run.topic_id}"},
-           background=background, celery=lambda: _submit_draft(run_id))
+           background=background, by=by, celery=lambda: _submit_draft(run_id))
 
 
 def _submit_draft(run_id: str) -> None:

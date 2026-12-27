@@ -67,6 +67,7 @@ def older_failures(db, user: User) -> list[dict]:
 
 
 def overview(db, user: User) -> dict:
+    from app.modules.control_room.planner import stuck
     from app.modules.autopilot.inbox import build_inbox
     from app.modules.channels.service import current_channel
 
@@ -87,7 +88,7 @@ def overview(db, user: User) -> dict:
     return {
         "at": iso(utcnow()), "mode": queue.queue_mode(), "paused": queue.all_paused(db),
         "counts": {"running": counted.get("running", 0), "waiting": counted.get("waiting", 0), "paused": counted.get("paused", 0),
-                   "needs_you": max(0, inbox["needs_me"] - inbox["failures"]), "failed": counted.get("failed", 0) + len(older)},
+                   "needs_you": max(0, inbox["needs_me"] - inbox["failures"]) + stuck(db, current_channel(db)), "failed": counted.get("failed", 0) + len(older)},
         "tasks": [*active, *failed, *done], "older": older, "workers": workers(db),
     }
 

@@ -84,6 +84,7 @@ export type Plan = {
   rule?: string;
   check_script: boolean;
   check_video: boolean;
+  make: boolean;
   source?: "joined" | "prepared";
 };
 export type Format = "short" | "long";
@@ -120,9 +121,22 @@ export type ScheduleView = {
 };
 export type Effect = { shorts_a_week: number; long_a_week: number; minutes_a_week: number; clashes: Clash[] };
 
+export type SlotAction = "retry" | "another" | "skip" | "use";
+/** The video that is being made for a coming publish time. */
+export type SlotWork = {
+  id: string;
+  status: "making" | "yours" | "ready" | "stuck" | "booked" | "skipped" | "missed";
+  note: string;
+  steps_done: number;
+  title: string | null;
+  topic_id: string | null;
+  href: string;
+  actions: SlotAction[];
+};
+
 export type ProductionView = {
   steps: string[];
-  slots: Array<PlannedSlot & { show: { id: string; name: string } }>;
+  slots: Array<PlannedSlot & { show: { id: string; name: string }; makes_itself: boolean; work: SlotWork | null }>;
   making: Array<{ id: string; title: string; show: string | null; steps_done: number; stage: string; stage_label: string; needs_you: boolean; href: string }>;
   booked: number;
   empty: number;
@@ -136,6 +150,7 @@ export const getOverview = () => api<Overview>("/api/control-room");
 export const getSystem = () => api<SystemInfo>("/api/control-room/system");
 export const getSchedule = () => api<ScheduleView>("/api/control-room/schedule");
 export const getProduction = () => api<ProductionView>("/api/control-room/production");
+export const actOnSlot = (id: string, action: SlotAction) => post<ProductionView>(`/production/${id}/${action}`);
 export const getTask = (id: string) => api<TaskDetail>(`/api/control-room/tasks/${id}`);
 export const actOnTask = (id: string, action: TaskAction) => post<{ task: TaskDetail | null }>(`/tasks/${id}/${action}`);
 export const setPaused = (paused: boolean) => post<{ paused: boolean }>(paused ? "/pause-all" : "/resume-all");

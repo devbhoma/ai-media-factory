@@ -9,7 +9,7 @@ from app.api.deps import get_db, require_admin
 from app.core.errors import AppError
 from app.models import User
 from app.modules.channels.service import current_channel
-from app.modules.control_room import schedules, service
+from app.modules.control_room import planner, schedules, service
 from app.modules.work import queue
 
 router = APIRouter(prefix="/control-room")
@@ -28,6 +28,14 @@ def get_system(db=Depends(get_db), admin: User = Depends(require_admin)):
 @router.get("/production")
 def get_production(db=Depends(get_db), _admin: User = Depends(require_admin)):
     return schedules.production_view(db, current_channel(db))
+
+
+@router.post("/production/{slot_id}/{action}")
+def post_slot(slot_id: uuid.UUID, action: str, db=Depends(get_db), admin: User = Depends(require_admin)):
+    channel = current_channel(db)
+    title = planner.act(db, channel, slot_id, action)
+    queue.log_action(db, admin, f"slot {action}", title)
+    return schedules.production_view(db, channel)
 
 
 # ---------------------------------------------------------------- tasks
@@ -78,6 +86,7 @@ class Plan(BaseModel):
     times: list[str] = Field(default_factory=list, max_length=4)
     check_script: bool = True
     check_video: bool = True
+    make: bool = False
     source: str | None = None
 
 
@@ -118,6 +127,7 @@ def post_preview(series_id: uuid.UUID, body: ScheduleBody, db=Depends(get_db), _
 def put_schedule(series_id: uuid.UUID, body: ScheduleBody, db=Depends(get_db), admin: User = Depends(require_admin)):
     channel = current_channel(db)
     series = schedules.save(db, channel, schedules.show(db, channel, series_id), body.model_dump())
+    planner.fill(db, channel)  # a switch that was just turned on starts now, not in five minutes
     queue.log_action(db, admin, "schedule", series.name, "; ".join(
         f"{fmt}: {schedules.plan_out(series, fmt)['rule']}" for fmt in schedules.FORMATS))
     return schedules.schedule_view(db, channel)

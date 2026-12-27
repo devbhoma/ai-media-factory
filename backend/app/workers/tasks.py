@@ -279,6 +279,23 @@ def keep_ideas_ready_task() -> dict:
         db.close()
 
 
+@celery_app.task(name="app.workers.tasks.make_by_schedule_task")
+def make_by_schedule_task() -> dict:
+    """Start and continue the videos for the coming publish times (see control_room/planner.py). Never publishes."""
+    from app.modules.control_room.planner import fill
+
+    init_engine()
+    done = {}
+    with get_session() as db:
+        ids = list(db.scalars(select(Channel.id)))
+    for channel_id in ids:
+        with get_session() as db:
+            channel = bind_channel_id(db, channel_id)
+            if channel is not None:
+                done[str(channel_id)] = fill(db, channel)
+    return done
+
+
 @celery_app.task(name="app.workers.tasks.backup_database_task")
 def backup_database_task() -> dict:
     from app.modules.ops.backup import backup_database

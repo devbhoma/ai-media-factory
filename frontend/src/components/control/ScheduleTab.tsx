@@ -31,7 +31,7 @@ export function ScheduleTab() {
       {error ? <Banner tone="bad">{error}</Banner> : null}
       <p className="text-sm text-muted">
         {totals.shorts_a_week} Shorts{totals.long_a_week ? ` and ${totals.long_a_week} long` : ""} a week, about {minuteText(totals.minutes_a_week)} of work for this Mac.
-        These are publish times (India time). For now you start each video yourself; making them by schedule comes with the next step.
+        These are publish times (India time). A show that makes its videos by itself starts them 3 days before. Nothing goes to YouTube until you book it.
       </p>
       {view.clashes.map((clash) => <ClashNote key={`${clash.a.id}${clash.a.format}${clash.b.id}${clash.b.format}`} clash={clash} onDone={load} />)}
       <ul className="desk-card divide-y divide-line">
@@ -41,7 +41,7 @@ export function ScheduleTab() {
               <div className="min-w-0 flex-1 basis-56">
                 <Link href={`/shows/${show.id}`} className="font-medium hover:underline">{show.name}</Link>
                 <p className="text-xs text-muted">Shorts: {show.short.on ? show.short.rule : "off"} · Long: {show.long.on ? show.long.rule : "off"}</p>
-                <p className="text-xs text-muted">{checksText(show.short)}{show.spare ? ` · ${show.spare} finished, not booked` : ""}</p>
+                <p className="text-xs text-muted">{show.short.on && show.short.make ? `Makes its Shorts by itself · ${checksText(show.short)}` : "You start each video"}{show.spare ? ` · ${show.spare} finished, not booked` : ""}</p>
               </div>
               <Week slots={show.week} />
               <GhostButton type="button" className="!px-3 !py-1 !text-xs" aria-expanded={editing === show.id} aria-label={`Change the schedule of ${show.name}`} onClick={() => setEditing(editing === show.id ? null : show.id)}>
@@ -61,10 +61,8 @@ export function ScheduleTab() {
 }
 
 function checksText(plan: Plan): string {
-  if (plan.check_script && plan.check_video) return "You check the script and the video";
-  if (plan.check_script) return "You check the script only";
-  if (plan.check_video) return "You check the video only";
-  return "Fully automatic";
+  // Until videos can publish themselves, every finished video waits for the owner.
+  return plan.check_script ? "you check the script and the video" : "you check the video";
 }
 
 function Dot({ booked = false }: { booked?: boolean }) {
@@ -212,8 +210,15 @@ function PlanFields({ format, plan, show, change }: { format: Format; plan: Plan
             {plan.source === "joined" ? <span className="mt-1 block text-xs text-muted">{show.joinable} finished Shorts to join; at least {show.join_needs} are needed.</span> : null}
           </label>
         ) : null}
+        {format === "short" ? (
+          <div>
+            <label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" disabled={!plan.on || Boolean(show.note)} checked={plan.make && !show.note} onChange={(event) => change({ make: event.target.checked })} /> Make the videos by itself</label>
+            <p className="ml-6 text-xs text-muted">Starts 3 days before each time, one video per time.</p>
+          </div>
+        ) : <p className="text-xs text-muted">Long videos are not made by themselves yet. These days are only saved.</p>}
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!plan.on} checked={plan.check_script} onChange={(event) => change({ check_script: event.target.checked })} /> I check the script</label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!plan.on} checked={plan.check_video} onChange={(event) => change({ check_video: event.target.checked })} /> I check the video</label>
+        {plan.on && !plan.check_video ? <p className="ml-6 text-xs text-muted">Publishing by itself comes later. Until then finished videos still wait for you.</p> : null}
         {format === "short" && show.note ? <p className="text-xs text-warn">{show.note}</p> : null}
       </div>
     </fieldset>

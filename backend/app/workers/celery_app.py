@@ -71,6 +71,10 @@ celery_app.conf.update(
             "task": "app.workers.tasks.sync_publish_status_task",
             "schedule": crontab(minute=50),
         },
+        "make-by-schedule": {
+            "task": "app.workers.tasks.make_by_schedule_task",
+            "schedule": crontab(minute="2-59/5"),
+        },
         "keep-ideas-ready": {
             "task": "app.workers.tasks.keep_ideas_ready_task",
             "schedule": crontab(minute="*/20"),

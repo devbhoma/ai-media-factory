@@ -335,7 +335,7 @@ export default function ScriptEditorPage() {
         router.push(`/production/${row.episode_id}`);
         return;
       }
-      setMessage(render ? "Script approved. Rendering started." : "Script approved! Ready to render.");
+      setMessage(render || row.episode_state === "rendering" ? "Script approved. Rendering started." : "Script approved! Ready to render.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Approval failed");
     } finally {

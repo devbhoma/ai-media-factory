@@ -52,6 +52,10 @@ def _flow(topic: TopicIdea) -> dict:
     return {"pick_story": auto.get("pick_story") or "me", "after_script": auto.get("after_script") or "review"}
 
 
+def started_by(topic: TopicIdea) -> str:
+    return "schedule" if (topic.automation or {}).get("slot") else "you"
+
+
 def story_guidance(title: str, description: str, extra: str) -> str:
     """What the story writer is told: with a description the owner already chose the story, so it must be that one."""
 
@@ -141,7 +145,11 @@ def after_stories(db, run: StoryGenerationRun | None) -> None:
                 return  # a daily limit: the owner picks later
             continue
         if created:
-            submit_draft(db, draft)
+            submit_draft(db, draft, by=started_by(topic))
+        if topic.automation.get("slot"):  # nobody chooses between these: the ones left over would only wait in the Inbox
+            for story in stories:
+                if story is not None and story.id != best.id and story.status == "draft":
+                    change_status(db, story.id, "archive")
         return
 
 
@@ -184,7 +192,7 @@ def after_script(db, script: Script | None) -> None:
         script.payload = {**(script.payload or {}), "new_video_hold": [exc.message]}
         db.commit()
         return
-    start_render(db, episode)
+    start_render(db, episode, by=started_by(topic))
 
 
 def _story_card(story: Story) -> dict:

@@ -108,7 +108,9 @@ def add(db, kind: str, ref_id: str, payload: dict | None = None, by: str = "you"
         db.execute(delete(WorkTask).where(WorkTask.subject == subject, WorkTask.status.in_(("failed", "stopped"))))
         channel = channel_of(db, ref_id, kind)
         about = handler.describe(db, ref_id, payload)
-        task = WorkTask(kind=kind, lane=lane, subject=subject, ref_id=ref_id, payload=payload, priority=handler.priority,
+        task = WorkTask(kind=kind, lane=lane, subject=subject, ref_id=ref_id, payload=payload, 
+                        # What you start yourself goes before what the schedule starts.
+                        priority=handler.priority - (5 if by == "schedule" and kind != "periodic" else 0),
                         channel_id=channel.id if channel else None, series_id=about["series_id"], title=about["title"] or "",
                         status="waiting", progress={}, history=[])
         note(task, "Added by the schedule" if by == "schedule" else "Added")

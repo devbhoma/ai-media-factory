@@ -29,7 +29,7 @@ WEEK = 7 * 24 * 60
 def _options(series: Series, fmt: str) -> dict:
     saved = (series.automation or {}).get(fmt) or {}
     return {"check_script": saved.get("check_script", True), "check_video": saved.get("check_video", True),
-            "kept": saved.get("kept"), "source": saved.get("source", "joined")}
+            "make": bool(saved.get("make")), "kept": saved.get("kept"), "source": saved.get("source", "joined")}
 
 
 def _schedule(series: Series, fmt: str) -> dict | None:
@@ -40,7 +40,7 @@ def plan_out(series: Series, fmt: str) -> dict:
     options, schedule = _options(series, fmt), _schedule(series, fmt)
     shown = schedule or options["kept"] or {"days": [], "times": []}
     out = {"on": bool(schedule), "days": shown["days"], "times": shown["times"], "rule": describe(schedule) if schedule else "Off",
-           "check_script": options["check_script"], "check_video": options["check_video"]}
+           "check_script": options["check_script"], "check_video": options["check_video"], "make": options["make"]}
     if fmt == "long":
         out["source"] = options["source"]
     return out
@@ -53,8 +53,14 @@ def _normal(value: dict | None) -> dict:
         raise AppError("Pick at least one day and one time, or switch the schedule off", 422)
     if value.get("source") not in (None, *SOURCES):
         raise AppError("Long videos are joined from Shorts or made from a prepared story", 422)
-    return {"on": bool(value.get("on")), "schedule": schedule, "check_script": bool(value.get("check_script", True)),
+    return {"on": bool(value.get("on")), "schedule": schedule, "make": bool(value.get("make")), "check_script": bool(value.get("check_script", True)),
             "check_video": bool(value.get("check_video", True)), "source": value.get("source") or "joined"}
+
+
+def makes_itself(series: Series) -> bool:
+    """The owner switched on that this show's Shorts are made for its publish times. Long videos: not yet."""
+
+    return series.status == "active" and bool(series.schedule) and _options(series, "short")["make"] and not not_from_form(series)
 
 
 def show(db, channel: Channel, series_id: uuid.UUID) -> Series:
@@ -147,6 +153,8 @@ def effect(db, channel: Channel, series: Series, body: dict) -> dict:
 
 def save(db, channel: Channel, series: Series, body: dict) -> Series:
     automation = dict(series.automation or {})
+    if (body.get("short") or {}).get("make") and not_from_form(series):
+        raise AppError(not_from_form(series), 422)
     for fmt in FORMATS:
         if body.get(fmt) is None:
             continue
@@ -157,7 +165,7 @@ def save(db, channel: Channel, series: Series, body: dict) -> Series:
         else:
             series.long_schedule = live
         automation[fmt] = {"check_script": plan["check_script"], "check_video": plan["check_video"], "source": plan["source"],
-                           "kept": plan["schedule"]}
+                           "make": plan["make"], "kept": plan["schedule"]}
     series.automation = automation
     db.commit()
     return series
@@ -240,14 +248,20 @@ _STAGE = {"story_review": 1, "not_scripted": 2, "scripting": 2, "script_failed":
 def production_view(db, channel: Channel, days: int = 14) -> dict:
     """The next slots of every show, and every video that is being made."""
 
+    from datetime import datetime
+
+    from app.modules.control_room.planner import slots_out
     from app.modules.episodes.board import build_board
 
-    slots = []
+    slots, work = [], slots_out(db, channel)
     for series in active_shows(db, channel):
         for slot in _slots(db, channel, series, days):
             if slot["booked"] and slot["other_show"]:
                 continue  # listed with the show that has it
-            slots.append({**slot, "show": {"id": str(series.id), "name": series.name}})
+            at = as_utc(datetime.fromisoformat(slot["at"]))
+            slots.append({**slot, "show": {"id": str(series.id), "name": series.name},
+                          "makes_itself": slot["format"] == "short" and makes_itself(series),
+                          "work": None if slot["booked"] or slot["format"] != "short" else work.get((str(series.id), at))})
     slots.sort(key=lambda slot: slot["at"])
     board = build_board(db)
     in_line = dict(db.execute(select(WorkTask.ref_id, WorkTask.status).where(

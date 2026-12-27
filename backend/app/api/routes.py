@@ -489,6 +489,10 @@ def post_approve(
     if body.render:
         episode = begin_render(db, script.id)
         start_render(db, episode, background=background)
+    else:
+        from app.modules.control_room.planner import after_approval
+
+        after_approval(db, script, background)
     episode = episodes_by_script(db, [script.id]).get(script.id)
     return script_out(script, episode)
 

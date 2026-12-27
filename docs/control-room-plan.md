@@ -1,11 +1,18 @@
 # Control room: one page for schedules, production and background work
 
-Status, 26 Dec 2026: **steps 1 and 2 are built.** Steps 3 (make videos by schedule) and 4 (publish by themselves,
-long videos) are not. Until then the "I check" switches and the long-video days are saved but start nothing.
+Status, 27 Dec 2026: **steps 1, 2 and 3 are built.** Step 4 (publish by themselves, long videos, spare videos) is not.
+Until then "I check the video" always applies and the long-video days are saved but start nothing.
+
+How step 3 works: a show makes its Shorts only when its switch "Make the videos by itself" is on; it is **off for every
+show at the start**. Every 5 minutes the job "Make videos by schedule" looks at the publish times of the next 3 days and
+starts the next missing step: idea, story, script, then it waits for you; after your approval it makes the video, then
+it waits again. It never publishes. An idea that does not work out is replaced (3 tries), a passing problem is tried
+again every hour, and what you stop stays stopped. Unread scripts move to the next empty time, so there is never more
+than one video per time. Shows about known events (both Bhakti shows) use only ideas you accepted. Songs are not made.
 
 Built a little differently from the plan below: there are two worker processes, "heavy" (AI and videos) and "side"
 (uploads and small jobs). When `make worker` is not running, the web server does the same work with the same buttons.
-Taking turns means the two shows share the days between them. `production_slots` comes with step 3.
+Taking turns means the two shows share the days between them. `production_slots` holds one row per show and time.
 
 Goal: set each show's schedule for Shorts and long videos in one place, have the app make and publish the videos by
 itself, and see and control everything that runs, live, on one page.

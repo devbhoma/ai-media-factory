@@ -537,6 +537,8 @@ def scheduled_run_all(now=None) -> None:
     """Called hourly by Celery beat; each channel runs once a day at its configured IST hour."""
 
     from app.core.db import get_session, init_engine
+    from app.models import Series
+    from app.modules.control_room.schedules import makes_itself
 
     init_engine()
     hour = (now or utcnow()).astimezone(IST).hour
@@ -547,6 +549,8 @@ def scheduled_run_all(now=None) -> None:
             settings = channel_automation(channel)
             if not settings.enabled or settings.run_hour_ist > hour:
                 continue
+            if any(makes_itself(series) for series in db.scalars(select(Series).where(Series.channel_id == channel.id))):
+                continue  # the schedule makes this channel's videos (control_room/planner.py): never two systems at once
             run, created = start_run(db, channel, trigger="scheduled")
             if created:
                 ids.append(run.id)

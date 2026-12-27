@@ -297,13 +297,13 @@ def queue_story_run(
     return run, True
 
 
-def start_story_run(db, topic_id: uuid.UUID, background, **kwargs) -> StoryGenerationRun:
+def start_story_run(db, topic_id: uuid.UUID, background, by: str = "you", **kwargs) -> StoryGenerationRun:
     from app.modules.work.queue import submit
 
     run, created = queue_story_run(db, topic_id, **kwargs)
     if created:
         run_id = str(run.id)
-        submit(db, "story", run_id, background=background, celery=lambda: _submit_story_run(run_id))
+        submit(db, "story", run_id, background=background, by=by, celery=lambda: _submit_story_run(run_id))
     return run
 
 
