@@ -225,9 +225,11 @@ def _may_send(db, slot: ProductionSlot, seen: Look, now: datetime) -> bool:
 # ---------------------------------------------------------------- the next step
 
 def needs_accepted_ideas(series: Series) -> bool:
-    """Shows about known events (devotional, true stories): the app must not pick an event the owner has not seen."""
+    """Shows about known events (devotional, true stories): the app must not pick an event the owner has not seen.
 
-    return series.content_nature != "fiction"
+    A fully automatic show has nobody to ask: accepted ideas still go first, and the script check marks down invented events."""
+
+    return series.content_nature != "fiction" and (_options(series, "short")["check_script"] or _options(series, "short")["check_video"])
 
 
 def _next_idea(db, channel: Channel, series: Series) -> TopicIdea | None:

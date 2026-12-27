@@ -8,6 +8,7 @@ How fully automatic works: switch off "I check the script" and "I check the vide
   of the same show. A weak one is written again once, then dropped with its idea; after 3 ideas the time asks for help.
   Measured on 17 scripts of this channel: the weak drafts won no comparison, every good Short did or had a higher mark.
   For the Bhakti shows it checks the known event, respect and the lesson instead.
+- *Ideas*: a fully automatic show asks nobody. The Bhakti shows use accepted ideas first, then the app's own.
 - *Video*: 12 hours before its time it is sent to YouTube as a scheduled video. A video that was finished late can be
   stopped for at least an hour if its time allows, and nothing is sent in the last 30 minutes. **Stop** (Production tab)
   keeps a video here. After it was sent, only YouTube Studio can take it back.

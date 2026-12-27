@@ -640,3 +640,13 @@ def test_a_devotional_script_is_judged_by_its_mark(db):
         reply = json.dumps({"wrong": ["a small doubt"], "lesson": "Be kind", "score": score})
         model = SimpleNamespace(complete=lambda *_a, **_k: SimpleNamespace(text=reply, input_tokens=1, output_tokens=1, model="m", provider="ollama"))
         assert review.judge(db, script, series, model)["ok"] is ok
+
+
+def test_a_fully_automatic_show_about_known_events_asks_nobody(db, rendered, judged):
+    series = _show(db, 3, nature="mixed", **AUTO)
+    last = db.scalars(select(TopicIdea).where(TopicIdea.series_id == series.id).order_by(TopicIdea.first_seen_at.desc())).first()
+    last.status = "accepted"
+    db.commit()
+    planner.fill(db, current_channel(db))
+    slots = [slot for slot in _slots(db, series) if slot.topic_id]
+    assert len(slots) >= 2 and slots[0].topic_id == last.id  # the accepted one goes first
