@@ -44,6 +44,25 @@ WRITER_SYSTEM = (
     "this channel's real viewer data: follow it for the first scenes."
 )
 
+# With good Shorts of the same show at hand (see review.good_shorts).
+EXAMPLES_RULE = (
+    " GOOD EXAMPLES: good_examples are Shorts of this same show that worked. Learn how they are built, never reuse their "
+    "plot, props or jokes: 10 to 14 lines of 3 to 10 words, each an answer to the line before it, at least three speakers, "
+    "the surprise only near the end. No line announces what will happen, describes what is seen, or says that something is "
+    "funny, strong or dangerous."
+)
+# Nobody chose the story of a video made by the schedule. Small models write flat endings and then copy them faithfully,
+# so the writer gets only the idea and finds the joke itself.
+FREE_RULE = (
+    " FREE PLOT: the brief gives only the idea, the cast and the place; you invent what happens. Start your JSON object "
+    "with two more fields. plans: three clearly different plans for this idea, each {want: the small everyday thing "
+    "somebody wants, mistake: the one rule, plan or misunderstanding that is taken much too seriously, backfires: how it "
+    "turns against the one who started it, last_line: a short Hindi answer nobody expects, said by the character who "
+    "seemed to lose or to understand nothing}; the three last lines must be different jokes. best: the number of the plan "
+    "whose last_line is funniest. Then write the scenes from that plan, with that last_line as the very last line."
+)
+IDEA_FIELDS = ("title", "summary", "characters", "setting", "content_nature", "estimated_duration_s", "rewrite")
+
 # "narrator" is asked for in English, but smaller models translate it.
 _NARRATOR_NAMES = {"", "narrator", "नरेटर", "नैरेटर", "कथावाचक", "सूत्रधार", "वाचक"}
 
@@ -123,12 +142,19 @@ def _validate_written(written) -> dict:
     return written
 
 
+def _with_examples(system: str, context: dict) -> str:
+    if not context.get("good_examples"):
+        return system
+    return system + EXAMPLES_RULE + (FREE_RULE if context.get("free_plot") and system is WRITER_SYSTEM else "")
+
+
 def _polish(db, channel_id, topic, writer, context: dict, draft: dict) -> dict:
     """One editing pass over a local model's draft; the draft is kept when the edit is unusable."""
 
     try:
-        result = writer.complete(POLISH_SYSTEM, json.dumps(
+        result = writer.complete(_with_examples(POLISH_SYSTEM, context), json.dumps(
             {"story_brief": context.get("story") or context.get("topic"), "language": context.get("language"),
+             **({"good_examples": context["good_examples"]} if context.get("good_examples") else {}),
              "draft": draft}, ensure_ascii=False), temperature=0.5)
         _usage(db, channel_id, result, "script.polish", topic.id)
         reply = extract_json(result.text)
@@ -172,6 +198,8 @@ def write_lines(db, channel_id, topic, writer, context: dict, *, language: str, 
     """The written script (title, lines, plain-word actions), in the right language, or AppError."""
 
     rule = vocabulary_rule(video_type)
+    if context.get("free_plot") and context.get("story"):
+        context = {**context, "story": {key: value for key, value in context["story"].items() if key in IDEA_FIELDS}}
     user = json.dumps({**context, "drawable": drawable_vocabulary(video_type) if rule else None, "drawable_rule": rule},
                       ensure_ascii=False)
     written = None
@@ -180,7 +208,7 @@ def write_lines(db, channel_id, topic, writer, context: dict, *, language: str, 
         report("writing" if attempt == 0 else "revising")
         prompt = user if attempt == 0 else user + f"\n\nThe previous reply failed: {last_error}. Return corrected JSON."
         try:
-            result = writer.complete(WRITER_SYSTEM, prompt)
+            result = writer.complete(_with_examples(WRITER_SYSTEM, context), prompt)
         except LLMError as exc:
             raise AppError(exc.message, 503) from exc
         _usage(db, channel_id, result, "script.write", topic.id)
@@ -219,6 +247,8 @@ def write_lines(db, channel_id, topic, writer, context: dict, *, language: str, 
                 "The script mixes in words from another script, which the narrator would read badly: "
                 + ", ".join(problems[:8]) + ". Try again, or edit the lines.", 422,
             )
+    for note in ("plans", "best"):  # the writer's own notes; the scenes are made from the lines
+        written.pop(note, None)
     return written
 
 

@@ -1,12 +1,25 @@
 # Control room: one page for schedules, production and background work
 
-Status, 27 Dec 2026: **steps 1, 2 and 3 are built.** Step 4 (publish by themselves, long videos, spare videos) is not.
-Until then "I check the video" always applies and the long-video days are saved but start nothing.
+Status, 27 Dec 2026: **steps 1 to 3 are built, and of step 4 the Shorts** (publish by themselves, spare videos). Long videos
+do not make themselves yet: their days are saved but start nothing.
+
+How fully automatic works: switch off "I check the script" and "I check the video" for a show that makes its own videos.
+- *Script*: the app reads it instead (`script_generation/review.py`): a strict mark plus a comparison with two good Shorts
+  of the same show. A weak one is written again once, then dropped with its idea; after 3 ideas the time asks for help.
+  Measured on 17 scripts of this channel: the weak drafts won no comparison, every good Short did or had a higher mark.
+  For the Bhakti shows it checks the known event, respect and the lesson instead.
+- *Video*: 12 hours before its time it is sent to YouTube as a scheduled video. A video that was finished late can be
+  stopped for at least an hour if its time allows, and nothing is sent in the last 30 minutes. **Stop** (Production tab)
+  keeps a video here. After it was sent, only YouTube Studio can take it back.
+- *It waits for you* when the quality check raised a warning, facts are not checked, a sound has no licence, you changed
+  or sent back the script, or the upload failed (tried again every hour). These are in the Inbox.
+- *Spare*: 14 hours before a time whose video cannot go out, the next finished one of the show takes its place. Finished
+  videos that were not made by the schedule are never used.
 
 How step 3 works: a show makes its Shorts only when its switch "Make the videos by itself" is on; it is **off for every
 show at the start**. Every 5 minutes the job "Make videos by schedule" looks at the publish times of the next 3 days and
 starts the next missing step: idea, story, script, then it waits for you; after your approval it makes the video, then
-it waits again. It never publishes. An idea that does not work out is replaced (3 tries), a passing problem is tried
+it waits again (unless the show is fully automatic, see above). An idea that does not work out is replaced (3 tries), a passing problem is tried
 again every hour, and what you stop stays stopped. Unread scripts move to the next empty time, so there is never more
 than one video per time. Shows about known events (both Bhakti shows) use only ideas you accepted. Songs are not made.
 

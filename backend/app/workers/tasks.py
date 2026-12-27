@@ -281,7 +281,7 @@ def keep_ideas_ready_task() -> dict:
 
 @celery_app.task(name="app.workers.tasks.make_by_schedule_task")
 def make_by_schedule_task() -> dict:
-    """Start and continue the videos for the coming publish times (see control_room/planner.py). Never publishes."""
+    """Start and continue the videos for the coming publish times (see control_room/planner.py)."""
     from app.modules.control_room.planner import fill
 
     init_engine()

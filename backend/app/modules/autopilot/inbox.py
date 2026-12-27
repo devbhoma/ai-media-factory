@@ -19,8 +19,8 @@ from sqlalchemy import func, select
 
 from app.api.serialize import episode_out
 from app.core.time import iso, utcnow
-from app.models import Channel, Episode, PublishingJob, Script, ScriptDraftRun, Story, TopicIdea
-from app.modules.autopilot.release import hold_reasons, next_publish_slot
+from app.models import Channel, Episode, PublishingJob, Script, ScriptDraftRun, Series, Story, TopicIdea
+from app.modules.autopilot.release import doubts, hold_reasons, made_by_schedule, next_publish_slot
 from app.modules.content_config.service import channel_automation
 from app.modules.ops.alerts import alert_out, open_alerts
 
@@ -60,6 +60,9 @@ def build_inbox(db, channel: Channel) -> dict:
     now = utcnow()
     settings = channel_automation(channel)
     items: list[dict] = []
+    from app.modules.control_room.planner import by_itself, goes_out_alone, stuck_slots
+
+    alone = by_itself(db, channel)
 
     for alert in open_alerts(db, channel.id):
         items.append({
@@ -81,6 +84,8 @@ def build_inbox(db, channel: Channel) -> dict:
     }
     scripts = _titles(db, [row.script_id for row in review])
     for episode in review:
+        if episode.topic_id in alone:
+            continue
         if episode.state == "approved_for_upload" and episode.id not in failed_jobs:
             job = db.scalar(select(PublishingJob).where(PublishingJob.episode_id == episode.id))
             if job is not None and job.status in ("uploading", "uploaded", "pending"):
@@ -90,7 +95,7 @@ def build_inbox(db, channel: Channel) -> dict:
         items.append({
             "type": "review_video", "id": f"video:{episode.id}", "entity_id": str(episode.id), "severity": "action",
             "title": script.title if script else "Untitled video",
-            "detail": "; ".join(hold_reasons(db, channel, episode)) or "Ready to publish",
+            "detail": "; ".join(doubts(db, channel, episode) if made_by_schedule(db, episode) else hold_reasons(db, channel, episode)) or "Ready to publish",
             "created_at": iso(episode.updated_at),
             "link": f"/production/{episode.id}",
             "meta": {
@@ -108,6 +113,17 @@ def build_inbox(db, channel: Channel) -> dict:
     from app.modules.autopilot.show_schedule import empty_slots
 
     for gap in empty_slots(db, channel, 7, now):
+        series = db.get(Series, uuid.UUID(gap["show"]["id"]))
+        if goes_out_alone(series):  # its empty times fill themselves; only the ones that cannot need a person
+            broken = stuck_slots(db, channel, series.id)
+            if broken:
+                items.append({
+                    "type": "empty_slots", "id": f"gaps:{series.id}", "entity_id": str(series.id), "severity": "action",
+                    "title": f"{series.name}: {len(broken)} publish time{'s' if len(broken) != 1 else ''} without a video", "detail": broken[0].note,
+                    "created_at": iso(now), "link": "/control-room?tab=production",
+                    "meta": {**gap, "slots": [iso(slot.publish_at) for slot in broken]},
+                })
+            continue
         first = gap["slots"][0]
         items.append({
             "type": "empty_slots", "id": f"gaps:{gap['show']['id']}", "entity_id": gap["show"]["id"], "severity": "action",
@@ -122,6 +138,8 @@ def build_inbox(db, channel: Channel) -> dict:
         .order_by(Script.created_at.asc()).limit(LIST_LIMIT)
     ).all())
     for script in draft_scripts:
+        if script.topic_id in alone:
+            continue
         payload = script.payload or {}
         items.append({
             "type": "approve_script", "id": f"script:{script.id}", "entity_id": str(script.id), "severity": "action",
@@ -190,6 +208,9 @@ def build_inbox(db, channel: Channel) -> dict:
                                      ScriptDraftRun.updated_at >= now - timedelta(days=3))
         .order_by(ScriptDraftRun.updated_at.desc()).limit(10)
     ).all():
+        topic = db.get(TopicIdea, run.topic_id)
+        if topic is not None and (topic.automation or {}).get("slot"):
+            continue  # made by schedule: the app goes on by itself, or says so at the publish time
         items.append({
             "type": "failed_draft", "id": f"draft:{run.id}", "entity_id": str(run.id), "severity": "warning",
             "title": "Script draft failed", "detail": (run.error or "")[:300], "created_at": iso(run.updated_at),

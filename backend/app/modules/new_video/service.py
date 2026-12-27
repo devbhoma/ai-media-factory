@@ -175,6 +175,17 @@ def after_script(db, script: Script | None) -> None:
     topic = db.get(TopicIdea, script.topic_id)
     if topic is None or _flow(topic)["after_script"] != "render":
         return
+    if (topic.automation or {}).get("slot"):  # nobody reads this script: the app checks it first
+        from app.modules.script_generation.review import submit_review
+
+        submit_review(db, script)
+        return
+    approve_and_render(db, script)
+
+
+def approve_and_render(db, script: Script) -> None:
+    """Approve and render a draft, or keep it for the owner with the reason."""
+    topic = db.get(TopicIdea, script.topic_id)
     blockers = render_blockers(script)
     if blockers:
         script.payload = {**(script.payload or {}), "new_video_hold": blockers}

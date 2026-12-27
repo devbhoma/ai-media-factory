@@ -281,7 +281,9 @@ class Draft(_RunWork):
 
     def subject(self, db, ref_id, payload):
         run = db.get(ScriptDraftRun, _id(ref_id))
-        return f"script:{(run.scope_key if run else None) or ref_id}"
+        # The app writes a weak script again from inside the check, which can still belong to the first task.
+        again = ":again" if run and ((run.render_config or {}).get("rewrite_of") or {}).get("auto") else ""
+        return f"script:{(run.scope_key if run else None) or ref_id}{again}"
 
     def describe(self, db, ref_id, payload):
         run = db.get(ScriptDraftRun, _id(ref_id))
@@ -310,6 +312,33 @@ class Draft(_RunWork):
 
         for status in ("queued", "running"):
             _fail_draft(db, _id(task.ref_id), status, message)
+
+
+class Check(Handler):
+    """The app reads a script the owner chose not to read (script_generation/review.py)."""
+
+    kind, label = "check", "Script check"
+
+    def describe(self, db, ref_id, payload):
+        script = db.get(Script, _id(ref_id))
+        topic = db.get(TopicIdea, script.topic_id) if script else None
+        return {"title": script.title if script else self.label, "series_id": topic.series_id if topic else None}
+
+    def link(self, task):
+        return f"/scripts/{task.ref_id}"
+
+    def run(self, ref_id, payload):
+        from app.modules.script_generation import review
+
+        review.execute_review(ref_id)
+
+    def outcome(self, db, task):
+        from app.modules.script_generation import review
+
+        script = db.get(Script, _id(task.ref_id), populate_existing=True)
+        if script is None or script.status != "draft" or review.review_of(script) or review.held(script):
+            return ""
+        return "The script check ended without a result"
 
 
 class Stories(_RunWork):
@@ -487,7 +516,7 @@ class Periodic(Handler):
 
 HANDLERS: dict[str, Handler] = {
     handler.kind: handler for handler in
-    (Render(), Compilation(), Upload(), Draft(), Stories(), Autopilot(), Research(), Sprites(), Periodic())
+    (Render(), Compilation(), Upload(), Draft(), Check(), Stories(), Autopilot(), Research(), Sprites(), Periodic())
 }
 
 
@@ -499,7 +528,7 @@ def show_name(db, series_id) -> str | None:
 def channel_of(db, ref_id: str, kind: str):
     """The channel a piece of work belongs to; None for periodic jobs, which serve all channels."""
 
-    model = {"render": Episode, "compilation": Episode, "upload": Episode, "script": ScriptDraftRun, "story": StoryGenerationRun,
+    model = {"render": Episode, "compilation": Episode, "upload": Episode, "script": ScriptDraftRun, "check": Script, "story": StoryGenerationRun,
              "autopilot": AutomationRun, "research": TrendSnapshot, "pictures": Character}.get(kind)
     row = db.get(model, _id(ref_id)) if model else None
     return db.get(Channel, row.channel_id) if row is not None else None

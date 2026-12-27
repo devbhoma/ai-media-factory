@@ -9,8 +9,8 @@ import { formatIST } from "@/lib/labels";
 const NAMES: Record<string, string> = { idea: "Idea", story: "Story", script: "Script", video: "Video", checked: "Checked", booked: "Booked" };
 
 type Slot = ProductionView["slots"][number];
-const ACTIONS: Record<SlotAction, string> = { retry: "Try again", another: "Use another idea", skip: "Leave empty", use: "Fill it" };
-const BADGE = { making: ["accent", "being made"], yours: ["warn", "needs you"], ready: ["warn", "needs you"], stuck: ["bad", "needs you"], booked: ["good", "booked"], skipped: ["neutral", "left empty"], missed: ["neutral", "missed"] } as const;
+const ACTIONS: Record<SlotAction, string> = { retry: "Try again", another: "Use another idea", skip: "Leave empty", use: "Fill it", hold: "Stop: do not publish", release: "Let it go out" };
+const BADGE = { making: ["accent", "being made"], yours: ["warn", "needs you"], ready: ["warn", "needs you"], leaving: ["good", "goes out by itself"], stuck: ["bad", "needs you"], booked: ["good", "booked"], skipped: ["neutral", "left empty"], missed: ["neutral", "missed"] } as const;
 
 /** How far is each video? First the ones being made, then the coming publish times. */
 export function ProductionTab({ stamp }: { stamp?: string }) {
@@ -93,7 +93,7 @@ function SlotRow({ slot, steps, busy, act }: { slot: Slot; steps: string[]; busy
       {badge ? <StatusBadge tone={badge[0]}>{badge[1]}</StatusBadge> : <StatusBadge tone="warn">empty</StatusBadge>}
       {work && !slot.booked ? (
         <span className="flex basis-full flex-wrap gap-x-4 gap-y-1 text-xs sm:basis-auto">
-          {live && work.href ? <Link href={work.href} className={`underline ${work.status === "yours" || work.status === "ready" ? "font-semibold text-accent" : ""}`}>{work.status === "yours" ? "Read the script" : work.status === "ready" ? "Watch and book" : "Open"}</Link> : null}
+          {live && work.href ? <Link href={work.href} className={`underline ${work.status === "yours" || work.status === "ready" ? "font-semibold text-accent" : ""}`}>{work.status === "yours" ? "Read the script" : work.status === "ready" ? "Watch and book" : work.status === "leaving" ? "Watch" : "Open"}</Link> : null}
           {work.actions.map((action) => (
             <button key={action} type="button" disabled={Boolean(busy)} className="underline disabled:opacity-50" onClick={() => act(work.id, action)}>{busy === work.id ? "…" : ACTIONS[action]}</button>
           ))}

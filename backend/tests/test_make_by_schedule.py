@@ -6,7 +6,8 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import func, select
 
-from app.core.time import as_utc, utcnow
+from app.core.errors import AppError
+from app.core.time import as_utc, iso, utcnow
 from app.models import Episode, ProductionSlot, PublishingJob, Script, ScriptDraftRun, Series, Story, StoryGenerationRun, TopicIdea, WorkTask
 from app.modules.autopilot.release import hold_reasons, next_publish_slot
 from app.modules.channels.service import current_channel
@@ -375,3 +376,267 @@ def test_the_ready_video_is_offered_its_own_time(db):
     planner.fill(db, channel)
     first = _slots(db, series)[0]
     assert next_publish_slot(db, channel, series=series) == as_utc(first.publish_at)
+
+
+# ---------------------------------------------------------------- fully automatic
+
+AUTO = {"check_script": False, "check_video": False}
+
+
+@pytest.fixture
+def sent(monkeypatch):
+    """Uploads that are asked for; nothing goes to YouTube. `sent.error` makes the next one fail."""
+
+    class Sent(list):
+        error = ""
+
+    calls = Sent()
+
+    def fake(db, episode_id, *, privacy, publish_at, **_kw):
+        if calls.error:
+            raise AppError(calls.error, 409)
+        episode = db.get(Episode, episode_id)
+        calls.append((episode_id, privacy, as_utc(publish_at)))
+        job = PublishingJob(channel_id=episode.channel_id, episode_id=episode_id, status="uploading", privacy=privacy, scheduled_for=publish_at)
+        db.add(job)
+        db.commit()
+        return job
+
+    monkeypatch.setattr("app.modules.publishing.service.start_publish_episode", fake)
+    return calls
+
+
+@pytest.fixture
+def judged(monkeypatch):
+    """The script check without a model: `judged.weak` holds how many scripts are still found weak."""
+    from app.modules.script_generation import fallback, review
+
+    template = fallback.build_template_script
+    monkeypatch.setattr(fallback, "build_template_script", lambda *args: {**template(*args), "fact_claims": []})
+
+    class Judge:
+        weak, seen = 0, 0
+
+    def judge(db, script, series, model):
+        Judge.seen += 1
+        ok = Judge.weak <= 0
+        Judge.weak -= 1
+        return {"ok": ok, "score": 7 if ok else 3, "wins": 0, "of": 0, "problems": [] if ok else ["The last line is not a joke."]}
+
+    Judge.weak = Judge.seen = 0
+    monkeypatch.setattr(review, "maybe_llm", lambda task: object())
+    monkeypatch.setattr(review, "judge", judge)
+    return Judge
+
+
+def _finish(db, slot, **report) -> Episode:
+    episode = db.scalars(select(Episode).where(Episode.topic_id == slot.topic_id).order_by(Episode.created_at.desc())).first()
+    episode.state, episode.qc_report, episode.updated_at = "qc_passed", {"passed": True, **report}, utcnow() - timedelta(hours=5)
+    db.commit()
+    return episode
+
+
+def _auto(db, rendered, ideas=6, **extra):
+    """A fully automatic show whose coming videos are all finished."""
+    series = _show(db, ideas, **AUTO, **extra)
+    planner.fill(db, current_channel(db))
+    slots = [slot for slot in _slots(db, series) if slot.topic_id]
+    for slot in slots:
+        _finish(db, slot)
+    return series, slots
+
+
+def _at(slot, **before):
+    return as_utc(slot.publish_at) - timedelta(**before)
+
+
+def test_a_fully_automatic_show_goes_from_idea_to_youtube_alone(db, rendered, judged, sent):
+    series, slots = _auto(db, rendered)
+    assert len(rendered) == len(slots) >= 2 and judged.seen == len(slots), [(slot.status, slot.note) for slot in slots]
+    planner.fill(db, current_channel(db))
+    assert not sent or as_utc(slots[0].publish_at) - utcnow() < planner.SEND_BEFORE
+    last = _slots(db, series)[-1]
+    assert last.status == "leaving" and "you can stop it" in last.note
+    planner.fill(db, current_channel(db), _at(last, hours=11))
+    last = db.get(ProductionSlot, last.id, populate_existing=True)
+    episode = db.scalars(select(Episode).where(Episode.topic_id == last.topic_id)).one()
+    assert (episode.id, "scheduled", as_utc(last.publish_at)) in sent and last.status == "booked"
+    before = len(sent)
+    planner.fill(db, current_channel(db), _at(last, hours=10))
+    assert len([row for row in sent if row[0] == episode.id]) == 1 and len(sent) == before
+
+
+def test_a_weak_script_is_written_again_then_replaced(db, rendered, judged):
+    judged.weak = 1
+    series = _show(db, **AUTO)
+    planner.fill(db, current_channel(db))
+    first = [slot for slot in _slots(db, series) if slot.topic_id][0]
+    scripts = db.scalars(select(Script).where(Script.topic_id == first.topic_id).order_by(Script.created_at)).all()
+    assert [row.status for row in scripts] == ["rejected", "approved"], first.note
+
+
+def test_ideas_with_only_weak_scripts_are_given_up(db, rendered, judged):
+    judged.weak = 99
+    series = _show(db, **AUTO)
+    planner.fill(db, current_channel(db))
+    assert not rendered
+    slot = max(_slots(db, series), key=lambda row: row.tries)
+    assert slot.status == "stuck" and planner.TOO_WEAK in slot.note
+
+
+def test_stop_keeps_a_finished_video_here_until_it_may_go(client, db, rendered, judged, sent):
+    series, _slots_ = _auto(db, rendered)
+    planner.fill(db, current_channel(db))
+    last = _slots(db, series, "leaving")[-1]
+    head = login(client)
+    out = client.post(f"/api/control-room/production/{last.id}/hold", headers=head)
+    assert out.status_code == 200, out.text
+    held = db.scalars(select(Episode).where(Episode.topic_id == last.topic_id)).one()
+    last = db.get(ProductionSlot, last.id, populate_existing=True)
+    assert last.status == "ready" and "stopped" in last.note
+    for hours in (11, 2):  # its time goes to another finished video; this one stays
+        planner.fill(db, current_channel(db), _at(last, hours=hours))
+    assert held.id not in [row[0] for row in sent]
+    last = db.scalars(select(ProductionSlot).where(ProductionSlot.topic_id == held.topic_id).execution_options(populate_existing=True)).one()
+    out = client.post(f"/api/control-room/production/{last.id}/release", headers=head)
+    assert out.status_code == 200, out.text
+    planner.fill(db, current_channel(db), _at(last, hours=2))
+    assert held.id in [row[0] for row in sent]
+    assert client.post(f"/api/control-room/production/{last.id}/hold", headers=head).status_code == 409
+
+
+def test_a_video_with_a_warning_waits_but_a_repeated_narrator_does_not(db, rendered, judged, sent):
+    series, slots = _auto(db, rendered)
+    doubtful = _finish(db, slots[-1], warnings=["Scene 2 picture check 25/100"])
+    _finish(db, slots[-2], warnings=["Repeats a recent video: Same narrator voice"])
+    planner.fill(db, current_channel(db))
+    rows = _slots(db, series)
+    assert rows[-1].status == "ready" and "warning" in rows[-1].note and rows[-2].status in ("leaving", "booked")
+    planner.fill(db, current_channel(db), _at(rows[-1], hours=3))
+    assert doubtful.id not in [row[0] for row in sent]
+
+
+def test_a_late_video_gives_time_to_stop_it_and_nothing_leaves_at_the_last_minute(db, rendered, judged, sent):
+    series, slots = _auto(db, rendered)
+    slot = slots[-1]
+    episode = db.scalars(select(Episode).where(Episode.topic_id == slot.topic_id)).one()
+    episode.updated_at = _at(slot, hours=4)
+    db.commit()
+    assert planner.send_time(slot, episode) == _at(slot, hours=3)
+    episode.updated_at = _at(slot, minutes=50)
+    assert planner.send_time(slot, episode) == _at(slot, minutes=45)
+    db.rollback()
+    seen = planner.look(db, slot)
+    assert seen.kind == "leaving" and not planner._may_send(db, slot, seen, _at(slot, minutes=20))
+
+
+def test_a_failed_upload_is_tried_again_only_every_hour(db, rendered, judged, sent):
+    series, slots = _auto(db, rendered)
+    slot = slots[-1]
+    sent.error = "Sign in to YouTube again."
+    for minutes in (0, 5, 10):
+        planner.fill(db, current_channel(db), _at(slot, hours=6) + timedelta(minutes=minutes))
+    slot = db.get(ProductionSlot, slot.id, populate_existing=True)
+    topic = db.get(TopicIdea, slot.topic_id)
+    assert slot.status == "stuck" and "Sign in to YouTube" in slot.note
+    assert topic.automation["sent_at"] == iso(_at(slot, hours=6))
+    sent.error = ""
+    planner.fill(db, current_channel(db), _at(slot, hours=4))
+    assert as_utc(slot.publish_at) in [row[2] for row in sent]
+
+
+def test_a_time_without_a_video_takes_the_next_finished_one(db, rendered, judged, sent):
+    series, slots = _auto(db, rendered)
+    near, later = slots[-2], slots[-1]
+    episode = db.scalars(select(Episode).where(Episode.topic_id == near.topic_id)).one()
+    episode.state = "rendering"
+    db.commit()
+    unfinished, spare = near.topic_id, later.topic_id
+    planner.fill(db, current_channel(db), _at(near, hours=13))
+    near, later = (db.get(ProductionSlot, row.id, populate_existing=True) for row in (near, later))
+    assert (near.topic_id, later.topic_id) == (spare, unfinished)
+
+
+def test_a_show_with_few_times_still_has_a_spare(db, rendered, judged):
+    today = utcnow().astimezone(planner.IST).weekday()
+    days = sorted({(today + 1) % 7, (today + 5) % 7})
+    series, slots = _auto(db, rendered, schedule={"days": days, "times": ["13:00"]})
+    assert len(slots) == 2
+
+
+def test_a_script_the_owner_took_back_is_left_alone(client, db, rendered, judged):
+    series, slots = _auto(db, rendered)
+    script = _script(db, slots[-1])
+    head = login(client)
+    out = client.post(f"/api/episodes/{_episode(db, script).id}/send-back", headers=head)
+    assert out.status_code == 200, out.text
+    count = len(rendered)
+    planner.fill(db, current_channel(db))
+    db.expire_all()
+    assert db.get(Script, script.id).status == "draft" and len(rendered) == count
+    assert "sent it back" in _slots(db, series)[-1].note
+
+
+def _episode(db, script) -> Episode:
+    return db.scalars(select(Episode).where(Episode.script_id == script.id)).one()
+
+
+def test_the_inbox_holds_only_what_needs_the_owner(db, rendered, judged, sent):
+    from app.modules.autopilot.inbox import build_inbox
+
+    series, slots = _auto(db, rendered)
+    planner.fill(db, current_channel(db))
+    items = build_inbox(db, current_channel(db))["items"]
+    assert not [row for row in items if row["type"] in ("review_video", "approve_script")]
+    _finish(db, slots[-1], warnings=["Scene 2 picture check 25/100"])
+    items = build_inbox(db, current_channel(db))["items"]
+    assert [row["type"] for row in items if row["type"] == "review_video"] == ["review_video"]
+
+
+def test_older_finished_videos_never_leave_by_themselves(db, rendered, judged, sent):
+    series, _made = _auto(db, rendered, ideas=1)
+    channel = current_channel(db)
+    topic = TopicIdea(channel_id=channel.id, series_id=series.id, cluster_key="old", title="An old one", angle="x", status="scripted", source_urls=[])
+    db.add(topic)
+    db.flush()
+    script = Script(channel_id=channel.id, topic_id=topic.id, status="approved", title="An old one", narration="x", payload={})
+    db.add(script)
+    db.flush()
+    old = Episode(channel_id=channel.id, script_id=script.id, topic_id=topic.id, state="qc_passed", format="short", qc_report={"passed": True})
+    db.add(old)
+    db.commit()
+    for slot in _slots(db, series):
+        planner.fill(db, channel, _at(slot, hours=2))
+    assert old.id not in [row[0] for row in sent]
+
+
+def test_a_good_enough_script_is_measured_by_mark_and_comparisons():
+    from app.modules.script_generation.review import good_enough
+
+    assert not good_enough(4, 0, 4) and good_enough(5, 1, 4) and good_enough(4, 4, 4) and good_enough(6, 0, 4)
+    assert good_enough(5, 0, 0) and not good_enough(4, 0, 0)
+
+
+def test_videos_that_wait_for_the_owner_do_not_stop_the_show(db, rendered, judged, sent):
+    series, slots = _auto(db, rendered, ideas=8)
+    for slot in slots:
+        _finish(db, slot, warnings=["Scene 2 picture check 25/100"])
+    planner.fill(db, current_channel(db), _at(slots[-1], hours=-1))  # all their times have passed
+    coming = [slot for slot in _slots(db, series) if as_utc(slot.publish_at) > as_utc(slots[-1].publish_at)]
+    assert coming and not {slot.topic_id for slot in coming} & {slot.topic_id for slot in slots}
+    assert any(slot.topic_id for slot in coming) and not sent
+
+
+def test_a_devotional_script_is_judged_by_its_mark(db):
+    import json
+    from types import SimpleNamespace
+
+    from app.modules.script_generation import review
+
+    series = _show(db, 1, nature="mixed")
+    topic = db.scalars(select(TopicIdea).where(TopicIdea.series_id == series.id)).one()
+    script = Script(channel_id=series.channel_id, topic_id=topic.id, title="x", narration="x", payload={"scenes": [{"lines": [{"speaker": "narrator", "text": "x"}]}]})
+    for score, ok in ((9, True), (3, False)):
+        reply = json.dumps({"wrong": ["a small doubt"], "lesson": "Be kind", "score": score})
+        model = SimpleNamespace(complete=lambda *_a, **_k: SimpleNamespace(text=reply, input_tokens=1, output_tokens=1, model="m", provider="ollama"))
+        assert review.judge(db, script, series, model)["ok"] is ok

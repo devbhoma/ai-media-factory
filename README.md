@@ -226,6 +226,8 @@ The administrator also has the **Control room**: the schedules of all shows, how
 runs in the background (pause, stop, retry, order) and the health of the system. On a phone, open it from Home.
 Under **Schedule** a show can make its own Shorts: switch on "Make the videos by itself". It then starts each video 3 days
 before its publish time, waits for you to read the script, makes the video, and waits again for you to book it.
+Switch off "I check the script" and "I check the video" and the show is fully automatic: the app checks each script itself
+and sends the finished video to YouTube about 12 hours before its time. Until then you can stop it under **Production**.
 
 **Autopilot** can run the chain once a day: ideas, stories, scripts, rendering, and publishing if you allow it. It is
 off until you turn it on. Details: [docs/autopilot.md](docs/autopilot.md).

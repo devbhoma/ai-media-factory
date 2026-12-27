@@ -266,13 +266,17 @@ def _story_brief(story: Story) -> dict:
     }
 
 
-def _rewrite_brief(db, story: Story, replaces: uuid.UUID | None, guidance: str) -> dict:
+def _rewrite_brief(db, story: Story, replaces: uuid.UUID | None, guidance: str, auto: bool = False) -> dict:
     brief = _story_brief(story)
     old = db.get(Script, replaces) if replaces else None
     if old is not None:
         brief["rewrite"] = {
             "task": "Write this story again with clearly different lines. The owner's wish comes first.",
             "owner_wish": guidance, "lines_not_to_repeat": (old.narration or "")[:1200],
+        } if not auto else {
+            "task": "The first script of this story was too weak. Write it again: a clear want, one plan or misunderstanding, "
+                    "a surprise, and a last line that is a real joke or, in a devotional story, the lesson.",
+            "problems_to_fix": guidance, "lines_not_to_repeat": (old.narration or "")[:1200],
         }
     return brief
 
@@ -289,6 +293,7 @@ def generate_script(
     template_id: uuid.UUID | None = None,
     replaces: uuid.UUID | None = None,
     guidance: str = "",
+    auto_rewrite: bool = False,
 ) -> Script:
     from app.modules.content_config.service import prompt_brief, render_config_for, resolve_config
     from app.modules.templates.service import resolve_template, template_brief
@@ -351,6 +356,7 @@ def generate_script(
     model = maybe_llm("script.scenes") if llm == "auto" else llm
     two_step = get_settings().script_two_step and model is not None
     writer = (maybe_llm("script.write") if llm == "auto" else model) if two_step else None
+    examples = _good_examples(db, topic) if language == "hi" else []
     if model is None:
         from app.modules.script_generation.fallback import build_template_script
 
@@ -369,11 +375,12 @@ def generate_script(
                 voice_style=content_config.get("voice_style") or (profile.voice_style if profile else ""),
                 video_type=resolved_video_type,
                 report=report,
-                story=_rewrite_brief(db, story, replaces, guidance) if story else None,
+                story=_rewrite_brief(db, story, replaces, guidance, auto_rewrite) if story else None,
                 preferences={**prompt_brief(content_config), **({"template": template_brief(template)} if template else {})},
                 enhanced=(getattr(channel, "pipeline_version", None) or "v1") == "v2",
                 writer=writer,
                 made_for_kids=bool(channel.made_for_kids),
+                examples=examples,
             )
         finally:
             for client in {id(model): model, id(writer): writer}.values():
@@ -465,6 +472,19 @@ def generate_script(
                 )
             )
     return script
+
+
+def _good_examples(db, topic: TopicIdea) -> list[dict]:
+    """Two good Shorts of the same comedy show, for the writer to learn from."""
+
+    from app.models import Series
+    from app.modules.script_generation.review import good_shorts, lines_of
+
+    series = db.get(Series, topic.series_id) if topic.series_id else None
+    if series is None or series.content_nature != "fiction":
+        return []
+    return [{"title": row.title, "lines": [f"{who}: {text}" for who, text in lines_of(row.payload or {})]}
+            for row in good_shorts(db, series.id)]
 
 
 def _cast_for(db, topic: TopicIdea) -> list:
@@ -570,6 +590,8 @@ def _advance_draft(db, draft_run_id: uuid.UUID, **values) -> None:
 
 
 def update_script(db, script_id: uuid.UUID, payload: dict) -> Script:
+    from app.modules.script_generation.review import owner_has_it
+
     channel = current_channel(db)
     script = _script(db, channel.id, script_id)
     if script.status != "draft":
@@ -593,6 +615,7 @@ def update_script(db, script_id: uuid.UUID, payload: dict) -> Script:
         script.render_config = parsed.render_config.model_dump()
     script.facts_acknowledged = False
     script.updated_at = utcnow()
+    owner_has_it(script, "You changed this script. Approve it when it is ready.")
     episode = db.scalars(select(Episode).where(Episode.script_id == script.id)).first()
     if episode is not None:
         episode.video_type = parsed.video_type
@@ -711,6 +734,8 @@ def reject_script(db, script_id: uuid.UUID) -> Script:
 
 
 def reopen_script(db, script_id: uuid.UUID) -> Script:
+    from app.modules.script_generation.review import owner_has_it
+
     channel = current_channel(db)
     script = _script(db, channel.id, script_id)
     episode = db.scalars(
@@ -720,6 +745,7 @@ def reopen_script(db, script_id: uuid.UUID) -> Script:
         raise AppError("Reopen an approved script before approving its video for upload", 409)
     script.status = "draft"
     script.facts_acknowledged = False
+    owner_has_it(script, "You sent it back. Change it, then approve it.")
     script.updated_at = utcnow()
     episode.state = "draft"
     episode.error = None
@@ -833,7 +859,7 @@ def _from_model(
     db, channel_id, topic: TopicIdea, audience: str, model, patterns: str, *,
     language: NarrationLanguage, visual_style: str, voice_style: str, video_type: str = "2d_animated", report,
     story: dict | None = None, preferences: dict | None = None, enhanced: bool = False, writer=None,
-    made_for_kids: bool = False,
+    made_for_kids: bool = False, examples: list[dict] | None = None,
 ) -> dict:
     from app.modules.script_generation.writer import DIRECTOR_RULE, merge_written, write_lines
 
@@ -876,9 +902,15 @@ def _from_model(
             "language": "Hindi (Devanagari)" if language == "hi" else "English", "voice_style": voice_style,
             "production_preferences": preferences or {}, "patterns": patterns, "banned_terms": banned,
             "made_for_kids": made_for_kids, "opening_rule": _opening_rule(db, channel_id),
+            **({"good_examples": examples, "free_plot": bool((topic.automation or {}).get("slot"))} if examples else {}),
         }, language=language, video_type=video_type, report=report)
         system_prompt += "\n\n" + DIRECTOR_RULE
-        user = json.dumps({**json.loads(user), "written_script": written}, ensure_ascii=False)
+        brief = json.loads(user)
+        if examples and (topic.automation or {}).get("slot") and brief.get("story"):  # the lines may tell it differently
+            from app.modules.script_generation.writer import IDEA_FIELDS
+
+            brief["story"] = {key: value for key, value in brief["story"].items() if key in IDEA_FIELDS}
+        user = json.dumps({**brief, "written_script": written}, ensure_ascii=False)
     last_error = "The model did not return a valid script"
     result = None
     linted, linted_count = None, 0

@@ -108,13 +108,22 @@ def hold_reasons(db, channel: Channel, episode: Episode) -> list[str]:
     if not settings.auto_publish:
         reasons.append("Auto-publish is off: videos wait for your approval")
     if made_by_schedule(db, episode):
-        reasons.append("Made by the schedule: you check the video and book it")
+        reasons.append("Made by the schedule: it is booked for its own publish time")
+    return reasons + doubts(db, channel, episode)
+
+
+def doubts(db, channel: Channel, episode: Episode, *, repeats: bool = True) -> list[str]:
+    """What a person should look at before this video goes out. repeats=False: the same narrator or music as a recent
+    video is no reason to stop it."""
+
+    settings, reasons = channel_automation(channel), []
     if episode.state != "qc_passed":
         reasons.append(f"Video is {episode.state.replace('_', ' ')}")
     report = episode.qc_report or {}
     if (report.get("audio_licences") or {}).get("unlicensed"):
         reasons.append("Music or sound effects without a recorded licence")
-    if report.get("warnings"):
+    warnings = [str(note) for note in report.get("warnings") or [] if repeats or not str(note).startswith("Repeats a recent video")]
+    if warnings:
         reasons.append("Quality check raised warnings")
     script = db.get(Script, episode.script_id)
     review = ((script.payload or {}) if script else {}).get("fact_review") or {}
@@ -210,6 +219,7 @@ def ready_to_publish(db, channel: Channel) -> list[dict]:
         report = episode.qc_report or {}
         out.append({
             "episode_id": str(episode.id),
+            "topic_id": str(episode.topic_id),
             "title": script.title if script else None,
             "state": episode.state,
             "duration_seconds": episode.duration_seconds,

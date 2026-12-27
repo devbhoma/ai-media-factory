@@ -53,6 +53,9 @@ def build_board(db, series_id=None, *, no_show: bool = False) -> dict:
     topics = {row.id: row for row in db.scalars(select(TopicIdea).where(
         TopicIdea.channel_id == channel.id, TopicIdea.id.in_({s.topic_id for s in stories} or {None}))).all()} if stories else {}
     stages = production_stages(db, [s.id for s in stories])
+    from app.modules.control_room.planner import by_itself
+
+    alone = by_itself(db, channel)
     for story in stories:
         production = stages.get(story.id, {"stage": "not_scripted"})
         stage = production["stage"] if story.status == "approved" else "story_review"
@@ -66,7 +69,7 @@ def build_board(db, series_id=None, *, no_show: bool = False) -> dict:
             "context": topic.title if topic else "",
             "series": series_names.get(topic.series_id) if topic and topic.series_id else None,
             "stage": stage, "stage_label": "Story to review" if stage == "story_review" else STAGE_LABEL.get(stage, stage),
-            "needs_you": stage == "story_review" or stage in NEEDS_YOU,
+            "needs_you": (stage == "story_review" or stage in NEEDS_YOU) and not (story.topic_id in alone and stage in ("ready", "script_draft")),
             "score": round(story.predicted_engagement or 0) if story.source == "ai" else None,
             "flags": len(story.quality_flags or []),
             "href": f"/episodes/{story.id}",

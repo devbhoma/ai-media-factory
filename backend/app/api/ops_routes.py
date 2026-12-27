@@ -305,9 +305,11 @@ def get_schedule(days: int = 30, db=Depends(get_db), _user: str = Depends(get_cu
     from app.modules.autopilot.release import ready_to_publish
 
     from app.modules.autopilot.show_schedule import empty_slots
+    from app.modules.control_room.planner import by_itself
 
+    alone = {str(topic_id) for topic_id in by_itself(db, channel)}
     return {"entries": entries, "free_slots": free, "slots_ist": channel_automation(channel).publish_slots_ist,
-            "show_gaps": empty_slots(db, channel, min(days, 30), now), "ready": ready_to_publish(db, channel)}
+            "show_gaps": empty_slots(db, channel, min(days, 30), now), "ready": [row for row in ready_to_publish(db, channel) if row["topic_id"] not in alone]}
 
 
 @router.get("/growth")

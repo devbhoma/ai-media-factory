@@ -121,11 +121,11 @@ export type ScheduleView = {
 };
 export type Effect = { shorts_a_week: number; long_a_week: number; minutes_a_week: number; clashes: Clash[] };
 
-export type SlotAction = "retry" | "another" | "skip" | "use";
+export type SlotAction = "retry" | "another" | "skip" | "use" | "hold" | "release";
 /** The video that is being made for a coming publish time. */
 export type SlotWork = {
   id: string;
-  status: "making" | "yours" | "ready" | "stuck" | "booked" | "skipped" | "missed";
+  status: "making" | "yours" | "ready" | "leaving" | "stuck" | "booked" | "skipped" | "missed";
   note: string;
   steps_done: number;
   title: string | null;

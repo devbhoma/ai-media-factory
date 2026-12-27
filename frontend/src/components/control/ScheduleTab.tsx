@@ -31,7 +31,7 @@ export function ScheduleTab() {
       {error ? <Banner tone="bad">{error}</Banner> : null}
       <p className="text-sm text-muted">
         {totals.shorts_a_week} Shorts{totals.long_a_week ? ` and ${totals.long_a_week} long` : ""} a week, about {minuteText(totals.minutes_a_week)} of work for this Mac.
-        These are publish times (India time). A show that makes its videos by itself starts them 3 days before. Nothing goes to YouTube until you book it.
+        These are publish times (India time). A show that makes its videos by itself starts them 3 days before. Finished videos wait for you, unless the show is fully automatic.
       </p>
       {view.clashes.map((clash) => <ClashNote key={`${clash.a.id}${clash.a.format}${clash.b.id}${clash.b.format}`} clash={clash} onDone={load} />)}
       <ul className="desk-card divide-y divide-line">
@@ -61,8 +61,9 @@ export function ScheduleTab() {
 }
 
 function checksText(plan: Plan): string {
-  // Until videos can publish themselves, every finished video waits for the owner.
-  return plan.check_script ? "you check the script and the video" : "you check the video";
+  if (plan.check_script && plan.check_video) return "you check the script and the video";
+  if (plan.check_script) return "you check the script, then it is published by itself";
+  return plan.check_video ? "you check the video" : "fully automatic, also publishing";
 }
 
 function Dot({ booked = false }: { booked?: boolean }) {
@@ -218,7 +219,9 @@ function PlanFields({ format, plan, show, change }: { format: Format; plan: Plan
         ) : <p className="text-xs text-muted">Long videos are not made by themselves yet. These days are only saved.</p>}
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!plan.on} checked={plan.check_script} onChange={(event) => change({ check_script: event.target.checked })} /> I check the script</label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={!plan.on} checked={plan.check_video} onChange={(event) => change({ check_video: event.target.checked })} /> I check the video</label>
-        {plan.on && !plan.check_video ? <p className="ml-6 text-xs text-muted">Publishing by itself comes later. Until then finished videos still wait for you.</p> : null}
+        {format === "short" && plan.on && plan.make && !plan.check_script ? <p className="ml-6 text-xs text-muted">The app reads each script instead. A weak one is written again, then replaced by another idea.</p> : null}
+        {format === "short" && plan.on && plan.make && !plan.check_video ? <p className="ml-6 text-xs text-muted">Finished videos go to YouTube by themselves, about 12 hours before their time. Until then you can stop each one under Production. A video with a warning still waits for you.</p> : null}
+        {format === "short" && plan.on && !plan.make && !(plan.check_script && plan.check_video) ? <p className="ml-6 text-xs text-muted">This only counts for videos the show makes by itself.</p> : null}
         {format === "short" && show.note ? <p className="text-xs text-warn">{show.note}</p> : null}
       </div>
     </fieldset>
