@@ -21,7 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.core.errors import AppError
-from app.core.time import IST, as_utc, iso, utcnow
+from app.core.time import IST, as_utc, ist_day_start, iso, utcnow
 from app.models import Channel, Episode, ProductionSlot, PublishingJob, Script, ScriptDraftRun, Series, Story, StoryGenerationRun, TopicIdea, WorkTask
 from app.modules.autopilot.show_schedule import upcoming_slots
 from app.modules.control_room.schedules import _options, active_shows, makes_itself
@@ -39,7 +39,7 @@ SPARE_BEFORE = timedelta(hours=14)  # a time without a finished video takes a la
 TIME_TO_STOP = timedelta(hours=1)  # a video that was finished late can be stopped at least this long, if its time allows
 LAST_CALL = timedelta(minutes=30)  # later than this nothing is sent any more
 KEEP_AHEAD = 2  # a show with few publish times still has this many in the making, so that there is a spare
-MAX_IDEAS = 3  # ideas tried for one publish time before it asks for help
+MAX_IDEAS = 3  # ideas tried for one publish time in a day; then it asks for help, and goes on by itself the next day
 STORIES = 2  # the better one is written
 ON_YOUTUBE = ("pending", "uploading", "uploaded", "waiting_limit")
 NO_IDEA = "No unused idea is left in this show. New ones are written while the Mac is idle; you can also add your own."
@@ -303,6 +303,16 @@ def _failed_long_ago(db, slot: ProductionSlot, seen: Look, now: datetime) -> boo
     return bool(times) and max(times) < now - TRY_AGAIN
 
 
+def _time_left(slot: ProductionSlot, now: datetime) -> bool:
+    return as_utc(slot.publish_at) >= now + LATEST
+
+
+def _new_day(slot: ProductionSlot, now: datetime) -> bool:
+    """It gave up on an earlier day (updated_at is when) and a new video can still be made in time."""
+
+    return slot.tries >= MAX_IDEAS and as_utc(slot.updated_at) < ist_day_start(now) and _time_left(slot, now)
+
+
 def _advance(db, channel: Channel, series: Series, slot: ProductionSlot, now: datetime) -> None:
     """Start what this slot needs next, and write down how it stands. Commits."""
 
@@ -310,15 +320,16 @@ def _advance(db, channel: Channel, series: Series, slot: ProductionSlot, now: da
         seen = look(db, slot)
         if seen.kind in ("failed", "gone") and not queue.is_passing(seen.note):
             # This idea did not work out (too similar, nothing passed the checks) or the owner threw it away.
-            if seen.kind == "failed" and slot.tries < MAX_IDEAS:
-                slot.tries += 1
+            if seen.kind == "failed":
+                slot.tries = 0 if _new_day(slot, now) else min(slot.tries + 1, MAX_IDEAS)
             if seen.kind == "failed" and slot.tries >= MAX_IDEAS:
-                return _write(db, slot, "stuck", f"{slot.tries} ideas did not work out. The last one: {seen.note}")
+                later = " It tries new ideas tomorrow." if _time_left(slot, ist_day_start(now) + timedelta(days=1)) else ""
+                return _write(db, slot, "stuck", f"{slot.tries} ideas did not work out. The last one: {seen.note}{later}")
             slot.topic_id = None
             db.flush()
             seen = Look("empty")
         if seen.kind == "empty":
-            if as_utc(slot.publish_at) < now + LATEST:
+            if not _time_left(slot, now):
                 return _write(db, slot, "stuck", "Too late to make a new video for this time.")
             topic = _next_idea(db, channel, series)
             if topic is None:

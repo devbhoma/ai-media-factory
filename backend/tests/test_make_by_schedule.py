@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core.errors import AppError
-from app.core.time import as_utc, iso, utcnow
+from app.core.time import IST, as_utc, iso, utcnow
 from app.models import Episode, ProductionSlot, PublishingJob, Script, ScriptDraftRun, Series, Story, StoryGenerationRun, TopicIdea, WorkTask
 from app.modules.autopilot.release import hold_reasons, next_publish_slot
 from app.modules.channels.service import current_channel
@@ -19,7 +19,14 @@ from tests.test_series import _series
 
 IDEAS = ("Why do cats sleep all day", "How does a kite stay up", "Who paints the rainbow", "Where does the moon go",
          "What makes bread rise", "Why is the sea salty", "How do magnets pull", "Can plants hear music")
-DAILY = {"days": [0, 1, 2, 3, 4, 5, 6], "times": ["18:30"]}
+
+
+def _clock(hours: float) -> str:
+    """A daily publish time this far from now, so that the tests do not depend on the time of day they run at."""
+    return (utcnow() + timedelta(hours=hours)).astimezone(IST).strftime("%H:%M")
+
+
+DAILY = {"days": [0, 1, 2, 3, 4, 5, 6], "times": [_clock(10)]}
 
 
 @pytest.fixture
@@ -90,7 +97,7 @@ def test_three_days_are_filled_up_to_the_script_and_only_once(db):
 
 
 def test_two_shows_do_not_share_ideas(db):
-    one, two = _show(db, 4), _show(db, 4, name="Bunty", first=4, schedule={**DAILY, "times": ["20:00"]})
+    one, two = _show(db, 4), _show(db, 4, name="Bunty", first=4, schedule={**DAILY, "times": [_clock(11.5)]})
     planner.fill(db, current_channel(db))
     for series in (one, two):
         assert all(db.get(TopicIdea, slot.topic_id).series_id == series.id for slot in _slots(db, series) if slot.topic_id)
@@ -123,7 +130,7 @@ def test_approving_the_script_makes_the_video_and_nothing_is_published(client, d
 def test_a_script_the_owner_need_not_check_goes_on_unless_it_is_doubtful(db, rendered, monkeypatch):
     import app.modules.new_video.service as nv
 
-    series = _show(db, check_script=False, schedule={"days": DAILY["days"], "times": ["18:30"]})
+    series = _show(db, check_script=False, schedule={"days": DAILY["days"], "times": DAILY["times"]})
     monkeypatch.setattr(nv, "render_blockers", lambda script: ["It states facts: check them before it is approved."])
     planner.fill(db, current_channel(db))
     slot = _slots(db, series, "yours")[0]
@@ -201,7 +208,7 @@ def _break_story(db, slot, error):
 
 
 def test_an_idea_that_fails_is_replaced_then_the_owner_is_asked(db, waiting):
-    channel, series = current_channel(db), _show(db, 8, schedule={"days": DAILY["days"], "times": ["18:30"]})
+    channel, series = current_channel(db), _show(db, 8, schedule={"days": DAILY["days"], "times": DAILY["times"]})
     planner.fill(db, channel)
     slot = _slots(db, series, "making")[-1]
     tried = {slot.topic_id}
@@ -217,6 +224,32 @@ def test_an_idea_that_fails_is_replaced_then_the_owner_is_asked(db, waiting):
     planner.act(db, channel, slot.id, "another")
     slot = db.get(ProductionSlot, slot.id, populate_existing=True)
     assert slot.status == "making" and slot.tries == 0 and slot.topic_id not in tried
+
+
+def test_a_time_that_gave_up_gets_new_ideas_the_next_day(db, waiting):
+    channel, series = current_channel(db), _show(db, 8, schedule={"days": DAILY["days"], "times": DAILY["times"]})
+    planner.fill(db, channel)
+    slot_id = _slots(db, series, "making")[-1].id
+    fresh = lambda: db.get(ProductionSlot, slot_id, populate_existing=True)
+    for _round in range(planner.MAX_IDEAS):
+        _break_story(db, fresh(), "The story repeats an older one.")
+        planner.fill(db, channel)
+    slot = fresh()
+    last, publish_at = slot.topic_id, as_utc(slot.publish_at)
+    assert slot.status == "stuck" and "tomorrow" in slot.note
+    slot.updated_at = utcnow() - timedelta(days=1)
+    slot.publish_at = utcnow() + planner.LATEST - timedelta(minutes=5)
+    db.commit()
+    planner._advance(db, channel, series, fresh(), utcnow())
+    assert fresh().status == "stuck" and fresh().topic_id == last and "tomorrow" not in fresh().note  # too close to its time
+    slot = fresh()
+    slot.updated_at, slot.publish_at = utcnow() - timedelta(days=1), publish_at
+    db.commit()
+    planner.fill(db, channel)
+    assert fresh().status == "making" and fresh().tries == 0 and fresh().topic_id not in (None, last)
+    _break_story(db, fresh(), "The story repeats an older one.")
+    planner.fill(db, channel)
+    assert fresh().status == "making" and fresh().tries == 1  # again up to MAX_IDEAS, not without end
 
 
 def test_when_the_ai_is_off_the_idea_is_kept_and_tried_again_later(db, waiting):
@@ -325,7 +358,7 @@ def test_changed_days_drop_the_old_times(db, waiting):
     planner.fill(db, channel)
     ideas = {slot.topic_id for slot in _slots(db, series) if slot.topic_id}
     series = db.get(Series, series.id)
-    series.schedule = {**DAILY, "times": ["21:15"]}
+    series.schedule = {**DAILY, "times": [_clock(12.75)]}
     db.commit()
     planner.fill(db, channel)
     planner.fill(db, channel)

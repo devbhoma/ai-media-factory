@@ -5,7 +5,8 @@ do not make themselves yet: their days are saved but start nothing.
 
 How fully automatic works: switch off "I check the script" and "I check the video" for a show that makes its own videos.
 - *Script*: the app reads it instead (`script_generation/review.py`): a strict mark plus a comparison with two good Shorts
-  of the same show. A weak one is written again once, then dropped with its idea; after 3 ideas the time asks for help.
+  of the same show. A weak one is written again once, then dropped with its idea; after 3 ideas the time asks for help,
+  and tries up to 3 new ones each following day while there is still time.
   Measured on 17 scripts of this channel: the weak drafts won no comparison, every good Short did or had a higher mark.
   For the Bhakti shows it checks the known event, respect and the lesson instead.
 - *Ideas*: a fully automatic show asks nobody. The Bhakti shows use accepted ideas first, then the app's own.
