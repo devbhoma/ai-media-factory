@@ -385,10 +385,18 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
             config = config.model_copy(update={"show_subtitles": False, "show_on_screen_text": False})
     # Build structured story-level & scene-level mapping guaranteeing original characters,
     # accurate species/colors, grounded staging, matching environments, and story-bound props
+    written = [list(scene.props) for scene in parsed.scenes] if resolved_type == "block_world" and parsed.generator == "hand_written" else None
     parsed = plan_story_assets(parsed, resolved_type)
     # What the script itself mapped, before the director fills gaps: shows where context was missing.
     script_mapping = [validate_scene_spec(parsed, i, resolved_type) for i in range(len(parsed.scenes))]
     parsed, story_blueprint = build_story_blueprint(parsed, resolved_type)
+
+    def as_drawn(position: int):
+        """The scene as it is drawn. A hand-written story shows only its own things: "who took my crown?" is no
+        reason to put a crown on the ground. The checks before and after still work with the filled-in mapping."""
+        found = parsed.scenes[position]
+        return found if written is None else found.model_copy(update={"props": written[position]})
+
     cast = {spec.id: spec for spec in parsed.characters}
     stage_bg_cache = {}
     sfx_tracks: list[tuple[str, int, float]] = []
@@ -697,7 +705,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                     stage_bg_cache.clear()
                     pre_report = validate_scene_spec(parsed, index, resolved_type)
 
-                scene = parsed.scenes[index]
+                scene = as_drawn(index)
                 engine = resolve_scene_engine(resolved_type, scene.engine, scene.visual_role)
                 bg_id = scene.background_id or (parsed.stage_backgrounds[0].id if parsed.stage_backgrounds else "default")
                 bg_spec = next((b for b in parsed.stage_backgrounds if b.id == bg_id), None)
@@ -949,7 +957,7 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
                 cast = {spec.id: spec for spec in parsed.characters}
                 stage_bg_cache.clear()
 
-            scene = parsed.scenes[index]
+            scene = as_drawn(index)
             # Hero shot: real motion for an early, wordless scene, within the per-video budget.
             if (hero_shots.enabled(settings) and hero_used < settings.hero_shots and scene_passed
                     and hero_shots.eligible(scene, index)):
@@ -1069,11 +1077,12 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
 
         font = getattr(settings, "caption_font", "") or ""
         # The wide one for the portal and long videos, and the tall cover that YouTube shows for a Short.
+        shown = parsed.model_copy(update={"scenes": [as_drawn(position) for position in range(total)]})
         for tall, path, make in ((False, thumbnail, make_thumbnail), (True, cover_path(thumbnail), make_cover)):
             if tall and config.width >= config.height:
                 continue
             try:
-                drawn = drawn_thumbnail(ffmpeg, path, parsed, config,
+                drawn = drawn_thumbnail(ffmpeg, path, shown, config,
                                         lambda scene_obj: resolve_scene_engine(resolved_type, scene_obj.engine, scene_obj.visual_role),
                                         wide_place, sprites=sprites, toon_heads=toon_heads(), toon_style=toon_style(), font=font, tall=tall)
             except Exception:  # the video is finished: a thumbnail is never a reason to lose it
