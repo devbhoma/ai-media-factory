@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     min_free_storage_gb: float = 5.0
     render_cache_enabled: bool = True
     cache_max_age_days: int = 21
+    # The local text AI (Ollama) leaves its prompt cache behind, more than 10 GB on a busy day. Older files are deleted.
+    ollama_cache_max_age_hours: int = 6
     work_dir_max_age_hours: int = 24
     # Local AI models (Kokoro voice, Whisper alignment). Defaults to <storage>/models.
     models_dir: str = ""

@@ -206,6 +206,16 @@ def prune_render_storage() -> dict:
     return result
 
 
+@celery_app.task(name="app.workers.tasks.prune_ai_cache")
+def prune_ai_cache() -> dict:
+    from app.core.config import get_settings
+    from app.modules.video_rendering.cache import OLLAMA_CACHE, prune_ollama_cache
+
+    result = prune_ollama_cache(OLLAMA_CACHE, max_age_hours=get_settings().ollama_cache_max_age_hours)
+    logger.info("Text AI cache cleanup: %s", result)
+    return result
+
+
 @celery_app.task(name="app.workers.tasks.heartbeat_default", expires=55)
 def heartbeat_default() -> None:
     from app.modules.ops.heartbeat import beat

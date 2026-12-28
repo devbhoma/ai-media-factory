@@ -454,6 +454,7 @@ PERIODIC = {
     "sync-publish-status": ("Check videos on YouTube", "light", ""),
     "evening-analytics": ("Collect results from YouTube", "light", ""),
     "storage-cleanup": ("Clean old work files", "light", ""),
+    "ai-cache-cleanup": ("Clean the text AI's cache", "light", "The cache can fill the disk within days."),
     "published-asset-retention": ("Clean files of published videos", "light", ""),
     "daily-research": ("Morning topic research", "heavy", ""),
     "content-automation": ("Autopilot check", "heavy", ""),

@@ -96,6 +96,26 @@ class ArtifactCache:
         self.path_for(kind, key, suffix).unlink(missing_ok=True)
 
 
+OLLAMA_CACHE = Path.home() / "Library" / "Caches" / "ollama" / "kv-v1"  # macOS; not part of the model
+
+
+def prune_ollama_cache(folder: Path, *, max_age_hours: int, now: float | None = None) -> dict:
+    """Delete the text AI's old prompt cache (*.kv). It never removes its unfinished files itself."""
+    cutoff = (now or time.time()) - max_age_hours * 3600
+    removed = freed = 0
+    for path in folder.glob("*/*.kv") if folder.is_dir() else ():
+        try:
+            stat = path.lstat()
+            if path.is_symlink() or stat.st_mtime >= cutoff:
+                continue
+            path.unlink()
+        except OSError:  # Ollama removed it in the same moment
+            continue
+        removed += 1
+        freed += stat.st_size
+    return {"removed_files": removed, "freed_mb": round(freed / 1024**2, 1)}
+
+
 def prune_storage(root: Path, *, cache_max_age_days: int, work_max_age_hours: int, now: float | None = None) -> dict:
     """Delete cache entries unused for cache_max_age_days and work dirs left behind by crashed renders."""
     now = now or time.time()

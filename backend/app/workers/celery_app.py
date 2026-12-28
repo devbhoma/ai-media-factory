@@ -59,6 +59,10 @@ celery_app.conf.update(
             "task": "app.workers.tasks.prune_render_storage",
             "schedule": crontab(hour=3, minute=30),
         },
+        "ai-cache-cleanup": {
+            "task": "app.workers.tasks.prune_ai_cache",
+            "schedule": crontab(hour="*/2", minute=25),
+        },
         "database-backup": {
             "task": "app.workers.tasks.backup_database_task",
             "schedule": crontab(hour=2, minute=50),
