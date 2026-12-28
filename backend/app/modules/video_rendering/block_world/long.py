@@ -30,6 +30,7 @@ CONFIG = {"video_type": "block_world", "aspect_ratio": "16:9", "width": WIDTH, "
           "show_subtitles": True, "show_title": False, "show_on_screen_text": False, "caption_style": "none", "duration_min_s": 60, "duration_max_s": 600}
 CHAPTER_SECONDS = 75.0  # the longest a chapter may run
 TITLE_SECONDS = (0.15, 2.1)  # when the chapter's name is on the picture
+MOON_SECONDS = 1.7  # how long a half-moon chapter looks at the sky first
 CAPTION_MODE, CAPTION_PLACE = "word_pop", "bottom"
 
 
@@ -96,7 +97,7 @@ def chapters_of(sheet: dict, cast: dict[str, dict], *, audience: str, template: 
             "description": sheet["description"], "tags": sheet["tags"], "thumbnail_concept": chapter["title"].ljust(8, "."), "series": "stories", "generator": "story_sheet"})
         # The castle's door: the scene and the moment (0..1) it falls; in later scenes it lies there already.
         doors = [{"scene": n, "at": raw["door"]} for n, raw in enumerate(chapter["scenes"]) if "door" in raw]
-        out.append({"title": chapter["title"], "door": doors[0] if doors else None, "payload": payload.model_dump(mode="json")})
+        out.append({"title": chapter["title"], "door": doors[0] if doors else None, "half_moon": bool(chapter.get("half_moon")), "payload": payload.model_dump(mode="json")})
     return out
 
 
@@ -160,7 +161,8 @@ def title_banner(text: str) -> dict:
     return {"text": text, "start": TITLE_SECONDS[0], "end": TITLE_SECONDS[1], "y": 0.11, "colour": "#7a3cff"}
 
 
-def scene_plans(parsed: ScriptPayload, title: str, timeline, clips: list, voice_report: dict | None, seed: str, door: dict | None = None) -> list[dict]:
+def scene_plans(parsed: ScriptPayload, title: str, timeline, clips: list, voice_report: dict | None, seed: str, door: dict | None = None,
+                half_moon: bool = False) -> list[dict]:
     """The drawing plan of every scene of a chapter; its name is on the first one."""
 
     from app.modules.video_rendering.block_world import director
@@ -173,6 +175,13 @@ def scene_plans(parsed: ScriptPayload, title: str, timeline, clips: list, voice_
                                    speech=speech, voice=clips[index] if clips else None, sizes=director.sizes_before(parsed.scenes, index), seed=f"{seed}:{index}")
         if door and index >= door["scene"]:
             plan["door"] = round(door["at"] * plan["duration"], 3) if index == door["scene"] else -1
+        if half_moon:
+            plan["half_moon"] = True  # the night place's moon with one half missing
+            if not index:  # houses and trees hide the sky, so the chapter opens on the moon itself
+                rest = [shot for shot in plan["shots"] if shot["end"] > MOON_SECONDS + director.SHORTEST_SHOT]
+                until = max(MOON_SECONDS, rest[0]["start"])
+                plan["shots"] = [{"start": 0.0, "end": until, "from": [6.5, 24.5, -31.0], "to": [7.5, 25.0, -34.0], "look": [7.5, 25.0, -52.0]},
+                                 {**rest[0], "start": until}, *rest[1:]]
         if not index:
             plan["banners"].append(title_banner(title))
         plans.append(plan)
@@ -196,7 +205,7 @@ def chapter_list(titles: list[str], starts: list[float]) -> str:
     return "\n".join(f"{int(at // 60)}:{int(at % 60):02d} {title}" for title, at in zip(titles, starts, strict=True))
 
 
-def _chapter(db, episode, channel, parsed, title: str, number: int, work: Path, root: Path, cache, settings, report, door=None) -> dict:
+def _chapter(db, episode, channel, parsed, title: str, number: int, work: Path, root: Path, cache, settings, report, door=None, half_moon=False) -> dict:
     """Voices, pictures, words and sound of one chapter."""
 
     from app.modules.video_rendering import block_world, service, word_captions
@@ -216,7 +225,7 @@ def _chapter(db, episode, channel, parsed, title: str, number: int, work: Path, 
     narration, listing, picture, video, sound = (work / n for n in ("narration.wav", "scenes.ffconcat", "picture.mp4", "chapter.mp4", "chapter.wav"))
     service._run(narration_command(ffmpeg, clips, timeline, str(narration)))
     made, tracks, stage = [], [], [file_hash(path) for path in sorted(block_world.WEB.glob("*"))]
-    plans = scene_plans(parsed, title, timeline, clips, voices, f"{episode.id}:{number}", door)
+    plans = scene_plans(parsed, title, timeline, clips, voices, f"{episode.id}:{number}", door, half_moon)
     for index, (scene, beat, plan) in enumerate(zip(parsed.scenes, timeline, plans, strict=True)):
         report(index)
         clip = work / f"scene-{index}.mp4"
@@ -272,7 +281,7 @@ def render_story(db, episode: Episode, script: Script, root: Path, work: Path) -
         for number, (title, parsed) in enumerate(zip(titles, chapters, strict=True), 1):
             made.append(_chapter(db, episode, channel, parsed, title, number, work / f"chapter-{number}", root, cache, settings,
                                  lambda index, start=before: service._report(db, episode, "scenes", completed=start + index, total=total, activity="encoding"),
-                                 payload["chapters"][number - 1].get("door")))
+                                 payload["chapters"][number - 1].get("door"), payload["chapters"][number - 1].get("half_moon", False)))
             before += len(parsed.scenes)
         service._report(db, episode, "assembly")
         audio, video, thumbnail, listing = (work / n for n in ("story.wav", "story.mp4", "thumbnail.jpg", "chapters.txt"))

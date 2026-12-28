@@ -31,7 +31,7 @@ def _sheet(**change):
 
 
 def test_every_story_sheet_is_complete():
-    assert "raja_khatpat_ka_mahal" in long.names()
+    assert {"raja_khatpat_ka_mahal", "aadha_chaand"} <= set(long.names())
     for name in long.names():
         sheet = long.load(name)
         chapters = long.chapters_of(sheet, _cast(sheet["people"]), audience="पूरा परिवार")
@@ -46,6 +46,20 @@ def test_every_story_sheet_is_complete():
                 assert [p[2] for p in raw.get("props", [])] == [p["action"] for p in scene["props"]], where
                 assert [s[0] for s in raw.get("sfx", [])] == [s["cue"] for s in scene["sfx"]], where
                 assert all(p["kind"] in director.THINGS for p in scene["props"]), where
+
+
+def test_a_half_moon_chapter_opens_on_the_sky():
+    from app.modules.video_rendering.captions import build_timeline
+
+    sheet = _sheet()
+    sheet["chapters"][0] = {**sheet["chapters"][0], "place": "night", "half_moon": True}
+    one, other = long.chapters_of(sheet, _cast(PEOPLE), audience="पूरा परिवार")
+    assert one["half_moon"] and not other["half_moon"]
+    parsed = ScriptPayload.model_validate(one["payload"])
+    plans = long.scene_plans(parsed, one["title"], build_timeline([5.0] * 4, [4.0] * 4), [], None, "x", None, True)
+    shots = plans[0]["shots"]
+    assert all(plan["half_moon"] for plan in plans) and shots[0]["look"][1] == 25.0 and plans[1]["shots"][0]["look"][1] < 5
+    assert all(a["end"] == b["start"] for a, b in zip(shots, shots[1:])) and all(s["end"] - s["start"] >= 0.7 for s in shots[:-1])
 
 
 def test_a_stranger_in_the_sheet_is_an_error():

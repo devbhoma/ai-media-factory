@@ -93,7 +93,7 @@ function furnish(name, put, hill, scene) {
   }
 }
 
-function buildWorld(scene, name = "village") {
+function buildWorld(scene, name = "village", halfMoon = false) {
   const place = PLACES[name]; if (!place) throw new Error(`No such place: ${name}`);
   const cells = Object.fromEntries(Object.keys(KINDS).map((k) => [k, []]));
   const put = (k, x, y, z) => cells[k].push([x, y, z]);
@@ -139,7 +139,7 @@ function buildWorld(scene, name = "village") {
     c.position.set((rand(i + 31) - 0.5) * 70 + j * 1.8, 15 + rand(i + 3) * 8 + (j % 2) * 0.6, -34 - rand(i + 77) * 16 + (j % 2)); clouds.add(c);
   }
   if (place.stars) { const dot = new THREE.MeshBasicMaterial({ color: "#ffffff", fog: false }); for (let i = 0; i < 140; i++) { const s = new THREE.Mesh(CUBE, dot); s.scale.setScalar(0.12 + rand(i) * 0.3); s.position.set((rand(i + 11) - 0.5) * 100, 4 + rand(i + 22) * 48, -56); scene.add(s); } }
-  if (name === "night") { const m = new THREE.Mesh(new THREE.BoxGeometry(7, 7, 1), new THREE.MeshBasicMaterial({ color: "#fff3c4", fog: false })); m.position.set(9, 25, -52); scene.add(m); }
+  if (name === "night") { const m = new THREE.Mesh(new THREE.BoxGeometry(halfMoon ? 3 : 7, 7, 1), new THREE.MeshBasicMaterial({ color: "#fff3c4", fog: false })); m.position.set(halfMoon ? 7 : 9, 25, -52); scene.add(m); if (halfMoon) for (const y of [-3, 0, 2]) { const tooth = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), m.material); tooth.position.set(9, 25 + y, -52); scene.add(tooth); } }
   scene.add(clouds); return { clouds, place };
 }
 function box(w, h, d, material) { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material); m.castShadow = true; m.receiveShadow = true; return m; }
@@ -298,7 +298,7 @@ async function main() {
   const sky = new THREE.HemisphereLight("#e8f6ff", "#a9bd8f", 2.3), sun = new THREE.DirectionalLight("#fff1d0", 2.6); sun.position.set(5, 10, 13); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 13, bottom: -13, near: 1, far: 45 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(sky, sun);
   const glow = new THREE.PointLight("#ffb347", 0, 9, 1.6); scene.add(glow);
-  const world = buildWorld(scene, plan.place), cam = new THREE.PerspectiveCamera(50, W / H, 0.1, 120);
+  const world = buildWorld(scene, plan.place, plan.half_moon), cam = new THREE.PerspectiveCamera(50, W / H, 0.1, 120);
   { const p = world.place; if (p.sky) scene.background.set(p.sky); if (p.fog) scene.fog.color.set(p.fog); if (p.light) sky.intensity = p.light; if (p.sun) sun.intensity = p.sun; if (p.sunColour) sun.color.set(p.sunColour); }
   const people = Object.entries(plan.characters).map(([id, look]) => { const p = new Person(id, look); scene.add(p.root); return p; }), by = Object.fromEntries(people.map((p) => [p.id, p]));
   const magic = new THREE.Group(), core = box(0.8, 0.8, 0.8, mat({ map: pattern("#7b5cff", ["#9a82ff", "#6547ea"], 21, (g) => { g.fillStyle = "#ffe566"; g.fillRect(6, 3, 4, 10); g.fillRect(3, 6, 10, 4); g.fillRect(5, 5, 6, 6); }), emissive: "#7b5cff", emissiveIntensity: 0.55 })); magic.add(core); scene.add(magic);
