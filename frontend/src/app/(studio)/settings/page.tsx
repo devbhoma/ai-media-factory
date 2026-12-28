@@ -135,7 +135,7 @@ function SettingsForm() {
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="text-sm">
             Daily script cap
-            <input className="field mt-1" type="number" min={1} max={20} value={settings.daily_script_cap} onChange={(event) => setSettings({ ...settings, daily_script_cap: Number(event.target.value) })} />
+            <input className="field mt-1" type="number" min={1} max={60} value={settings.daily_script_cap} onChange={(event) => setSettings({ ...settings, daily_script_cap: Number(event.target.value) })} />
           </label>
           <label className="text-sm">
             Daily render cap

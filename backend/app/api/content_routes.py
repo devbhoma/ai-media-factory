@@ -607,8 +607,8 @@ def patch_automation_settings(body: dict, db=Depends(get_db), _user: str = Depen
     for key in ("daily_script_cap", "daily_render_cap"):
         if body.get(key) is not None:
             value = int(body[key])
-            if not 1 <= value <= (20 if key == "daily_script_cap" else 5):
-                raise AppError("Daily caps are 1-20 scripts and 1-5 renders", 422)
+            if not 1 <= value <= (60 if key == "daily_script_cap" else 5):
+                raise AppError("Daily caps are 1-60 scripts and 1-5 renders", 422)
             setattr(channel, key, value)
     if body.get("approval_required") is not None:
         channel.approval_required = bool(body["approval_required"])

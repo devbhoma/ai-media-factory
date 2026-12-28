@@ -279,7 +279,7 @@ export default function AutomationPage() {
               <fieldset className="grid grid-cols-1 gap-4 border-t border-line pt-4 sm:grid-cols-3">
                 <label className="block text-sm">
                   Daily script cap
-                  <input type="number" min={1} max={20} className="field mt-1" value={caps.daily_script_cap}
+                  <input type="number" min={1} max={60} className="field mt-1" value={caps.daily_script_cap}
                     onChange={(e) => setCaps({ ...caps, daily_script_cap: Number(e.target.value) })} />
                 </label>
                 <label className="block text-sm">

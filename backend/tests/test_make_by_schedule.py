@@ -252,6 +252,16 @@ def test_a_time_that_gave_up_gets_new_ideas_the_next_day(db, waiting):
     assert fresh().status == "making" and fresh().tries == 1  # again up to MAX_IDEAS, not without end
 
 
+def test_a_time_that_went_out_with_another_video_is_not_called_missed(db, waiting):
+    channel, series = current_channel(db), _show(db)
+    planner.fill(db, channel)
+    slot = _slots(db, series, "making")[0]
+    slot_id, slot.status, slot.topic_id, slot.publish_at = slot.id, "booked", None, utcnow() - timedelta(hours=1)
+    db.commit()
+    planner.fill(db, channel)
+    assert db.get(ProductionSlot, slot_id, populate_existing=True).status == "booked"
+
+
 def test_when_the_ai_is_off_the_idea_is_kept_and_tried_again_later(db, waiting):
     channel, series = current_channel(db), _show(db)
     planner.fill(db, channel)

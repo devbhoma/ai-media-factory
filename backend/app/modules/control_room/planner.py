@@ -440,7 +440,7 @@ def _fill_show(db, channel: Channel, series: Series, now: datetime) -> None:
             if row.status != "skipped":
                 row.status, row.note = "booked", ""
         elif at < now:
-            row.status, row.note = "booked" if seen.kind == "gone" else "missed", ""
+            row.status, row.note = "booked" if seen.kind == "gone" or row.status == "booked" else "missed", ""
         elif seen.kind in ("empty", "gone", "failed"):  # the show's days were changed
             db.delete(row)
             del rows[at]

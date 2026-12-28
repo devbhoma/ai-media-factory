@@ -73,7 +73,7 @@ class SettingsBody(BaseModel):
     name: str | None = None
     language: NarrationLanguage | None = None
     seed_keywords: list[str] | None = None
-    daily_script_cap: int | None = Field(default=None, ge=1, le=20)
+    daily_script_cap: int | None = Field(default=None, ge=1, le=60)
     daily_render_cap: int | None = Field(default=None, ge=1, le=5)
     image_provider: str | None = None
     ai_routes: dict[str, str] | None = None
