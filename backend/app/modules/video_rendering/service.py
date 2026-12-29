@@ -101,7 +101,9 @@ def begin_render(db, script_id: uuid.UUID) -> Episode:
         raise AppError("Approve the script before rendering", 409)
     if script.video_type == "compilation":
         raise AppError("A compilation is rebuilt from its series (Channel → Series → Long video), not rendered here", 409)
-    if script.video_type != "jungle_band" and not (script.payload or {}).get("chapters"):  # a song sheet or a long story: no single script
+    if (script.payload or {}).get("take"):
+        raise AppError("This is an old test video. It is kept as it is and cannot be made again", 409)
+    if script.video_type not in ("jungle_band", "anime_race") and not (script.payload or {}).get("chapters"):  # a song sheet or a long story: no single script
         parsed = ScriptPayload.model_validate(script.payload)
         if parsed.format != "short":
             raise AppError("Long-form rendering is not in this version", 400)
@@ -263,6 +265,10 @@ def _render_attempt(db, episode: Episode, root: Path, work: Path) -> None:
         from app.modules.video_rendering.jungle_band.episode import render_song
 
         return render_song(db, episode, script, root, work)
+    if script.video_type == "anime_race":
+        from app.modules.video_rendering.anime_race.episode import render_race
+
+        return render_race(db, episode, script, root, work)
     if script.video_type == "block_world" and (script.payload or {}).get("chapters"):
         from app.modules.video_rendering.block_world.long import render_story
 

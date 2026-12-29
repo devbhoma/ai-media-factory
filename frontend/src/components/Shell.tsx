@@ -268,6 +268,7 @@ export const VIDEO_TYPE_LABELS: Record<string, string> = {
   "3d_animated": "Full 3D Animated",
   block_world: "Block World 3D",
   jungle_band: "Clay and paper band",
+  anime_race: "Anime race",
   cartoon: "Cartoon-Style Animated",
   image_to_video: "Image-to-Video Animation",
   motion_graphics: "Motion Graphics",

@@ -64,10 +64,13 @@ TASKS = {
 
 def not_from_form(series: Series | None) -> str:
     """Why this show's videos cannot be started from the form ("" when they can)."""
+    from app.modules.video_rendering.anime_race.episode import SHOW as RACES
     from app.modules.video_rendering.jungle_band.episode import SHOW
 
     if series is not None and series.name == SHOW:
         return "This show's songs are made from music sheets, so they can't be started from this page."
+    if series is not None and series.name == RACES:
+        return "Every race of this show is built by hand for now, so it can't be started from this page."
     return ""
 
 

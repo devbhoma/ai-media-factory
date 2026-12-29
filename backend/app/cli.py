@@ -193,6 +193,8 @@ def main() -> None:
     jungle.add_argument("--mix", help="sound version (default: the one in the sheet)")
     concert = sub.add_parser("jungle-concert", help="put a jungle band concert (jungle_band/concerts) into the portal and make the long video")
     concert.add_argument("concert")
+    race = sub.add_parser("anime-race", help="put an anime race (anime_race/races.py) into the portal and make its video; again: the same episode")
+    race.add_argument("race")
     story = sub.add_parser("block-story", help="put a long block-world story (block_world/stories) into the portal and make the video; again: new words, same episode")
     story.add_argument("story")
     sub.add_parser("audit-published", help="published videos whose title, description or tags name a franchise")
@@ -210,6 +212,29 @@ def main() -> None:
         for name, g in sorted(result["groups"].items(), key=lambda kv: -kv[1]["after"]):
             print(f"  {name:<20} {g['rows']:>5} rows  ${g['before']:.4f} -> ${g['after']:.4f}  ({g['how']})")
         print(f"{'Updated' if args.apply else 'Dry run'}: ${result['before']:.2f} -> ${result['after']:.2f}")
+        return
+    if args.command == "anime-race":
+        from app.models import Episode, TopicIdea
+        from app.modules.video_rendering.anime_race import episode as anime
+        from app.modules.video_rendering.service import begin_render
+        from app.modules.work.runner import run_here
+
+        with get_session() as db:
+            from app.models import Series
+
+            home = db.scalars(select(Series).where(Series.name == anime.CAST_FROM)).first()
+            if home is None:
+                raise SystemExit(f"There is no show called {anime.CAST_FROM}: the race takes its cast and channel from it")
+            channel = db.get(Channel, home.channel_id)
+            bind_channel(db, channel)
+            show = anime.show(db, channel)
+            found = db.scalars(select(Episode).join(TopicIdea, TopicIdea.id == Episode.topic_id).where(
+                TopicIdea.channel_id == channel.id, TopicIdea.cluster_key == f"anime-race-{args.race}")).first()
+            made = str(begin_render(db, (found or anime.add_race(db, channel, show, args.race)).script_id).id)
+        run_here("render", made)
+        with get_session() as db:
+            episode = db.get(Episode, uuid.UUID(made))
+            print(made, episode.state, episode.error or "")
         return
     if args.command in ("jungle-song", "jungle-concert", "block-story"):
         from app.models import Series
