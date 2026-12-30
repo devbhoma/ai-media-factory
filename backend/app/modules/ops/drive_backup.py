@@ -7,7 +7,8 @@ files it made and nothing else in the Drive.
 A local video is deleted only when all of these are true:
 - the episode is public on YouTube;
 - Drive holds a copy whose MD5 matches the local file;
-- it has been public for `local_video_keep_days`, which leaves time to fix and re-upload.
+- it has been public for `local_video_keep_days`, which leaves time to fix and re-upload;
+- it does not still have to go to Facebook or Instagram by itself (publishing/social_auto.py).
 
 Videos of rejected episodes are deleted after `rejected_video_keep_days`, with no backup, because
 they were thrown away on purpose. Their narration and scene pictures go with them.
@@ -127,6 +128,44 @@ def _backup_asset(db, episode_id) -> Asset | None:
     return db.scalars(select(Asset).where(Asset.episode_id == episode_id, Asset.kind == ASSET_KIND)).first()
 
 
+def backup_of(db, episode_id) -> Asset | None:
+    return _backup_asset(db, episode_id)
+
+
+def restore(db, episode: Episode) -> Path:
+    """Bring a video back from Drive to where it was. The nightly clearing removes it again."""
+    from googleapiclient.http import MediaIoBaseDownload
+
+    from app.core.storage_guard import storage_status
+
+    root, asset = get_settings().storage_path, _backup_asset(db, episode.id)
+    if asset is None:
+        raise AppError("There is no copy of this video in Google Drive", 404)
+    disk = storage_status()
+    if not disk.ok:
+        raise AppError(disk.message or "There is no room for the video", 409)
+    path = Path(episode.video_path).resolve() if episode.video_path else root / "rendered" / f"{episode.id}.mp4"
+    if root.resolve() not in path.resolve().parents:
+        path = root / "rendered" / f"{episode.id}.mp4"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_suffix(".part")
+    request = _drive_service(db, episode.channel_id).files().get_media(fileId=asset.path)
+    try:
+        with part.open("wb") as handle:
+            download, done = MediaIoBaseDownload(handle, request, chunksize=8 * 1024 * 1024), False
+            while not done:
+                _status, done = download.next_chunk()
+        if _md5(part) != (asset.details or {}).get("md5"):
+            raise RuntimeError("The file from Google Drive is not the one that was saved")
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
+    if episode.video_path != str(path):
+        episode.video_path = str(path)
+        db.commit()
+    return path
+
+
 def _folder_id(service, channel: Channel) -> str:
     name = f"{channel.name} - video backups".replace("'", "")
     found = service.files().list(
@@ -229,6 +268,8 @@ def _remove(path: Path) -> int:
 
 
 def clear_local_videos(db, channel_id=None, now=None) -> dict:
+    from app.modules.publishing.social_auto import keep_file
+
     settings = get_settings()
     root = settings.storage_path
     now = now or utcnow()
@@ -242,7 +283,7 @@ def clear_local_videos(db, channel_id=None, now=None) -> dict:
     for episode in db.scalars(query).all():
         local = _local_video(episode, root)
         backup = _backup_asset(db, episode.id)
-        if local is None or backup is None:
+        if local is None or backup is None or keep_file(db, episode, now):
             continue
         if backup.details.get("md5") != _md5(local):
             continue  # the file changed after the backup; keep it until it is backed up again

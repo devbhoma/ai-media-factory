@@ -12,6 +12,8 @@ logger = logging.getLogger(__name__)
 
 # Known kinds, so the UI can attach the right fix-it action.
 YOUTUBE_AUTH = "youtube_auth"
+META_AUTH = "meta_auth"
+SOCIAL_AUTO = "social_auto"
 YOUTUBE_QUOTA = "youtube_quota"
 BUDGET = "budget"
 STUCK_WORK = "stuck_work"

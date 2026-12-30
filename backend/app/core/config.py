@@ -80,6 +80,12 @@ class Settings(BaseSettings):
     youtube_client_id: str = ""
     youtube_client_secret: str = ""
     youtube_redirect_uri: str = "http://localhost:8000/api/youtube/oauth/callback"
+    # Facebook and Instagram: one Meta app for both (docs/facebook-instagram.md).
+    meta_app_id: str = ""
+    meta_app_secret: str = ""
+    meta_config_id: str = ""  # only for "Facebook Login for Business"
+    meta_redirect_uri: str = "http://localhost:8000/api/meta/oauth/callback"
+    meta_api_version: str = "v27.0"
     frontend_origin: str = "http://localhost:3000"
     run_jobs_inline: bool = True
     # With RUN_JOBS_INLINE the API also runs the daily schedule (analytics, research, autopilot, cleanup)

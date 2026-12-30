@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { PublishPanel } from "@/components/PublishPanel";
+import { SocialPanel } from "@/components/SocialPanel";
 import { RenderProgress } from "@/components/RenderProgress";
 import { ReviewChecklist } from "@/components/ReviewChecklist";
 import { playsOnYouTube, YouTubePlayer } from "@/components/YouTubePlayer";
@@ -298,6 +299,7 @@ export default function ProductionDetailPage() {
               }}
             />
           ) : null}
+          {showPublishPanel ? <SocialPanel episodeId={episode.id} /> : null}
 
           <section className="desk-card p-5">
             <div className="flex flex-wrap items-center justify-between gap-2">

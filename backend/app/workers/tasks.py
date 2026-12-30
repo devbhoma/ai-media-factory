@@ -306,6 +306,23 @@ def make_by_schedule_task() -> dict:
     return done
 
 
+@celery_app.task(name="app.workers.tasks.post_to_social_task")
+def post_to_social_task() -> dict:
+    """Start the next Short for Facebook and Instagram (see publishing/social_auto.py)."""
+    from app.modules.publishing.social_auto import fill
+
+    init_engine()
+    done = {}
+    with get_session() as db:
+        ids = list(db.scalars(select(Channel.id)))
+    for channel_id in ids:
+        with get_session() as db:
+            channel = bind_channel_id(db, channel_id)
+            if channel is not None:
+                done[str(channel_id)] = fill(db, channel)
+    return done
+
+
 @celery_app.task(name="app.workers.tasks.backup_database_task")
 def backup_database_task() -> dict:
     from app.modules.ops.backup import backup_database

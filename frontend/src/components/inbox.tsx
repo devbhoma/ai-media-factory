@@ -20,6 +20,7 @@ import {
   resolveAlert,
   discardEpisode,
   sendEpisodeBack,
+  startMetaOAuth,
   startYoutubeOAuth,
 } from "@/lib/api";
 import { plainError, formatIST, fromISTInput, privacyLabel, toISTInput, Tone } from "@/lib/labels";
@@ -703,6 +704,17 @@ function AlertCard({ item, actions }: { item: ItemOf<"alert">; actions: InboxAct
             }}
           >
             Reconnect YouTube
+          </PrimaryButton>
+        ) : null}
+        {item.meta.kind === "meta_auth" ? (
+          <PrimaryButton
+            className={BIG}
+            onClick={() => {
+              setOauthError("");
+              startMetaOAuth().catch((err) => setOauthError(err instanceof Error ? err.message : "Could not start the Facebook login"));
+            }}
+          >
+            Reconnect Facebook and Instagram
           </PrimaryButton>
         ) : null}
         <GhostButton

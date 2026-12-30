@@ -1127,6 +1127,31 @@ export const startDriveOAuth = async () => {
   window.location.href = row.authorization_url;
 };
 
+/** Facebook Page and Instagram account of the channel. */
+export type MetaStatus = {
+  configured: boolean;
+  signed_in: boolean;
+  page: { id: string; name: string } | null;
+  instagram: { id: string; name: string | null } | null;
+};
+
+/** Shorts that go to Facebook and Instagram by themselves. */
+export type MetaAuto = {
+  on: boolean;
+  /** Why it stopped by itself, or "". */
+  stopped: string;
+  old_hours: number[];
+  new_waiting: number;
+  old_waiting: number;
+  no_file: number;
+  posted: number;
+};
+
+export const startMetaOAuth = async () => {
+  const row = await api<{ authorization_url: string }>("/api/meta/oauth/start");
+  window.location.href = row.authorization_url;
+};
+
 /* ------------------------------------------------------------------ shows */
 
 export type ShowSummary = {

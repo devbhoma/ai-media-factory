@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from app.core.errors import AppError
 from app.core.time import as_utc, iso, utcnow
 from app.models import (
-    AutomationRun, Channel, Character, Episode, PublishingJob, ScheduledJobRun, Script, ScriptDraftRun, Series, Story,
+    AutomationRun, Channel, Character, Episode, PublishingJob, ScheduledJobRun, Script, ScriptDraftRun, Series, SocialPost, Story,
     StoryGenerationRun, TopicIdea, TrendSnapshot, WorkTask,
 )
 from app.realtime import EventType, build_event, publish_event
@@ -231,6 +231,61 @@ class Upload(_EpisodeWork):
         _episode, job = self._job(db, task)
         if job.status == "uploading" and not job.youtube_video_id:
             job.status, job.error = "failed", message
+            db.commit()
+
+
+class Social(Handler):
+    """One video to Facebook or Instagram. A second run first asks Meta what became of the last one."""
+
+    kind, label, lane, interruptible = "social", "Facebook / Instagram post", "upload", False
+
+    def describe(self, db, ref_id, payload):
+        from app.modules.publishing.meta import PLATFORMS
+
+        row = db.get(SocialPost, _id(ref_id))
+        about = Upload().describe(db, row.episode_id, payload)
+        return {**about, "title": f"{PLATFORMS[row.platform]}: {about['title']}"}
+
+    def link(self, task):
+        return f"/production/{(task.payload or {}).get('episode_id')}"
+
+    def _row(self, db, task) -> SocialPost:
+        row = db.get(SocialPost, _id(task.ref_id), populate_existing=True)
+        if row is None:
+            raise AppError("This post no longer exists", 404)
+        return row
+
+    def prepare(self, db, task):
+        row = self._row(db, task)
+        if row.status != "posted":
+            row.status, row.error = "posting", None
+            db.commit()
+
+    def run(self, ref_id, payload):
+        from app.core.db import get_session
+        from app.core.tenant import bind_channel_id
+        from app.modules.publishing import meta
+
+        with get_session() as db:
+            row = db.get(SocialPost, _id(ref_id))
+            if row is not None:
+                bind_channel_id(db, row.channel_id)
+                meta.run(db, row.id)
+
+    def outcome(self, db, task):
+        row = self._row(db, task)
+        return "" if row.status == "posted" else row.error or "The post ended without a result"
+
+    def rest(self, db, task):
+        row = self._row(db, task)
+        if row.status == "posting":
+            row.status = "waiting"
+            db.commit()
+
+    def stopped(self, db, task, message=STOPPED):
+        row = self._row(db, task)
+        if row.status != "posted":
+            row.status, row.error = "failed", message
             db.commit()
 
 
@@ -459,6 +514,7 @@ PERIODIC = {
     "daily-research": ("Morning topic research", "heavy", ""),
     "content-automation": ("Autopilot check", "heavy", ""),
     "make-by-schedule": ("Make videos by schedule", "light", "No new video is started for the coming publish times."),
+    "post-to-social": ("Post Shorts to Facebook and Instagram", "light", "New and old Shorts will not go to Facebook and Instagram by themselves."),
     "keep-ideas-ready": ("Keep ideas ready for each show", "heavy", ""),
 }
 
@@ -517,7 +573,7 @@ class Periodic(Handler):
 
 HANDLERS: dict[str, Handler] = {
     handler.kind: handler for handler in
-    (Render(), Compilation(), Upload(), Draft(), Check(), Stories(), Autopilot(), Research(), Sprites(), Periodic())
+    (Render(), Compilation(), Upload(), Social(), Draft(), Check(), Stories(), Autopilot(), Research(), Sprites(), Periodic())
 }
 
 
@@ -529,7 +585,7 @@ def show_name(db, series_id) -> str | None:
 def channel_of(db, ref_id: str, kind: str):
     """The channel a piece of work belongs to; None for periodic jobs, which serve all channels."""
 
-    model = {"render": Episode, "compilation": Episode, "upload": Episode, "script": ScriptDraftRun, "check": Script, "story": StoryGenerationRun,
+    model = {"render": Episode, "compilation": Episode, "upload": Episode, "social": SocialPost, "script": ScriptDraftRun, "check": Script, "story": StoryGenerationRun,
              "autopilot": AutomationRun, "research": TrendSnapshot, "pictures": Character}.get(kind)
     row = db.get(model, _id(ref_id)) if model else None
     return db.get(Channel, row.channel_id) if row is not None else None

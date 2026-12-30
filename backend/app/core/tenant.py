@@ -80,6 +80,7 @@ _BY_CHANNEL = (
     m.ContentProfile, m.TrendSource, m.OAuthCredential, m.TrendSnapshot, m.TrendItem, m.TopicIdea, m.Category,
     m.ContentTemplate, m.StoryGenerationRun, m.Story, m.Script, m.ScriptDraftRun, m.Episode, m.PublishingJob,
     m.VideoAnalytics, m.AIRecommendation, m.APIUsage, m.Character, m.PerformanceRollup, m.AutomationRun, m.Series,
+    m.SocialAccount, m.SocialPost,
 )
 
 

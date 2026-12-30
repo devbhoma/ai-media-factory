@@ -559,6 +559,49 @@ class PublishingJob(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
+class SocialAccount(Base):
+    """The Facebook Page of a channel, and the Instagram account that is linked to it."""
+
+    __tablename__ = "social_accounts"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    channel_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), unique=True)
+    user_token: Mapped[str] = mapped_column(EncryptedText, default="")  # only to list the Pages
+    page_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    page_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    page_token: Mapped[str | None] = mapped_column(EncryptedText, nullable=True)
+    instagram_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    instagram_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    auto: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # posting by itself, see publishing/social_auto.py
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class SocialPost(Base):
+    """One video on Facebook or Instagram. At most one row per video and place, so nothing is posted twice."""
+
+    __tablename__ = "social_posts"
+    __table_args__ = (UniqueConstraint("episode_id", "platform", name="uq_social_post"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    episode_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("episodes.id", ondelete="CASCADE"), index=True)
+    channel_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("channels.id", ondelete="CASCADE"), index=True)
+    platform: Mapped[str] = mapped_column(String(16))  # facebook | instagram
+    status: Mapped[str] = mapped_column(String(16), default="waiting")  # waiting | posting | posted | failed
+    caption: Mapped[str] = mapped_column(Text, default="")
+    # Meta's id of the unfinished upload, kept from the first step on: a second try looks there before it sends again.
+    upload_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    account_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # True from just before the "publish" call: from then on the video may be out.
+    publishing: Mapped[bool] = mapped_column(Boolean, default=False)
+    remote_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
 class VideoAnalytics(Base):
     __tablename__ = "video_analytics"
     __table_args__ = (UniqueConstraint("episode_id", "window", name="uq_analytics_episode_window"),)

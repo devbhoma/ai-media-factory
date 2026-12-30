@@ -207,6 +207,11 @@ Good to know:
 - YouTube also limits uploads per account and day. Refused uploads are tried again automatically.
 - Each workspace publishes to one YouTube channel.
 
+## Connect Facebook and Instagram (optional)
+
+One Meta app covers both. The steps are in [docs/facebook-instagram.md](docs/facebook-instagram.md); then press
+**Connect Facebook and Instagram** in **Settings**, and post a finished video from its own page.
+
 ## First video
 
 1. **Shows:** create a show and its cast. Looks and voices stay the same in every episode.

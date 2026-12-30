@@ -10,6 +10,7 @@ import { api, startYoutubeOAuth } from "@/lib/api";
 import { SettingsTabs } from "@/components/ChannelTabs";
 import { AiModelsCard } from "@/components/AiModelsCard";
 import { DriveBackupCard } from "@/components/DriveBackupCard";
+import { MetaCard } from "@/components/MetaCard";
 type Settings = {
   name: string;
   language: "en" | "hi";
@@ -347,6 +348,7 @@ function SettingsForm() {
         </div>
       </form>
       <AiModelsCard />
+      <MetaCard flag={params.get("meta")} />
       <DriveBackupCard flag={params.get("drive")} />
       <p className="mt-4 text-sm text-muted">
         Ideas from trend research are sorted into <Link className="underline" href="/categories">categories</Link>. You rarely need to open these.

@@ -11,6 +11,7 @@ from sqlalchemy import select
 from app.api.content_routes import router as content_router
 from app.api.control_room_routes import router as control_room_router
 from app.api.identity_routes import router as identity_router
+from app.api.meta_routes import router as meta_router
 from app.api.ops_routes import router as ops_router
 from app.api.routes import router
 from app.api.series_routes import router as series_router
@@ -90,6 +91,7 @@ def create_app() -> FastAPI:
     app.include_router(series_router, prefix="/api")
     app.include_router(new_video_router, prefix="/api")
     app.include_router(ops_router, prefix="/api")
+    app.include_router(meta_router, prefix="/api")
     app.include_router(control_room_router, prefix="/api")
     app.include_router(realtime_router, prefix="/api")
     return app

@@ -24,7 +24,7 @@ from sqlalchemy import delete, select
 
 from app.core.config import get_settings
 from app.models import (
-    Asset, Episode, PublishingJob, SceneRender, Script, ScriptDraftRun, Story, StoryGenerationRun, TopicIdea,
+    Asset, Episode, PublishingJob, SceneRender, Script, ScriptDraftRun, SocialPost, Story, StoryGenerationRun, TopicIdea,
     VideoAnalytics,
 )
 from app.models.entities import TopicCategory, TopicScore
@@ -208,7 +208,7 @@ def apply_report(db, channel_id, code: str, *, include_pending: bool = False, ro
     ids = {name: [uuid.UUID(value) for value in values] for name, values in report.remove.items()}
     ep = ids["episodes"]
     if ep:
-        for model in (Asset, SceneRender, PublishingJob, VideoAnalytics):
+        for model in (Asset, SceneRender, PublishingJob, SocialPost, VideoAnalytics):
             db.execute(delete(model).where(model.episode_id.in_(ep)))
         db.execute(delete(Episode).where(Episode.id.in_(ep)))
     if ids["script_draft_runs"]:
