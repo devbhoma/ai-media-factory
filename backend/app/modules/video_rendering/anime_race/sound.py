@@ -12,11 +12,26 @@ from app.modules.video_rendering.anime_race.voices import pcm
 
 SR = 48000
 rng = np.random.default_rng(7)
+MADE_HERE = {"swoosh", "boom", "whoosh", "splash", "bubbles", "fire", "rumble", "clatter", "splats", "birds", "beep", "firework", "moo"}  # not files, so they need no licence
 EFFECTS = {"mountain": ("suspense", "slide_whistle"), "samosa": ("honk", "ding", "record_scratch", "crickets", "rimshot"), "desert": ("record_scratch", "thud", "slide_whistle", "rimshot"),
            "snow": ("ding", "thud", "crickets", "rimshot"), "jungle": ("ding", "record_scratch", "rimshot"), "moon": ("boing", "ding", "thud", "success", "slide_whistle", "crickets", "rimshot")}
+
+def borrowed(race: str) -> list[str]:
+    """The sound files that a race uses; everything else is calculated here and needs no licence."""
+
+    if race in EFFECTS:
+        return list(EFFECTS[race])
+    from app.modules.video_rendering.anime_race import director
+
+    return sorted({cue for beat in director.load(race)["beats"] for cue, *_ in beat.get("sounds", [])} - MADE_HERE)
+
+
 # exhaust note: lowest and highest firing rate, how uneven, pipe resonances (Hz, width, strength)
 PIPES = {"bike": (78, 330, .16, ((240, .5, 1.0), (720, .45, .95), (1700, .4, .8), (3600, .4, .45)), (0, 7, 14, 22, 31, 48.)),
          "truck": (22, 74, .34, ((70, .5, 1.4), (190, .45, 1.1), (460, .4, .6), (1200, .4, .25)), (0, 5, 10, 16, 23, 40.)),
+         "auto": (26, 88, .38, ((110, .5, 1.3), (330, .45, 1.0), (820, .4, .8), (1900, .4, .5)), (0, 5, 10, 15, 21, 34.)),
+         "tractor": (13, 34, .30, ((85, .5, 1.5), (240, .45, 1.1), (620, .4, .6), (1500, .4, .3)), (0, 6, 12, 18, 24, 34.)),
+         "scooter": (44, 150, .24, ((130, .5, 1.1), (420, .45, 1.0), (1000, .4, .7), (2400, .4, .4)), (0, 60, 61, 62, 63, 64.)),
          "offroad": (38, 118, .30, ((85, .5, 1.3), (260, .45, 1.0), (640, .4, .75), (1500, .4, .4)), (0, 6, 12, 18, 26, 44.))}
 def band(x, lo=None, hi=None, order=2):
     kind, f = ("bandpass", [lo, hi]) if lo and hi else (("highpass", lo) if lo else ("lowpass", hi)); return sosfilt(butter(order, f, kind, fs=SR, output="sos"), x)
@@ -43,7 +58,7 @@ def hum(rows, rate, n):
 def gravel(rows, rate, n, kind):
     """Loose ground under the wheels: grains in sand and mud, a long squeak on ice."""
     on = curve(rows, 9, n) * (1 - curve(rows, 12, n)) * np.clip(curve(rows, 8, n) / 14, 0, 1.3); grains = rng.standard_normal(n) * (rng.random(n) < .02) * 6
-    x = {"desert": (400, 5200), "snow": (1500, 7500), "jungle": (160, 2200), "moon": (200, 1600)}[kind]; out = band(rng.standard_normal(n) * .45 + grains, *x)
+    x = {"village": (300, 3800), "desert": (400, 5200), "snow": (1500, 7500), "jungle": (160, 2200), "moon": (200, 1600)}[kind]; out = band(rng.standard_normal(n) * .45 + grains, *x)
     if kind == "snow": w = np.cumsum(rng.standard_normal(n)); w = band(w, 1, 6); w /= np.abs(w).max() + 1e-9; out = out * .7 + .35 * np.sin(2 * np.pi * np.cumsum(1500 + 420 * w) / SR) * np.clip(on * 1.6 - .5, 0, 1)
     return out * on
 def splash(sec=1.5): n = int(sec * SR); t = np.arange(n) / SR; x = band(rng.standard_normal(n), 300, 6500) * np.minimum(1, t / .02) * np.exp(-t / .38) + band(rng.standard_normal(n), 60, 420) * np.exp(-t / .14) * 1.6; return x / np.abs(x).max()
@@ -79,6 +94,16 @@ def crowd(n):
         L = int(rng.uniform(.25, .7) * SR); u = np.arange(L) / L; f0 = rng.uniform(260, 620); f = f0 * (1 + .35 * np.sin(np.pi * u) + .02 * np.sin(2 * np.pi * 6 * u * L / SR)); p = np.cumsum(f) / SR; v = sum(np.sin(2 * np.pi * p * h) / h ** .8 for h in range(1, 7)) if rng.random() < .8 else 3 * np.sin(2 * np.pi * np.cumsum(f * 5.2) / SR); put(out, band(v, 350, 4200) * np.sin(np.pi * u) ** .6, rng.uniform(0, n / SR - .8), .10)
     return out / np.abs(out).max()
 def swoosh_by(sec=.9, f=210): n = int(sec * SR); t = np.arange(n) / SR - sec / 2; bend = 1 / (1 + .16 * np.tanh(t * 9)); p = np.cumsum(f * bend) / SR; return np.tanh(2 * sum(np.sin(2 * np.pi * p * h) / h for h in (1, 2, 3, 4, 6))) * np.exp(-(t / .2) ** 2) + band(rng.standard_normal(n), 300, 4000) * np.exp(-(t / .16) ** 2) * .5
+def beep(): n = int(.2 * SR); t = np.arange(n) / SR; return np.tanh(1.6 * (np.sin(2 * np.pi * 640 * t) + .6 * np.sin(2 * np.pi * 810 * t) + .3 * np.sin(2 * np.pi * 1920 * t))) * np.minimum(1, t / .008) * np.clip((.2 - t) / .03, 0, 1)
+def moo(sec=1.5):
+    """A cow: a low buzzing voice that opens and closes its mouth."""
+    n = int(sec * SR); t = np.arange(n) / SR; k = t / sec; f = 118 + 46 * np.sin(np.pi * np.clip(k * 1.15, 0, 1)) + 2.5 * np.sin(2 * np.pi * 5 * t)
+    buzz = 2 * ((np.cumsum(f) / SR) % 1) - 1 + .05 * rng.standard_normal(n); low, high = band(buzz, 90, 420), band(buzz, 480, 1150)
+    return np.tanh(1.7 * (low + .8 * high * np.clip(np.sin(np.pi * np.clip(k * 1.1 - .05, 0, 1)), 0, 1) ** 1.5)) * np.clip(t / .12, 0, 1) * np.clip((sec - t) / .35, 0, 1) * .55
+def firework():
+    """The whistle up, the bang and the crackle."""
+    n = int(2.0 * SR); t = np.arange(n) / SR; up = np.sin(2 * np.pi * np.cumsum(900 + 1500 * np.clip(t / .5, 0, 1)) / SR) * np.clip(t / .1, 0, 1) * (t < .5) * .10; out = band(rng.standard_normal(n), 500, 5000) * .1 * (t < .5); u = t - .5
+    out = out + up + np.where(u > 0, band(rng.standard_normal(n), 45, 700) * np.exp(-np.clip(u, 0, 9) / .16) * 1.6, 0); return out + band(rng.standard_normal(n) * (rng.random(n) < .003) * 14, 1500, 9000) * np.where(u > .15, np.exp(-np.clip(u, 0, 9) / .5), 0) * .8
 def air_horn(): n = int(.75 * SR); t = np.arange(n) / SR; return np.tanh(2 * sum(saw(f, n, (0, .006)) for f in (466, 554, 698))) * np.minimum(1, t / .02) * np.clip((.75 - t) / .1, 0, 1)
 def squeal(rows, rate, n):
     at = np.arange(n) / SR * 30; k = np.interp(at, np.arange(len(rows)), [r[9] * min(1, r[8] / 14 + .35) * (1 - r[12]) for r in rows]); slow = np.interp(at, np.arange(len(rate)), rate); w = np.cumsum(rng.standard_normal(n)); w = band(w, 1.5, 9); w /= np.abs(w).max() + 1e-9
@@ -114,6 +139,9 @@ def music(name, n):
     return out
 # our own tunes for the four places: speed, bass roots, the tune on eighth notes (0 = rest), its colour, chord steps, drums
 TUNES = {
+    "newyear": (150, [45, 41, 48, 43], [69, 0, 72, 76, 0, 76, 74, 72, 69, 0, 72, 77, 0, 76, 74, 72, 79, 0, 76, 79, 81, 0, 79, 76, 74, 76, 74, 71, 74, 0, 76, 0], "bell", (0, 7, 12, 16), "euro"),
+    "bazaar": (146, [50, 50, 48, 50], [74, 75, 78, 0, 79, 78, 75, 74, 81, 0, 79, 78, 79, 0, 78, 75, 72, 0, 74, 75, 78, 75, 74, 0, 74, 78, 81, 82, 81, 79, 78, 0], "pluck", (0, 4, 7), "gallop"),
+    "village": (140, [48, 53, 55, 48], [72, 74, 76, 0, 79, 0, 76, 74, 77, 0, 81, 79, 77, 0, 74, 0, 79, 81, 83, 0, 79, 0, 76, 74, 76, 0, 74, 72, 74, 0, 67, 0], "marimba", (0, 4, 7), "toms"),
     "desert": (150, [52, 52, 53, 50], [76, 77, 80, 0, 81, 80, 77, 76, 77, 76, 74, 0, 72, 74, 76, 0, 81, 0, 80, 81, 83, 0, 81, 80, 77, 80, 77, 76, 74, 0, 76, 0], "pluck", (0, 4, 7), "gallop"),
     "snow": (148, [48, 45, 53, 55], [79, 0, 84, 83, 79, 0, 76, 0, 81, 0, 84, 81, 76, 0, 72, 0, 77, 81, 84, 0, 86, 84, 81, 0, 83, 0, 79, 83, 86, 0, 88, 0], "bell", (0, 4, 7), "euro"),
     "jungle": (136, [45, 48, 43, 45], [69, 72, 0, 74, 76, 0, 74, 72, 76, 79, 0, 76, 72, 0, 74, 0, 67, 0, 71, 74, 0, 76, 74, 71, 72, 0, 69, 72, 0, 74, 69, 0], "marimba", (0, 7, 12), "toms"),
@@ -153,7 +181,7 @@ def mix(ffmpeg: str, p: dict, voices: Path, effect, out: Path) -> Path:
     def load(cue): return pcm(ffmpeg, effect(cue))
     n = int(p["duration"] * SR); at = np.arange(n) / SR; rate = np.interp(at * 30, np.arange(len(p["rate"])), p["rate"]); fx = np.zeros(n); talk = np.zeros(n)
     for rows, livery in zip(p["cars"], p["liveries"]):
-        lead, kind = "raja" not in livery, livery.split("-")[0]; note_, shifts = engine(rows, p["rate"], n, kind); fx += note_ * (.42 if lead else .2); fx += gravel(rows, p["rate"], n, name) * (.34 if lead else .2) if "world" in p else squeal(rows, p["rate"], n) * (.30 if lead else .16); smoke = [r[9] for r in rows]
+        lead, kind = "raja" not in livery or p["liveries"][0] == "raja", livery.split("-")[0]; note_, shifts = engine(rows, p["rate"], n, kind); fx += note_ * (.42 if lead else .2); fx += gravel(rows, p["rate"], n, p.get("surface", name)) * (.34 if lead else .2) if "world" in p and p.get("surface") != "asphalt" else squeal(rows, p["rate"], n) * (.30 if lead else .16); smoke = [r[9] for r in rows]
         for at_ in shifts:
             put(fx, hiss(), at_ + .02, .42 if lead else .2)
             if lead and kind != "truck": put(fx, bang(), at_ + .07, .5); put(fx, bang(), at_ + .16, .32)
@@ -166,14 +194,16 @@ def mix(ffmpeg: str, p: dict, voices: Path, effect, out: Path) -> Path:
         roar = crowd(n) * np.interp(at, [0, .8, 2.5, 4.6, 5.6, 8.2, 9.4, 11.8, 12.3, 14.7, 15.0, 16.6, 18.2, 19, 22.8], [.9, .55, .3, .35, .95, 1, .4, .35, .16, .22, 1.25, .8, .35, .12, .15]); fx += roar * .42; put(fx, air_horn(), 6.1, .16); put(fx, air_horn(), 15.15, .2); put(fx, swoosh_by(), .0, .35); put(fx, swoosh_by(1, 170), 6.2, .4)
         put(fx, boom(), 14.9, 1.0); put(fx, whoosh(2.6, 200, 1500), 12.15, .5); put(fx, load("suspense"), 18.4, .35); put(fx, load("slide_whistle"), 22.05, .5); stop = 17.2
     elif "world" in p:
-        own = {"swoosh": swoosh_by, "boom": boom, "whoosh": lambda: whoosh(2, 200, 1800), "splash": splash, "bubbles": bubbles, "fire": fire, "rumble": rumble, "clatter": clatter, "splats": splats, "birds": birds}
+        own = {"swoosh": swoosh_by, "boom": boom, "whoosh": lambda: whoosh(2, 200, 1800), "splash": splash, "bubbles": bubbles, "fire": fire, "rumble": rumble, "clatter": clatter, "splats": splats, "birds": birds, "beep": beep, "firework": firework, "moo": moo}
         for cue, start, gain in p["sounds"]: put(fx, own[cue]() if cue in own else load(cue), start, gain)
+        if p.get("fireworks"):
+            for k in np.arange(p["fireworks"][0] - .4, p["fireworks"][1] - .5, .62): put(fx, firework(), max(0, k + rng.uniform(0, .25)), rng.uniform(.25, .6) if k < p["music"][-1] else rng.uniform(.08, .18))
         if p.get("cheer"): x, y = zip(*p["cheer"]); fx += crowd(n) * np.interp(at, x, y) * .4
     else:
         fx += band(rng.standard_normal(n), 1800, 9000) * .035; put(fx, load("honk"), 8.42, .6); put(fx, load("honk"), 9.35, .5); put(fx, swoosh_by(1.6, 90), 9.7, .8); put(fx, whoosh(1.5, 150, 1400), 9.6, .8); put(fx, load("ding"), 16.15, .5); put(fx, load("record_scratch"), 19.8, .7); put(fx, load("crickets"), 21.6, .25); put(fx, load("rimshot"), 23.75, .45); stop = 19.8
     for l in p["lines"]:
         if l["who"] == "gps": put(fx, chime(), l["start"] - .3, .35)
-    m = tune(name, n) if "world" in p else music(name, n); dull = band(m, None, 420) * 1.3; m = m * np.clip((rate - .45) / .5, 0, 1) + dull * (1 - np.clip((rate - .45) / .5, 0, 1)); m *= np.clip((stop - at) / (.35 if name == "mountain" else .02), 0, 1) if "world" not in p else sum(np.clip((at - a) / .02, 0, 1) * np.clip((b - at) / .03, 0, 1) for a, b in zip(p["music"][::2], p["music"][1::2])); beat_ = np.zeros(n)
+    m = tune(p.get("tune", name), n) if "world" in p else music(name, n); dull = band(m, None, 420) * 1.3; m = m * np.clip((rate - .45) / .5, 0, 1) + dull * (1 - np.clip((rate - .45) / .5, 0, 1)); m *= np.clip((stop - at) / (.35 if name == "mountain" else .02), 0, 1) if "world" not in p else sum(np.clip((at - a) / .02, 0, 1) * np.clip((b - at) / .03, 0, 1) for a, b in zip(p["music"][::2], p["music"][1::2])); beat_ = np.zeros(n)
     slow = np.flatnonzero(rate < .6)
     if len(slow):
         for k in np.arange(slow[0] / SR + .15, slow[-1] / SR - .1, .62): h = np.sin(2 * np.pi * 52 * np.arange(int(.2 * SR)) / SR) * np.exp(-np.arange(int(.2 * SR)) / SR / .06); put(beat_, h, k, .8); put(beat_, h, k + .17, .5)

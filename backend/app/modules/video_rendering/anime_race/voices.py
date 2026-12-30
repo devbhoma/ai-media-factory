@@ -15,7 +15,16 @@ WHO = {
     "raja": ("ur-PK-AsadNeural", .97, "highpass=f=70,equalizer=f=2800:t=q:w=1:g=3,acompressor=threshold=-20dB:ratio=3:attack=5:release=90:makeup=2"),
     "kabir": ("hi-IN-SwaraNeural", 1.07, "highpass=f=130,equalizer=f=3200:t=q:w=1:g=4,acompressor=threshold=-20dB:ratio=4:attack=3:release=70:makeup=3"),
     "caller": ("hi-IN-MadhurNeural", 1.04, "highpass=f=200,lowpass=f=8500,equalizer=f=2600:t=q:w=1:g=4,acompressor=threshold=-22dB:ratio=4:attack=4:release=80:makeup=4,aecho=0.9:0.4:70|140:0.12|0.07"),
-    "gps": ("hi-IN-SwaraNeural", 1.0, "highpass=f=300,lowpass=f=6500,equalizer=f=1500:t=q:w=1:g=3")}
+    "gps": ("hi-IN-SwaraNeural", 1.0, "highpass=f=300,lowpass=f=6500,equalizer=f=1500:t=q:w=1:g=3"),
+    "nani": ("mr-IN-AarohiNeural", .93, "highpass=f=110,equalizer=f=2600:t=q:w=1:g=3,acompressor=threshold=-20dB:ratio=3:attack=5:release=90:makeup=2"),
+    "meter": ("mr-IN-ManoharNeural", 1.05, "highpass=f=130,equalizer=f=2200:t=q:w=1:g=4,acompressor=threshold=-20dB:ratio=4:attack=4:release=80:makeup=3")}
+# how a mood is spoken when a sheet gives only the words: speed %, pitch Hz, force
+MOOD = {
+    "raja": {"angry": (8, 14, 1.12), "laughing": (5, 14, 1.06), "shocked": (5, 40, 1.18), "happy": (5, 24, 1.12), "determined": (5, 8, 1.05)},
+    "kabir": {"angry": (5, 30, 1.1), "laughing": (6, 40, 1.12), "shocked": (-1, 50, 1.12), "happy": (5, 37, 1.14), "determined": (5, 28, 1.08)},
+    "nani": {"angry": (4, 10, 1.1), "laughing": (4, 18, 1.08), "shocked": (2, 26, 1.1), "happy": (4, 10, 1.05), "determined": (3, 4, 1.02)},
+    "meter": {"angry": (8, 14, 1.12), "laughing": (8, 18, 1.08), "shocked": (6, 34, 1.15), "happy": (8, 14, 1.08), "determined": (7, 6, 1.04)},
+    "caller": {"": (13, 36, 1.08)}, "gps": {"": (2, 0, .95)}}
 # (words, speed %, pitch Hz, force, pause after)
 LINES = {
     "m0": ("caller", [("और रेस शुरू!", 12, 28, 1, 0)]),
@@ -95,8 +104,32 @@ URDU = {
     "मैं भी ऊपर जा रहा हूँ!": "میں بھی اوپر جا رہا ہوں!", "कोई मुझे": "کوئی مجھے", "नीचे उतारो!": "نیچے اتارو!"}
 
 
-def of(race: str) -> dict:
-    """The lines of one race, in order."""
+def parts(text: str) -> list[str]:
+    """The phrases of a line; "|" is a short pause."""
+    return [one.strip() for one in text.split("|") if one.strip()]
+
+
+def acted(line: dict) -> list[tuple]:
+    """The phrases of a sheet's line, spoken in its mood. A long "याहू" is a cry, and a question goes up."""
+
+    moods = MOOD[line["who"]]
+    rate, pitch, force = moods.get(line.get("mood") or "", next(iter(moods.values())))
+    said, out = parts(line["text"]), []
+    for i, one in enumerate(said):
+        last = i == len(said) - 1
+        up = (8 if one.endswith("?") else 0) + (6 if last and len(said) > 1 and one.endswith("!") else 0)
+        cry = one.startswith("याहू")
+        out.append((one, -22 if cry else rate, 46 if cry else pitch + up, 1.2 if cry else force, 0 if last else line.get("pause", .07)))
+    return out
+
+
+def of(race: str | dict) -> dict:
+    """The lines of one race, in order. `race` is the name of a hand-made race, or a sheet (director.py)."""
+
+    if isinstance(race, dict):
+        from app.modules.video_rendering.anime_race import director
+
+        return {key: (line["who"], acted(line)) for key, line in director.spoken(race)}
     return {key: line for key, line in LINES.items() if key.rstrip("0123456789") == {"mountain": "m", "samosa": "s"}.get(race, race)}
 
 
@@ -114,7 +147,7 @@ def trim(x):
     return x[max(0, loud[0] - int(.03 * SR)): loud[-1] + int(.07 * SR)]
 
 
-async def _phrase(gate, ffmpeg: str, clip: Path, who: str, phrase: tuple):
+async def _phrase(gate, ffmpeg: str, clip: Path, who: str, phrase: tuple, urdu: dict):
     import edge_tts
 
     text, rate, pitch, force, gap = phrase
@@ -122,7 +155,7 @@ async def _phrase(gate, ffmpeg: str, clip: Path, who: str, phrase: tuple):
     async with gate:
         for wait in (2, 6, 20, None):  # the service drops single lines now and then
             try:
-                await edge_tts.Communicate(URDU[text] if name.startswith("ur-") else text, name, rate=f"{rate:+d}%", pitch=f"{pitch:+d}Hz").save(str(clip))
+                await edge_tts.Communicate(urdu[text] if name.startswith("ur-") else text, name, rate=f"{rate:+d}%", pitch=f"{pitch:+d}Hz").save(str(clip))
                 break
             except Exception:
                 if wait is None:
@@ -132,10 +165,10 @@ async def _phrase(gate, ffmpeg: str, clip: Path, who: str, phrase: tuple):
     return np.concatenate([x / (np.sqrt(np.mean(x ** 2)) + 1e-9) * .12 * force, np.zeros(int(gap * SR))])
 
 
-async def _lines(ffmpeg: str, race: str, folder: Path) -> dict:
-    wanted = of(race)
+async def _lines(ffmpeg: str, race: str | dict, folder: Path) -> dict:
+    wanted, urdu = of(race), {**URDU, **(race.get("urdu", {}) if isinstance(race, dict) else {})}
     gate, out = asyncio.Semaphore(6), {}
-    made = await asyncio.gather(*[asyncio.gather(*[_phrase(gate, ffmpeg, folder / f"{key}-{n}.mp3", who, one) for n, one in enumerate(phrases)])
+    made = await asyncio.gather(*[asyncio.gather(*[_phrase(gate, ffmpeg, folder / f"{key}-{n}.mp3", who, one, urdu) for n, one in enumerate(phrases)])
                                   for key, (who, phrases) in wanted.items()])
     for (key, (who, phrases)), parts in zip(wanted.items(), made):
         x, dry = np.concatenate(parts), folder / f"{key}-dry.wav"
@@ -149,12 +182,12 @@ async def _lines(ffmpeg: str, race: str, folder: Path) -> dict:
     return out
 
 
-def make(ffmpeg: str, race: str, folder: Path) -> dict:
+def make(ffmpeg: str, race: str | dict, folder: Path) -> dict:
     """Writes one WAV per line of this race into `folder`. Returns who says what, how long it takes and the mouth for every frame."""
 
     folder.mkdir(parents=True, exist_ok=True)
     return asyncio.run(_lines(ffmpeg, race, folder))
 
 
-def words(race: str) -> list[str]:
+def words(race: str | dict) -> list[str]:
     return [" ".join(one[0] for one in phrases) for _, phrases in of(race).values()]

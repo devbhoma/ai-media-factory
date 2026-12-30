@@ -12,7 +12,7 @@ from app.core.errors import AppError
 from app.core.tenant import ai_settings
 from app.models import Asset, Episode, SceneRender, Script, Series, Story, TopicIdea
 from app.modules.video_rendering import anime_race
-from app.modules.video_rendering.anime_race import sound, voices
+from app.modules.video_rendering.anime_race import director, sound, voices
 from app.modules.video_rendering.progress import render_progress
 
 logger = logging.getLogger(__name__)
@@ -37,8 +37,28 @@ SHEETS = {
              "about": "चाँद पर पहली रेस! कबीर ने एक छोटी सी छलाँग लगाई... और अब वो नीचे नहीं आ रहा।"}}
 
 
+def sheet_of(race: str) -> dict:
+    """Title, topic, place and what it is about, of a hand-made race or of a sheet."""
+
+    if race not in anime_race.known():
+        raise AppError(f"Unknown race {race}. There are: {', '.join(anime_race.known())}", 422)
+    return SHEETS[race] if race in SHEETS else director.load(race)
+
+
+def key_of(race: str) -> str:
+    return f"anime-race-{race}"
+
+
+def next_race(db, channel, day) -> str | None:
+    """The next sheet that is not in the portal yet: one written for this day, else the first free one. Sheets of other days wait or are over."""
+
+    there = set(db.scalars(select(TopicIdea.cluster_key).where(TopicIdea.channel_id == channel.id, TopicIdea.cluster_key.like("anime-race-%"))))
+    free = [sheet for sheet in map(director.load, director.names()) if key_of(sheet["name"]) not in there and sheet.get("day", str(day)) == str(day)]
+    return min(free, key=lambda sheet: ("day" not in sheet, sheet.get("no", 999), sheet["name"]))["name"] if free else None
+
+
 def show(db, channel) -> Series:
-    """The racing show, made when it is not there yet: no publish times, nothing automatic."""
+    """The racing show, made when it is not there yet: no publish times, nothing automatic until the owner says so."""
 
     found = db.scalars(select(Series).where(Series.channel_id == channel.id, Series.name == SHOW)).first()
     if found is not None:
@@ -65,9 +85,7 @@ def _uuids(values) -> list:
 def add_race(db, channel, series: Series, race: str, *, take: str = "") -> Episode:
     """Topic, story, script and an empty episode for a race. `take` marks a kept test video, which is never made again."""
 
-    if race not in SHEETS:
-        raise AppError(f"Unknown race {race}. There are: {', '.join(SHEETS)}", 422)
-    sheet, key = SHEETS[race], f"anime-race-{race}{'-' + take if take else ''}"
+    sheet, key = sheet_of(race), f"{key_of(race)}{'-' + take if take else ''}"
     if db.scalar(select(TopicIdea.id).where(TopicIdea.channel_id == channel.id, TopicIdea.cluster_key == key)):
         raise AppError(f"The race {race} is already in the portal", 409)
     title = f"{'(पुराना टेस्ट) ' if take else ''}{sheet['title']} | {SHOW}"[:100]
@@ -75,7 +93,7 @@ def add_race(db, channel, series: Series, race: str, *, take: str = "") -> Episo
                       format_hint="short", status="scripted", series_id=series.id)
     db.add(topic)
     db.flush()
-    said = voices.words(race)
+    said = voices.words(anime_race.source(race))
     story = Story(channel_id=channel.id, topic_id=topic.id, status="approved", title=sheet["topic"], summary=sheet["about"], concept=sheet["about"],
                   hook=said[0], progression=said, ending=said[-1], setting=sheet["place"], estimated_duration_s=24, target_audience=series.audience,
                   source="manual")
@@ -108,6 +126,8 @@ def check(plan: dict, made: dict, probe) -> list[str]:
         failures.append("The video has no sound")
     if abs(made["loudness"] + 14) > 1.5:
         failures.append(f"Loudness is {made['loudness']} LUFS instead of -14")
+    if made.get("sheet"):
+        failures += director.doubts(plan)
     lines = sorted(plan["lines"], key=lambda line: line["start"])
     for one, after in zip(lines, lines[1:]):
         if one["end"] > after["start"] + .25:
@@ -146,7 +166,7 @@ def store(db, episode: Episode, root: Path, video: Path, audio: Path | None, pic
 
 
 def render_race(db, episode: Episode, script: Script, root: Path, work: Path) -> None:
-    """The race's own way through a render. Autopilot is not asked afterwards: a person watches every race."""
+    """The race's own way through a render. When the show has a schedule, the planner sends the finished video (control_room/planner.py)."""
 
     from app.api.serialize import episode_out
     from app.modules.video_rendering import service
@@ -168,8 +188,9 @@ def render_race(db, episode: Episode, script: Script, root: Path, work: Path) ->
         logger.exception("anime race render failed")
         service._fail(db, episode, f"Render failed: {exc}")
         return
+    made["sheet"] = race not in SHEETS
     failures = check(made["plan"], made, probe)
-    licences = audio_report(root, [resolve_sfx_path(root, cue) for cue in sound.EFFECTS[race]])
+    licences = audio_report(root, [resolve_sfx_path(root, cue) for cue in sound.borrowed(race)])
     report = {"passed": not failures, "failures": failures, "warnings": [], "audio_licences": licences,
               "music": {"own": True, "loudness": made["loudness"], "peak": made["peak"]},
               "pipeline": {"video_type": anime_race.VIDEO_TYPE, "render_engine": "three_js_in_local_chrome", "cost_tier": "free"}}

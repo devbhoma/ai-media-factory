@@ -70,8 +70,21 @@ def not_from_form(series: Series | None) -> str:
     if series is not None and series.name == SHOW:
         return "This show's songs are made from music sheets, so they can't be started from this page."
     if series is not None and series.name == RACES:
-        return "Every race of this show is built by hand for now, so it can't be started from this page."
+        return "The races of this show are made from race sheets, so they can't be started from this page."
     return ""
+
+
+def makes_races(series: Series | None) -> bool:
+    """The racing show: its schedule takes finished race sheets, not ideas that the AI writes out."""
+    from app.modules.video_rendering.anime_race.episode import SHOW
+
+    return series is not None and series.name == SHOW
+
+
+def not_from_schedule(series: Series | None) -> str:
+    """Why this show cannot make its videos for its publish times by itself ("" when it can)."""
+
+    return "" if makes_races(series) else not_from_form(series)
 
 
 def clean_title(text: str) -> str:

@@ -1,0 +1,24 @@
+{
+ "name": "tractor", "no": 4, "cover": 1.0,
+ "title": "ट्रैक्टर से सुपरकार की रेस! 🚜🏎️😂", "topic": "ट्रैक्टर और सुपरकार", "place": "गाँव का कच्चा रास्ता और कीचड़",
+ "about": "राजा खटपट की सुपरकार के सामने कबीर का ट्रैक्टर! राजा हँसता है... फिर आता है कीचड़।",
+ "tags": ["tractor", "ट्रैक्टर", "supercar", "गाँव"],
+ "world": "village", "surface": "village", "tune": "village", "speed": 15, "dust": 0.6,
+ "cars": [{"who": "kabir", "vehicle": "tractor", "lane": 2.2, "park": 0}, {"who": "raja", "vehicle": "raja", "lane": -2.2, "ahead": 1, "park": 0}],
+ "urdu": {"ट्रैक्टर से": "ٹریکٹر سے", "रेस करोगे?": "ریس کرو گے؟", "मेरी गाड़ी डूब गई!": "میری گاڑی ڈوب گئی!", "रुको!": "رکو!", "मुझे भी ले चलो!": "مجھے بھی لے چلو!", "मैं दूसरे नंबर पर आया!": "میں دوسرے نمبر پر آیا!", "क्या?": "کیا؟"},
+ "props": [{"kind": "mud", "s": "sink.raja+0.5", "lat": -2.2}, {"kind": "hut", "s": "open+15", "lat": -17, "turn": 1.5}, {"kind": "hut", "s": "finish-4", "lat": 16, "turn": -1.4}, {"kind": "cow", "s": "sink.raja+3", "lat": -8.0, "turn": 1.9}],
+ "crowd": [["finish-22", "finish+18", 110]],
+ "title_card": {"text": "गाँव की रेस", "start": 0.05, "end": 1.5},
+ "music": [0, "sink+0.5", "pull", "talk+0.1"],
+ "cheer": [[0, 0.25], ["warn", 0.06], ["pull", 0.1], ["win+0.8", 0.8], ["talk", 0.2], ["talk+1", 0.08], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["two:kabir", "face:raja"], "sec": 2.6, "moods": {"kabir": "happy"}, "lines": [{"who": "raja", "text": "ट्रैक्टर से | रेस करोगे?", "mood": "laughing"}]},
+  {"move": "drive", "id": "warn", "ahead": {"raja": 42}, "cam": ["face:kabir"], "lines": [{"who": "kabir", "text": "राजा, | आगे कीचड़ है!", "mood": "shocked"}]},
+  {"move": "drive", "id": "sink", "pace": 0.8, "stuck": ["raja"], "sec": 3.6, "pre": 1.5, "cam": ["drift:raja", "still:raja"], "sounds": [["splats", 0.7, 0.8], ["slide_whistle", 0.9, 0.35]], "lines": [{"who": "raja", "text": "अरे! | मेरी गाड़ी डूब गई!", "mood": "shocked"}]},
+  {"move": "drive", "id": "by", "pace": 0.42, "cam": ["face:kabir", "still:raja"], "lines": [{"who": "kabir", "text": "टाटा, राजा!", "mood": "happy"}, {"who": "raja", "text": "रुको! | मुझे भी ले चलो!", "mood": "angry"}]},
+  {"move": "drive", "id": "pull", "tow": {"raja": 7.5}, "lanes": {"raja": 1.6}, "sec": 2.8, "pre": 0.6, "cam": ["front:kabir", "top:raja"], "lines": [{"who": "kabir", "text": "कसके पकड़ना!", "mood": "happy"}]},
+  {"move": "finish", "id": "win", "sec": 2.8, "pre": 0.5, "cam": ["front", "stop"], "lines": [{"who": "caller", "text": "सुपरकार हार गई! | ट्रैक्टर जीत गया!"}]},
+  {"move": "stand", "id": "talk", "cam": ["still:raja", "wide:kabir", "still:raja"], "lines": [{"who": "raja", "text": "मैं दूसरे नंबर पर आया!", "mood": "happy"}, {"who": "gps", "text": "रेस में दो ही लोग थे।", "wait": 0.2}, {"who": "raja", "text": "क्या?", "mood": "shocked", "cutin": "big", "pale": true, "y": 0.42}]},
+  {"move": "stand", "cam": ["still:kabir"], "post": 0.75, "lines": [{"who": "kabir", "text": "खींचने के | पाँच सौ रुपये!", "mood": "happy"}]}
+ ]
+}

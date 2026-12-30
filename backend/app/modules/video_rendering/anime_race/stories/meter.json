@@ -1,0 +1,186 @@
+{
+ "name": "meter",
+ "no": 2,
+ "cover": "leap+1.9",
+ "title": "ऑटो वाले से रेस! मीटर चालू है! 🛺😂",
+ "topic": "मीटर चालू है",
+ "place": "भीड़ वाला रंगीन बाज़ार",
+ "about": "कबीर की गाड़ी खराब है, इसलिए वो ऑटो से रेस लगाता है। ऑटो बहुत तेज़ है... और उसका मीटर उससे भी तेज़!",
+ "tags": [
+  "auto rickshaw",
+  "ऑटो",
+  "मीटर",
+  "बाज़ार"
+ ],
+ "world": "bazaar",
+ "surface": "asphalt",
+ "tune": "bazaar",
+ "speed": 23,
+ "cars": [
+  {
+   "who": "meter",
+   "vehicle": "auto",
+   "rider": "kabir",
+   "lane": 2.1,
+   "park": 28
+  },
+  {
+   "who": "raja",
+   "vehicle": "raja",
+   "lane": -2.4,
+   "ahead": 4.5,
+   "park": -24,
+   "rest": -0.5
+  }
+ ],
+ "urdu": {
+  "ऑटो से": "آٹو سے",
+  "मुझे हराओगे?": "مجھے ہراؤ گے؟"
+ },
+ "fare": [
+  [
+   "open+2.6",
+   0
+  ],
+  [
+   "laugh",
+   45
+  ],
+  [
+   "bend+1.0",
+   90
+  ],
+  [
+   "bend+1.35",
+   140
+  ],
+  [
+   "pass",
+   190
+  ],
+  [
+   "leap+2.3",
+   260
+  ],
+  [
+   "leap+2.7",
+   360
+  ],
+  [
+   "win+0.4",
+   420
+  ],
+  [
+   "win+2.2",
+   499
+  ],
+  [
+   "bill",
+   499
+  ],
+  [
+   "bill+0.5",
+   501
+  ]
+ ],
+ "props": [
+  {
+   "kind": "cart",
+   "s": "jump+0",
+   "lat": 0,
+   "turn": 1.57
+  },
+  {
+   "kind": "cart",
+   "s": "jump+3",
+   "lat": 3.4,
+   "turn": 1.2
+  },
+  {
+   "kind": "cart",
+   "s": "jump-2",
+   "lat": -3.4,
+   "turn": 1.9
+  },
+  {
+   "kind": "purse",
+   "s": "stop+0.8",
+   "lat": 0,
+   "turn": 2.6
+  }
+ ],
+ "crowd": [
+  [
+   "start",
+   "bend",
+   60
+  ],
+  [
+   "pass",
+   "finish",
+   90
+  ],
+  [
+   "finish",
+   "finish+18",
+   70
+  ]
+ ],
+ "title_card": {
+  "text": "बाज़ार रेस",
+  "start": 0.05,
+  "end": 1.5
+ },
+ "flash": [
+  "leap+1.3"
+ ],
+ "music": [
+  0,
+  "bill+0.0"
+ ],
+ "cheer": [
+  [
+   0,
+   0.4
+  ],
+  [
+   "laugh",
+   0.12
+  ],
+  [
+   "leap+1",
+   0.2
+  ],
+  [
+   "leap+3.2",
+   0.7
+  ],
+  [
+   "win+1",
+   1.0
+  ],
+  [
+   "prize",
+   0.5
+  ],
+  [
+   "bill",
+   0.08
+  ],
+  [
+   "end",
+   0.05
+  ]
+ ],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:meter", "face:meter"], "moods": {"meter": "determined"}, "lines": [{"who": "kabir", "text": "भैया, | ये रेस जीतनी है!", "mood": "determined"}, {"who": "meter", "text": "चलो! | पर मीटर से।", "mood": "happy"}]},
+  {"move": "drive", "id": "laugh", "ahead": {"raja": 6}, "cam": ["face:raja"], "lines": [{"who": "raja", "text": "ऑटो से | मुझे हराओगे?", "mood": "laughing"}]},
+  {"move": "drift", "id": "bend", "turn": 95, "sec": 3.2, "ahead": {"raja": 7}, "pre": 1.15, "moods": {"kabir": "shocked"}, "cam": ["drift", "face:meter"], "lines": [{"who": "meter", "text": "मोड़ का, | पचास अलग!", "mood": "happy"}], "sounds": [["ding", 1.0, 0.4]]},
+  {"move": "drive", "id": "pass", "ahead": {"raja": -8}, "sec": 2.4, "moods": {"kabir": "happy"}, "cam": ["chase:meter", "face:raja"], "lines": [{"who": "raja", "text": "अरे! | ये आगे कैसे निकल गया?", "mood": "shocked", "wait": 0.7}]},
+  {"move": "jump", "id": "leap", "over": "ramp", "high": 3.4, "sec": 4.2, "pre": 1.35, "post": 0.3, "ahead": {"raja": -16}, "lines": [{"who": "kabir", "text": "याहू!", "mood": "happy"}, {"who": "meter", "text": "उड़ने का, | सौ अलग!", "mood": "happy", "wait": 0.2}], "sounds": [["ding", 2.4, 0.4]]},
+  {"move": "finish", "id": "win", "sec": 3.6, "pre": 0.6, "cam": ["front", "stop"], "lines": [{"who": "caller", "text": "ऑटो जीत गया! | इनाम, | पाँच सौ रुपये!"}]},
+  {"move": "stand", "id": "prize", "cam": ["still:meter:right"], "lines": [{"who": "kabir", "text": "याहू! | इनाम मेरा!", "mood": "happy"}]},
+  {"move": "stand", "id": "bill", "cam": ["two:meter", "still:meter:right"], "post": 0.15, "lines": [{"who": "meter", "text": "भाड़ा हुआ, | पाँच सौ एक।", "mood": "determined", "wait": 0.2}, {"who": "kabir", "text": "क्या?", "mood": "shocked", "wait": 0.25, "cutin": "big", "pale": true, "y": 0.56}]},
+  {"move": "stand", "cam": ["still:meter:right"], "post": 0.7, "moods": {"kabir": "shocked"}, "lines": [{"who": "meter", "text": "और हाँ, | छुट्टा देना!", "mood": "happy"}]}
+ ]
+}

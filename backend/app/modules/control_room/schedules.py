@@ -18,7 +18,7 @@ from app.models import Channel, Episode, Script, Series, TopicIdea, WorkTask
 from app.modules.autopilot.release import SLOT_TOLERANCE
 from app.modules.autopilot.show_schedule import DAY_NAMES, describe, normalize_schedule, upcoming_slots
 from app.modules.compilations.service import MIN_EPISODES, candidates
-from app.modules.new_video.suggest import not_from_form
+from app.modules.new_video.suggest import not_from_schedule
 from app.modules.video_types.registry import spec_for
 
 FORMATS = ("short", "long")
@@ -60,7 +60,7 @@ def _normal(value: dict | None) -> dict:
 def makes_itself(series: Series) -> bool:
     """The owner switched on that this show's Shorts are made for its publish times. Long videos: not yet."""
 
-    return series.status == "active" and bool(series.schedule) and _options(series, "short")["make"] and not not_from_form(series)
+    return series.status == "active" and bool(series.schedule) and _options(series, "short")["make"] and not not_from_schedule(series)
 
 
 def show(db, channel: Channel, series_id: uuid.UUID) -> Series:
@@ -153,8 +153,8 @@ def effect(db, channel: Channel, series: Series, body: dict) -> dict:
 
 def save(db, channel: Channel, series: Series, body: dict) -> Series:
     automation = dict(series.automation or {})
-    if (body.get("short") or {}).get("make") and not_from_form(series):
-        raise AppError(not_from_form(series), 422)
+    if (body.get("short") or {}).get("make") and not_from_schedule(series):
+        raise AppError(not_from_schedule(series), 422)
     for fmt in FORMATS:
         if body.get(fmt) is None:
             continue
@@ -229,7 +229,7 @@ def schedule_view(db, channel: Channel) -> dict:
         shows.append({
             "id": str(series.id), "name": series.name, "short": plan_out(series, "short"), "long": plan_out(series, "long"),
             "joinable": len(candidates(db, channel, series.id)), "join_needs": MIN_EPISODES,
-            "note": not_from_form(series),
+            "note": not_from_schedule(series),
             "spare": spare.get(series.id, 0), "week": _slots(db, channel, series, 7),
         })
     return {"shows": shows, "clashes": clashes(_plans(rows)),

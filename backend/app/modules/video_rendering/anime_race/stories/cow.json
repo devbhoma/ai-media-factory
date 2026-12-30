@@ -1,0 +1,28 @@
+{
+ "name": "cow", "no": 5, "cover": "moo+0.9",
+ "title": "गाय ने रेस जीत ली! 🐄🏁😂", "topic": "गाय बीच सड़क में", "place": "गाँव की सड़क, फ़िनिश से ठीक पहले",
+ "about": "राजा और कबीर फ़िनिश के बिल्कुल पास हैं। बस सड़क के बीच में कोई खड़ा है, जिसे कोई जल्दी नहीं है।",
+ "tags": ["cow", "गाय", "गाँव", "सड़क"],
+ "world": "village", "surface": "village", "tune": "village", "speed": 25, "dust": 0.55,
+ "cars": [{"who": "raja", "vehicle": "raja", "lane": -2.6, "park": 8}, {"who": "kabir", "vehicle": "offroad", "lane": 2.7, "ahead": -5, "park": -8, "rest": 0.3, "late": 0.5}],
+ "urdu": {"रास्ता छोड़ो!": "راستہ چھوڑو!", "राजा आ रहा है!": "راجا آ رہا ہے!", "ब्रेक! ब्रेक!": "بریک! بریک!", "ओ गाय!": "او گائے!", "मैं राजा हूँ!": "میں راجا ہوں!", "ये भी रेस में थी?": "یہ بھی ریس میں تھی؟"},
+ "gates": [["stop+17", "फ़िनिश"]],
+ "crowd": [["stop+8", "stop+34", 120]],
+ "props": [{"kind": "cow", "s": "stop+7.6", "lat": 0, "turn": 3.0, "walk": [[0, "stop+7.6", 0], ["please+1.9", "stop+7.6", 0], ["cross+2.4", "stop+19", 0.2], ["end+4", "stop+27", 0.4]]},
+  {"kind": "hut", "s": "open+18", "lat": 17, "turn": -1.5}, {"kind": "hut", "s": "bend", "lat": 19, "turn": -1.5}],
+ "title_card": {"text": "गाँव की रेस", "start": 0.05, "end": 1.5},
+ "music": [0, "brake+1.2", "cross", "ask"],
+ "cheer": [[0, 0.2], ["brake", 0.1], ["please", 0.05], ["cross+0.6", 0.15], ["cross+1.4", 0.9], ["ask", 0.12], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:raja"], "sec": 2.7, "lines": [{"who": "raja", "text": "रास्ता छोड़ो! | राजा आ रहा है!", "mood": "laughing"}]},
+  {"move": "drift", "id": "bend", "turn": 85, "sec": 2.3, "ahead": {"kabir": -8}},
+  {"move": "drive", "id": "look", "cam": ["face:kabir"], "ahead": {"kabir": -6}, "lines": [{"who": "kabir", "text": "राजा, | सामने देखो!", "mood": "shocked"}]},
+  {"move": "finish", "id": "brake", "sec": 2.7, "pre": 0.35, "cam": ["face:raja", "stop:raja"], "sounds": [["record_scratch", 1.75, 0.5]], "lines": [{"who": "raja", "text": "ब्रेक! ब्रेक!", "mood": "shocked"}]},
+  {"move": "stand", "id": "moo", "sec": 1.7, "cam": ["ahead:raja"], "sounds": [["moo", 0.2, 0.9]]},
+  {"move": "stand", "id": "shout", "cam": ["still:raja"], "lines": [{"who": "raja", "text": "ओ गाय! | मैं राजा हूँ!", "mood": "angry"}]},
+  {"move": "stand", "id": "please", "sec": 2.6, "cam": ["still:kabir", "ahead:kabir"], "sounds": [["moo", 1.7, 0.7]], "lines": [{"who": "kabir", "text": "मैडम, | ज़रा साइड प्लीज़!", "mood": "happy"}]},
+  {"move": "stand", "id": "cross", "sec": 3.6, "pre": 1.5, "cam": ["chase:raja"], "lines": [{"who": "caller", "text": "और गाय जीत गई!"}]},
+  {"move": "stand", "id": "ask", "cam": ["still:raja", "two:raja"], "lines": [{"who": "raja", "text": "ये भी रेस में थी?", "mood": "shocked"}, {"who": "gps", "text": "आप गाय से हार गए हैं।", "wait": 0.25}]},
+  {"move": "stand", "cam": ["ahead:raja"], "sec": 1.6, "sounds": [["moo", 0.15, 0.8]]}
+ ]
+}

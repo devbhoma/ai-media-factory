@@ -1,0 +1,155 @@
+{
+ "name": "newyear",
+ "no": 1,
+ "day": "2027-01-01",
+ "cover": "again7+1.0",
+ "title": "नए साल की पहली रेस! 🎆🏎️😂",
+ "topic": "नए साल की पहली रेस",
+ "place": "आतिशबाज़ी वाला रात का शहर",
+ "about": "रेस बारह बजे शुरू होगी। राजा खटपट को इंतज़ार पसंद नहीं... और वो सच में जीत जाता है। बस, साल ग़लत है!",
+ "tags": [
+  "new year",
+  "नया साल",
+  "happy new year 2027",
+  "car race"
+ ],
+ "world": "city",
+ "surface": "asphalt",
+ "tune": "newyear",
+ "look": "night",
+ "speed": 27,
+ "end_turn": 0,
+ "cars": [
+  {
+   "who": "raja",
+   "vehicle": "raja",
+   "lane": -2.1,
+   "park": 34
+  },
+  {
+   "who": "kabir",
+   "vehicle": "kabir",
+   "lane": 2.2,
+   "ahead": 0,
+   "waits": true,
+   "park": -30
+  }
+ ],
+ "urdu": {
+  "इंतज़ार?": "انتظار؟",
+  "मैं नहीं करता!": "میں نہیں کرتا!",
+  "सबसे आगे,": "سب سے آگے،",
+  "सिर्फ़ मैं!": "صرف میں!",
+  "मैं तो जीत गया!": "میں تو جیت گیا!",
+  "पर पहले तो": "پر پہلے تو",
+  "मैं आया था!": "میں آیا تھا!",
+  "क्या?": "کیا؟"
+ },
+ "timer": {
+  "start": "alone+0.0",
+  "stop": "again7+0",
+  "first": 10,
+  "last": 0,
+  "end": "again7+0.3"
+ },
+ "clock": "start+7",
+ "gates": [
+  [
+   "start+7",
+   "नए साल की रेस",
+   "#5b2fc4",
+   "#ffe14a"
+  ],
+  [
+   "finish",
+   "फ़िनिश"
+  ]
+ ],
+ "crowd": [
+  [
+   "start-6",
+   "start+30",
+   70
+  ],
+  [
+   "finish-22",
+   "finish+18",
+   110
+  ]
+ ],
+ "title_card": {
+  "text": "रात के 11:59",
+  "start": 0.05,
+  "end": 1.6
+ },
+ "titles": [
+  {
+   "text": "नया साल 2027!",
+   "start": "again7+0.15",
+   "end": "again7+1.75"
+  }
+ ],
+ "fireworks": [
+  "again7+0",
+  "end",
+  36
+ ],
+ "flash": [
+  "again7+0"
+ ],
+ "music": [
+  0,
+  "talk+1.5"
+ ],
+ "cheer": [
+  [
+   0,
+   0.35
+  ],
+  [
+   "go+1",
+   0.1
+  ],
+  [
+   "count",
+   0.5
+  ],
+  [
+   "again7",
+   0.4
+  ],
+  [
+   "again7+1.4",
+   0.4
+  ],
+  [
+   "again7+2.0",
+   1.0
+  ],
+  [
+   "talk",
+   0.45
+  ],
+  [
+   "talk+1.5",
+   0.08
+  ],
+  [
+   "end",
+   0.05
+  ]
+ ],
+ "beats": [
+  {"move": "stand", "id": "line", "cam": ["two"], "lines": [{"who": "caller", "text": "बारह बजे शुरू होगी, | नए साल की पहली रेस!"}]},
+  {"move": "start", "id": "go", "go": 1.45, "sec": 2.7, "cam": ["still:raja", "front:raja"], "lines": [{"who": "raja", "text": "इंतज़ार? | मैं नहीं करता!", "mood": "laughing"}]},
+  {"move": "drive", "id": "alone", "cam": ["still:kabir"], "lines": [{"who": "kabir", "text": "अरे! | अभी दस सेकंड बाकी हैं!", "mood": "shocked"}]},
+  {"move": "drift", "id": "bend", "turn": 92, "sec": 2.2, "pre": 0.35, "lines": [{"who": "raja", "text": "सबसे आगे, | सिर्फ़ मैं!", "mood": "laughing"}]},
+  {"move": "finish", "id": "first", "sec": 2.6, "pre": 0.85, "lines": [{"who": "raja", "text": "मैं तो जीत गया!", "mood": "happy"}]},
+  {"move": "stand", "id": "count", "lead": "kabir", "cam": ["front:kabir", "still:kabir"], "pre": 0.05, "post": 0.05, "moods": {"kabir": "determined"}, "lines": [{"who": "caller", "text": "तीन! | दो! | एक!", "pause": 0.08}]},
+  {"id": "again7", "again": "go", "lead": "kabir", "sec": 2.4, "pre": 0.3, "cam": ["wide:kabir"], "lines": [{"who": "caller", "text": "हैप्पी न्यू ईयर!"}], "until": "alone"},
+  {"again": "bend", "lead": "kabir", "sec": 2.0, "cam": ["drift:kabir", "low:kabir"], "lines": [{"who": "kabir", "text": "याहू!", "mood": "happy"}]},
+  {"again": "first", "lead": "kabir", "sec": 2.6, "cam": ["front:kabir", "stop:kabir"], "pre": 0.3, "lines": [{"who": "caller", "text": "नए साल की रेस, | कबीर जीत गया!"}]},
+  {"move": "stand", "id": "talk", "lead": "raja", "cam": ["still:raja", "two:raja", "still:raja"], "lines": [{"who": "raja", "text": "पर पहले तो | मैं आया था!", "mood": "angry"}, {"who": "gps", "text": "आप पिछले साल की रेस जीते हैं।", "wait": 0.15}, {"who": "raja", "text": "क्या?", "mood": "shocked", "cutin": "big", "pale": true, "y": 0.42, "wait": 0.05}]},
+  {"move": "stand", "lead": "kabir", "cam": ["two:kabir"], "post": 0.75, "lines": [{"who": "gps", "text": "अगली रेस, | एक साल बाद।", "wait": 0.25}]}
+ ]
+}

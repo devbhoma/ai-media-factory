@@ -25,6 +25,7 @@ from app.core.time import IST, as_utc, ist_day_start, iso, utcnow
 from app.models import Channel, Episode, ProductionSlot, PublishingJob, Script, ScriptDraftRun, Series, Story, StoryGenerationRun, TopicIdea, WorkTask
 from app.modules.autopilot.show_schedule import upcoming_slots
 from app.modules.control_room.schedules import _options, active_shows, makes_itself
+from app.modules.new_video.suggest import makes_races
 from app.modules.script_generation.review import held, review_of
 from app.modules.work import queue
 from app.modules.work.handlers import STOPPED
@@ -44,6 +45,7 @@ STORIES = 2  # the better one is written
 ON_YOUTUBE = ("pending", "uploading", "uploaded", "waiting_limit")
 NO_IDEA = "No unused idea is left in this show. New ones are written while the Mac is idle; you can also add your own."
 TOO_WEAK = "Its script was not good enough, also after writing it again."
+NO_RACE = "No race sheet is left. Finished races still go out; new sheets go into anime_race/stories."
 NO_ACCEPTED = "This show tells known events, so it only uses ideas you accepted. Accept one on the show's page."
 
 
@@ -243,6 +245,25 @@ def _next_idea(db, channel: Channel, series: Series) -> TopicIdea | None:
     return next(iter(accepted if needs_accepted_ideas(series) else [*accepted, *rows]), None)
 
 
+def _next_race(db, channel: Channel, series: Series, slot: ProductionSlot) -> TopicIdea | None:
+    """The next race: a finished one that has no time, else the next sheet, which is put into the portal here."""
+
+    from app.modules.video_rendering.anime_race.episode import add_race, next_race
+
+    used = select(ProductionSlot.topic_id).where(ProductionSlot.topic_id.is_not(None))
+    booked = select(PublishingJob.episode_id).where(PublishingJob.status.in_(ON_YOUTUBE))
+    for topic in db.scalars(select(TopicIdea).join(Episode, Episode.topic_id == TopicIdea.id).where(
+            TopicIdea.series_id == series.id, TopicIdea.id.not_in(used), TopicIdea.status != "dismissed", Episode.format == slot.format,
+            Episode.state.in_(("script_approved", "qc_passed", "approved_for_upload")), Episode.youtube_video_id.is_(None),
+            Episode.id.not_in(booked)).order_by(Episode.created_at)):
+        script = _script_of(db, topic.id)
+        payload = (script.payload or {}) if script is not None else {}
+        if payload.get("race") and not payload.get("take") and not (topic.automation or {}).get("hold"):  # a take is an old test
+            return topic
+    race = next_race(db, channel, as_utc(slot.publish_at).astimezone(IST).date())
+    return db.get(TopicIdea, add_race(db, channel, series, race).topic_id) if race else None
+
+
 def _give(db, slot: ProductionSlot, topic: TopicIdea, series: Series) -> None:
     slot.topic_id = topic.id
     topic.status = "scripted" if topic.status == "scripted" else "accepted"
@@ -331,12 +352,13 @@ def _advance(db, channel: Channel, series: Series, slot: ProductionSlot, now: da
         if seen.kind == "empty":
             if not _time_left(slot, now):
                 return _write(db, slot, "stuck", "Too late to make a new video for this time.")
-            topic = _next_idea(db, channel, series)
+            races = makes_races(series)
+            topic = _next_race(db, channel, series, slot) if races else _next_idea(db, channel, series)
             if topic is None:
-                return _write(db, slot, "stuck", NO_ACCEPTED if needs_accepted_ideas(series) else NO_IDEA)
+                return _write(db, slot, "stuck", NO_RACE if races else NO_ACCEPTED if needs_accepted_ideas(series) else NO_IDEA)
             _give(db, slot, topic, series)
             db.commit()
-            seen = Look("start")
+            seen = look(db, slot) if races else Look("start")  # a race sheet is already a script
         try:
             if seen.kind == "start":
                 _start_story(db, db.get(TopicIdea, slot.topic_id))

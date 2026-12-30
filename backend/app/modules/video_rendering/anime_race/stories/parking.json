@@ -1,0 +1,25 @@
+{
+ "name": "parking", "no": 6, "cover": "race+0.8",
+ "title": "रेस जीत ली, पर पार्किंग नहीं मिली! 🅿️😂", "topic": "पार्किंग कहाँ है?", "place": "त्योहार वाला बाज़ार",
+ "about": "राजा खटपट सबसे पहले पहुँचता है। पर रेस तब पूरी होगी, जब गाड़ी पार्क होगी... और बाज़ार में पार्किंग? मीटर भैया को सब पता है।",
+ "tags": ["parking", "पार्किंग", "auto rickshaw", "ऑटो", "बाज़ार"],
+ "world": "bazaar", "surface": "asphalt", "tune": "bazaar", "speed": 26,
+ "cars": [{"who": "raja", "vehicle": "raja", "lane": -2.4, "park": 32}, {"who": "meter", "vehicle": "auto", "rider": "kabir", "lane": 2.6, "ahead": -7, "park": -12, "rest": 0.6, "late": 2.0}],
+ "urdu": {"बाज़ार में": "بازار میں", "सबसे तेज़ मैं!": "سب سے تیز میں!", "मैं तो जीत गया!": "میں تو جیت گیا!", "पार्किंग कहाँ है?": "پارکنگ کہاں ہے؟", "तीन किलोमीटर?": "تین کلومیٹر؟"},
+ "gates": [["finish", "फ़िनिश"], ["stop+23", "पार्किंग फ़ुल", "#1f6bff", "#ffffff"]],
+ "crowd": [["finish-22", "finish+16", 90]],
+ "title_card": {"text": "बाज़ार रेस", "start": 0.05, "end": 1.5},
+ "music": [0, "rule"],
+ "cheer": [[0, 0.3], ["race", 0.1], ["first+0.9", 0.8], ["rule", 0.2], ["where", 0.06], ["joke", 0.4], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:raja"], "sec": 2.4, "lines": [{"who": "raja", "text": "बाज़ार में | सबसे तेज़ मैं!", "mood": "laughing"}]},
+  {"move": "drift", "id": "bend", "turn": -90, "sec": 2.2, "ahead": {"meter": -11}},
+  {"move": "jump", "id": "race", "over": "ramp", "high": 2.6, "sec": 2.7, "ahead": {"meter": -18}},
+  {"move": "finish", "id": "first", "sec": 2.7, "pre": 0.8, "cam": ["front", "stop"], "lines": [{"who": "raja", "text": "मैं तो जीत गया!", "mood": "happy"}]},
+  {"move": "stand", "id": "rule", "pre": 0.35, "cam": ["still:raja"], "lines": [{"who": "gps", "text": "पहले गाड़ी पार्क कीजिए।"}]},
+  {"move": "stand", "id": "where", "cam": ["still:raja:left", "road:raja"], "lines": [{"who": "raja", "text": "पार्किंग कहाँ है?", "mood": "angry"}, {"who": "gps", "text": "तीन किलोमीटर पीछे।", "wait": 0.25}]},
+  {"move": "stand", "id": "shock", "cam": ["still:raja"], "lines": [{"who": "raja", "text": "तीन किलोमीटर?", "mood": "shocked", "cutin": "big", "pale": true, "y": 0.42}]},
+  {"move": "stand", "id": "joke", "cam": ["still:meter:right", "two:meter"], "lines": [{"who": "meter", "text": "अपना ऑटो | कहीं भी पार्क!", "mood": "happy"}, {"who": "caller", "text": "ऑटो जीत गया!"}]},
+  {"move": "stand", "cam": ["still:meter:right"], "post": 0.75, "lines": [{"who": "meter", "text": "पार्किंग के | बीस रुपये!", "mood": "happy"}]}
+ ]
+}

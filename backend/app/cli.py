@@ -193,7 +193,7 @@ def main() -> None:
     jungle.add_argument("--mix", help="sound version (default: the one in the sheet)")
     concert = sub.add_parser("jungle-concert", help="put a jungle band concert (jungle_band/concerts) into the portal and make the long video")
     concert.add_argument("concert")
-    race = sub.add_parser("anime-race", help="put an anime race (anime_race/races.py) into the portal and make its video; again: the same episode")
+    race = sub.add_parser("anime-race", help="put an anime race (anime_race/races.py or a sheet in anime_race/stories) into the portal and make its video; again: the same episode")
     race.add_argument("race")
     story = sub.add_parser("block-story", help="put a long block-world story (block_world/stories) into the portal and make the video; again: new words, same episode")
     story.add_argument("story")

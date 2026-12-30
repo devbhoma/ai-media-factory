@@ -1,0 +1,152 @@
+{
+ "name": "nani",
+ "no": 3,
+ "cover": "leap+1.7",
+ "title": "नानी स्कूटी पर? सबको हरा दिया! 🛵👵😂",
+ "topic": "नानी सब्ज़ी लेने निकलीं",
+ "place": "पहाड़ी गाँव की घुमावदार सड़क",
+ "about": "पहाड़ की सबसे ख़तरनाक रेस में एक स्कूटी सबसे आगे निकल जाती है। नानी को पता ही नहीं कि रेस चल रही है। उन्हें तो बस टमाटर चाहिए!",
+ "tags": [
+  "नानी",
+  "scooty",
+  "स्कूटी",
+  "पहाड़"
+ ],
+ "world": "village",
+ "surface": "village",
+ "tune": "village",
+ "speed": 25,
+ "cars": [
+  {
+   "who": "nani",
+   "vehicle": "scooter-nani",
+   "lane": 0.2,
+   "park": 30
+  },
+  {
+   "who": "raja",
+   "vehicle": "raja",
+   "lane": -2.9,
+   "ahead": 15,
+   "park": -20,
+   "rest": -0.6,
+   "late": 1.6
+  },
+  {
+   "who": "kabir",
+   "vehicle": "kabir",
+   "lane": 3.0,
+   "ahead": 13,
+   "park": 24,
+   "rest": -1.4,
+   "late": 1.9
+  }
+ ],
+ "urdu": {
+  "मुझसे आगे": "مجھ سے آگے",
+  "कोई नहीं जा सकता!": "کوئی نہیں جا سکتا!",
+  "ये कौन है?": "یہ کون ہے؟",
+  "मैं राजा हूँ!": "میں راجا ہوں!"
+ },
+ "props": [
+  {
+   "kind": "hut",
+   "s": "open+20",
+   "lat": 17,
+   "turn": -1.5
+  },
+  {
+   "kind": "hut",
+   "s": "ask",
+   "lat": -18,
+   "turn": 1.5
+  },
+  {
+   "kind": "hut",
+   "s": "finish-4",
+   "lat": 16,
+   "turn": -1.4
+  },
+  {
+   "kind": "hut",
+   "s": "stop+12",
+   "lat": -16,
+   "turn": 2.2
+  },
+  {
+   "kind": "trophy",
+   "s": "stop-0.4",
+   "lat": 1.35,
+   "turn": 3.14,
+   "from": "win+2.1",
+   "scale": 1.05
+  }
+ ],
+ "crowd": [
+  [
+   "start",
+   "start+60",
+   40
+  ],
+  [
+   "finish-24",
+   "finish+20",
+   120
+  ]
+ ],
+ "title_card": {
+  "text": "पहाड़ रेस",
+  "start": 0.05,
+  "end": 1.5
+ },
+ "flash": [
+  "leap+1.25"
+ ],
+ "music": [
+  0,
+  "shop+0.2"
+ ],
+ "cheer": [
+  [
+   0,
+   0.3
+  ],
+  [
+   "horn",
+   0.08
+  ],
+  [
+   "leap+3",
+   0.1
+  ],
+  [
+   "win+0.8",
+   1.0
+  ],
+  [
+   "cup",
+   0.12
+  ],
+  [
+   "shop",
+   0.08
+  ],
+  [
+   "end",
+   0.05
+  ]
+ ],
+ "dust": 0.55,
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:raja", "face:raja"], "lines": [{"who": "caller", "text": "पहाड़ की सबसे ख़तरनाक रेस!"}, {"who": "raja", "text": "मुझसे आगे | कोई नहीं जा सकता!", "mood": "laughing"}]},
+  {"move": "drive", "id": "horn", "pre": 0.6, "cam": ["face:nani"], "ahead": {"raja": 9, "kabir": 7}, "lines": [{"who": "nani", "text": "बेटा, | ज़रा साइड देना!", "mood": "happy"}], "sounds": [["beep", 0.05, 0.6], ["beep", 0.38, 0.6]]},
+  {"move": "drive", "id": "pass", "sec": 2.0, "pre": 0.6, "cam": ["chase:nani", "face:raja"], "ahead": {"raja": -7, "kabir": -4.5}, "lines": [{"who": "raja", "text": "अरे! | ये कौन है?", "mood": "shocked", "wait": 0.35}]},
+  {"move": "drive", "id": "ask", "cam": ["face:kabir", "face:nani"], "ahead": {"kabir": -1.0, "raja": -9}, "lines": [{"who": "kabir", "text": "नानी? | आप भी रेस में?", "mood": "shocked"}, {"who": "nani", "text": "कौन सी रेस? | मैं तो टमाटर लेने निकली हूँ!", "mood": "happy"}]},
+  {"move": "drift", "id": "bend", "turn": -100, "sec": 2.1, "ahead": {"kabir": -9, "raja": -15}},
+  {"move": "jump", "id": "leap", "over": "gap", "high": 4.4, "sec": 3.6, "pre": 1.05, "ahead": {"kabir": -20, "raja": -26}, "lines": [{"who": "nani", "text": "सड़क में | कितने गड्ढे हैं!", "mood": "determined"}]},
+  {"move": "finish", "id": "win", "moods": {"nani": "happy"}, "sec": 2.8, "pre": 0.45, "cam": ["front", "stop"], "lines": [{"who": "caller", "text": "नानी जीत गई! | ये लीजिए ट्रॉफ़ी!"}]},
+  {"move": "stand", "id": "cup", "cam": ["still:nani"], "lines": [{"who": "nani", "text": "वाह! | अच्छी टोकरी है!", "mood": "happy"}]},
+  {"move": "stand", "id": "shop", "pre": 0.1, "cam": ["two:nani", "still:raja"], "lines": [{"who": "nani", "text": "बेटा, | टमाटर कैसे दिए?", "mood": "determined"}, {"who": "raja", "text": "मैं राजा हूँ!", "mood": "angry", "cutin": true, "y": 0.27}]},
+  {"move": "stand", "cam": ["still:nani"], "post": 0.75, "lines": [{"who": "nani", "text": "तो धनिया | फ़्री देना!", "mood": "happy"}], "moods": {"raja": "shocked"}}
+ ]
+}
