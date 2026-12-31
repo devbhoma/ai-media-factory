@@ -1,0 +1,30 @@
+{
+ "name": "challan",
+ "no": 28,
+ "cover": "fine+1.0",
+ "title": "चाँद पर भी कट गया राजा का चालान! 🌕🚨😂",
+ "topic": "चाँद की ट्रैफ़िक पुलिस",
+ "place": "चाँद",
+ "about": "राजा सोचता है कि चाँद पर कोई पुलिस नहीं है। टर्बो-९ सोचता है कि नियम हर जगह हैं।",
+ "tags": ["moon", "चाँद", "चालान", "रोबोट"],
+ "world": "moon",
+ "surface": "moon",
+ "tune": "moon",
+ "speed": 22,
+ "dust": 0.4,
+ "cars": [{"who": "kabir", "vehicle": "rover", "lane": 3.3, "park": 12}, {"who": "raja", "vehicle": "raja", "lane": -3.2, "ahead": 5, "arrives": false}, {"who": "turbo", "vehicle": "robot", "lane": 0.1, "ahead": -22, "arrives": false}],
+ "gear": [{"kind": "siren", "who": "turbo", "from": "law"}],
+ "urdu": {"चाँद पर": "چاند پر", "कोई पुलिस नहीं!": "کوئی پولیس نہیں!", "चाँद पर भी चालान?": "چاند پر بھی چالان؟", "पैसे तो घर पर हैं!": "پیسے تو گھر پر ہیں!"},
+ "crowd": [],
+ "title_card": {"text": "चाँद की रेस", "start": 0.05, "end": 1.5},
+ "music": [0, "law+0.2", "win", "own"],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:raja", "face:raja"], "sec": 2.6, "lines": [{"who": "raja", "text": "चाँद पर | कोई पुलिस नहीं!", "mood": "laughing"}]},
+  {"move": "drift", "id": "bend", "turn": -80, "sec": 2.1},
+  {"move": "drive", "id": "law", "ahead": {"turbo": -4}, "pre": 0.8, "sec": 2.6, "cam": ["front:turbo"], "sounds": [["beep", 0.1, 0.7], ["beep", 0.6, 0.7], ["beep", 1.1, 0.6]], "lines": [{"who": "turbo", "text": "कृपया | गाड़ी रोकिए।", "mood": "determined"}]},
+  {"move": "drive", "id": "fine", "stops": ["raja", "turbo"], "pre": 1.2, "cam": ["still:turbo", "still:raja"], "sounds": [["record_scratch", 0.3, 0.4], ["ding", 3.2, 0.4]], "lines": [{"who": "turbo", "text": "तेज़ चलाने का चालान, | पाँच सौ रुपये।", "mood": "determined"}, {"who": "raja", "text": "चाँद पर भी चालान?", "mood": "shocked"}]},
+  {"move": "finish", "id": "win", "cam": ["front:kabir", "stop:kabir"], "lines": [{"who": "kabir", "text": "मैं तो | धीरे ही चला!", "mood": "laughing"}]},
+  {"move": "stand", "id": "own", "cam": ["still:turbo"], "sounds": [["ding", 0.1, 0.5], ["beep", 2.3, 0.5]], "lines": [{"who": "turbo", "text": "मैं भी तेज़ चला। | मेरा भी चालान।", "mood": "shocked"}]},
+  {"move": "stand", "id": "last", "cam": ["still:raja", "top:raja"], "post": 0.8, "sounds": [["rimshot", 4.4, 0.35]], "lines": [{"who": "raja", "text": "पैसे तो घर पर हैं!", "mood": "shocked"}, {"who": "gps", "text": "घर, | चार लाख किलोमीटर दूर है।", "wait": 0.2}]}
+ ]
+}

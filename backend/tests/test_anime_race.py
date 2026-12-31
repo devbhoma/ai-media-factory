@@ -124,17 +124,27 @@ def test_a_halt_really_stops_the_car():
     assert any(standing) and not standing[30]
 
 
-def test_every_day_until_the_kite_festival_has_a_race(db):
+def test_every_day_of_january_has_a_race(db):
     channel, show, given = current_channel(db), None, []
     show = portal.show(db, channel)
     for done in ("newyear", "nani", "meter", "tractor", "cow", "parking"):
         portal.add_race(db, channel, show, done)
-    for day in range(7, 15):
+    for day in range(7, 32):
         name = portal.next_race(db, channel, f"2027-01-{day:02d}")
         portal.add_race(db, channel, show, name)
         given.append(name)
-    assert given == ["kitchen", "foodtruck", "robot", "volcano", "octopus", "ghost", "reverse", "kite"]
-    assert portal.next_race(db, channel, "2027-01-15") is None
+    assert given == ["kitchen", "foodtruck", "robot", "volcano", "octopus", "ghost", "reverse", "kite", "breaker", "horn", "wash", "cable", "peel", "train",
+                     "sorry", "magnet", "baraat", "heater", "vanish", "republic", "tyres", "challan", "turtle", "monster", "honest"]
+    assert portal.next_race(db, channel, "2027-02-01") is None
+
+
+def test_a_car_that_stops_on_the_way_stays_there():
+    for name in ("horn", "cable", "monster"):
+        sheet, _, rows = _ways(name)
+        assert any("raja" in beat.get("stops", []) for beat in sheet["beats"])
+        last = rows["raja"][-1]
+        assert math.hypot(last[0] - rows["raja"][-60][0], last[2] - rows["raja"][-60][2]) < .1
+        assert math.hypot(last[0] - rows["kabir"][-1][0], last[2] - rows["kabir"][-1][2]) > 4
 
 
 def test_a_sheet_for_one_day_waits_for_it(db):

@@ -1,0 +1,32 @@
+{
+ "name": "tyres",
+ "no": 27,
+ "cover": "gone+1.7",
+ "title": "भुक्खड़ ने टायर को डोनट समझ लिया! 🍩🛞😂",
+ "topic": "टायर या डोनट?",
+ "place": "समुद्र के किनारे की सड़क",
+ "about": "राजा ने सबसे महँगे टायर लगवाए हैं। गोल, काले और चमकदार। भुक्खड़ को वो कुछ और लगते हैं।",
+ "tags": ["donut", "भुक्खड़", "टायर", "food truck"],
+ "world": "coast",
+ "surface": "coast",
+ "tune": "coast",
+ "speed": 23,
+ "dust": 0.5,
+ "cars": [{"who": "bhukkad", "vehicle": "foodtruck", "rider": "kabir", "lane": 2.7, "park": 10}, {"who": "raja", "vehicle": "raja", "lane": -2.8, "ahead": 6, "arrives": false}],
+ "gear": [{"kind": "bald", "who": "raja", "from": "gone+0.3", "step": 0.3}],
+ "urdu": {"मेरे टायर": "میرے ٹائر", "सबसे महँगे हैं!": "سب سے مہنگے ہیں!", "अरे!": "ارے!", "मेरे टायर कहाँ गए?": "میرے ٹائر کہاں گئے؟", "मेरे टायर वापस करो!": "میرے ٹائر واپس کرو!"},
+ "crowd": [["finish-22", "finish+18", 90]],
+ "title_card": {"text": "नए टायर", "start": 0.05, "end": 1.5},
+ "music": [0, "gone+1.4", "chew", "ask"],
+ "cheer": [[0, 0.1], ["win+0.7", 0.8], ["ask", 0.08], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "sec": 2.4, "cam": ["low:raja", "face:raja"], "lines": [{"who": "raja", "text": "मेरे टायर | सबसे महँगे हैं!", "mood": "laughing"}]},
+  {"move": "drive", "id": "see", "cam": ["face:bhukkad", "face:bhukkad"], "lines": [{"who": "bhukkad", "text": "काले काले | गोल डोनट!", "mood": "happy"}, {"who": "kabir", "text": "भुक्खड़, | वो डोनट नहीं हैं!", "mood": "shocked"}]},
+  {"move": "drift", "id": "bend", "turn": 90, "sec": 2.1, "cam": ["drift:raja", "low:raja"]},
+  {"move": "drive", "id": "gone", "stops": ["raja"], "sec": 3.6, "pre": 1.7, "cam": ["land:raja", "still:raja"], "sounds": [["munch", 0.2, 0.9], ["pop", 0.3, 0.6], ["pop", 0.6, 0.6], ["pop", 0.9, 0.6], ["thud", 1.5, 0.9]], "lines": [{"who": "raja", "text": "अरे! | मेरे टायर कहाँ गए?", "mood": "shocked"}]},
+  {"move": "drive", "id": "chew", "pre": 0.7, "cam": ["face:bhukkad"], "sounds": [["munch", 0.05, 0.8]], "lines": [{"who": "bhukkad", "text": "थोड़े कड़क थे!", "mood": "laughing"}]},
+  {"move": "finish", "id": "win", "cam": ["front:bhukkad", "stop:bhukkad"], "moods": {"kabir": "happy", "bhukkad": "happy"}, "lines": [{"who": "caller", "text": "फ़ूड ट्रक जीत गया!"}]},
+  {"move": "stand", "id": "ask", "cam": ["still:raja"], "lines": [{"who": "raja", "text": "मेरे टायर वापस करो!", "mood": "angry"}]},
+  {"move": "stand", "id": "last", "cam": ["still:bhukkad"], "pre": 1.0, "post": 0.9, "sounds": [["burp", 0.1, 0.9], ["rimshot", 3.0, 0.35]], "lines": [{"who": "bhukkad", "text": "और स्टेपनी | कहाँ रखी है?", "mood": "happy"}]}
+ ]
+}

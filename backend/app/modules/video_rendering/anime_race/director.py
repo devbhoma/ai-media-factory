@@ -25,9 +25,9 @@ MOVES = {"stand": (1.0, 0, .15), "start": (1.6, 0, .1), "drive": (1.4, 1, .12), 
 # height of the driver's head, half length, stiffness of the springs, leans like a bike, tilts out of a bend
 BODY = {"car": (1.56, 2.2, 70, False, 0), "auto": (1.9, 1.5, 45, False, .20), "scooter": (1.95, 1.0, 60, True, 0), "bike": (1.98, 1.4, 60, True, 0),
         "truck": (2.56, 3.1, 45, False, 0), "offroad": (2.26, 2.0, 50, False, 0), "rover": (1.86, 1.8, 40, False, 0), "tractor": (1.98, 1.9, 45, False, 0),
-        "foodtruck": (2.76, 3.1, 45, False, 0), "van": (2.28, 2.2, 50, False, 0), "sub": (2.86, 2.1, 30, False, 0), "robot": (1.92, 2.0, 80, False, 0), "old": (2.36, 2.2, 45, False, 0)}
+        "foodtruck": (2.76, 3.1, 45, False, 0), "van": (2.28, 2.2, 50, False, 0), "sub": (2.86, 2.1, 30, False, 0), "robot": (1.92, 2.0, 80, False, 0), "monster": (3.46, 2.4, 40, False, 0), "old": (2.36, 2.2, 45, False, 0)}
 SEAT = {"foodtruck": (.36, 1.9), "old": (.16, 0), "van": (0, .7)}  # a driver who does not sit in the middle: metres to the left and forward
-CAMS = ("face", "front", "side", "chase", "drift", "low", "air", "land", "stop", "top", "two", "still", "wide", "ahead", "road", "rise", "prop", "king")
+CAMS = ("face", "front", "side", "chase", "drift", "low", "air", "land", "stop", "top", "two", "still", "wide", "ahead", "road", "rise", "tiny", "prop", "king")
 MOODS = ("determined", "happy", "angry", "laughing", "shocked")
 SPEAKERS = ("caller", "gps", "raja", "kabir", "nani", "meter", "turbo", "bhukkad", "bhoot")
 LIMIT = 40  # seconds
@@ -76,7 +76,7 @@ def problems(sheet: dict) -> list[str]:
             out.append(f"{where}: it repeats {beat['again']}, which does not come before it")
         if beat.get("lead", drivers[0] if drivers else "") not in drivers:
             out.append(f"{where}: {beat.get('lead')} has no car")
-        for who in [*beat.get("ahead", {}), *beat.get("stuck", []), *beat.get("tow", {})]:
+        for who in [*beat.get("ahead", {}), *beat.get("stuck", []), *beat.get("stops", []), *beat.get("tow", {})]:
             if who not in drivers:
                 out.append(f"{where}: {who} has no car")
         for cam in beat.get("cam", []):
@@ -162,13 +162,15 @@ def _stuck(sheet: dict, spans: list, who: str, way, lead_s, t):
     """A car that sinks into the mud stands still until somebody tows it. Returns its way and how deep it is in (0 to 1)."""
 
     deep = np.zeros_like(way)
-    caught = next(((beat, a) for beat, (a, _) in zip(sheet["beats"], spans) if who in beat.get("stuck", [])), None)
+    caught = next(((beat, a) for beat, (a, _) in zip(sheet["beats"], spans) if who in [*beat.get("stuck", []), *beat.get("stops", [])]), None)  # "stops": the same, but on hard ground
     if caught is None:
         return way, deep
     i, brake = min(len(t) - 2, int(np.searchsorted(t, caught[1] + .2))), .9
     v0 = max(0, (way[i] - way[i - 1]) * HZ)
     k = np.clip((t - t[i]) / brake, 0, 1)
     out = np.where(t < t[i], way, way[i] + v0 * brake * (k - k * k / 2))
+    if who in caught[0].get("stops", []):
+        return out, deep
     deep = np.clip((t - t[i] - .35) / .8, 0, 1)
     towed = next(((beat["tow"][who], a) for beat, (a, _) in zip(sheet["beats"], spans) if who in beat.get("tow", {})), None)
     if towed:
@@ -193,7 +195,7 @@ def _held(sheet: dict, spans: list, rows: list, track, beat: dict, end: float) -
 
     out, f = {}, min(len(rows[0]) - 1, int(end * FPS))
     for i, one in enumerate(sheet["cars"]):
-        if one["who"] in beat.get("stuck", []):
+        if one["who"] in [*beat.get("stuck", []), *beat.get("stops", [])]:
             x, z = rows[i][f][0], rows[i][f][2]
             out[one["who"]] = float(min(range(len(track)), key=lambda k: (track[k][0] - x) ** 2 + (track[k][2] - z) ** 2))
     return out
@@ -401,6 +403,8 @@ def _shot(name: str, who: int, a: float, b: float, sheet: dict, rows: list, m: i
     small = .82 if L < 1.7 else 1
     if name == "face":
         return view(a, b, who, [seat - 1.45 * m, H + .02, fore + 4.3], [seat, H - .06, fore], 50, [seat - .95 * m, H + .04, fore + 3.5], [seat, H, fore], 47, shake=.014, roll=-.04 * m)
+    if name == "tiny":  # for a car that has shrunk to a toy
+        return {**view(a, b, who, [-1.9 * m, 1.35, 4.2], [0, .7, 0], 50, [-1.5 * m, 1.2, 3.6], [0, .7, 0], 47, shake=.004, roll=.03 * m), "free": 1}
     if name == "still":
         return view(a, b, who, [seat - 1.2 * m, H + .05, fore + 4.2], [seat, H, fore], 48, [seat - .95 * m, H + .05, fore + 3.7], [seat, H, fore], 46, shake=.003, roll=.03 * m)
     if name == "front":
@@ -544,7 +548,7 @@ def _extras(sheet: dict, spans: list, lines: list, where, jumps: list, track, ro
         out["gap"] = [gaps[0][0], gaps[0][1]]
     out["ramps"] = [[j0, 0, 6, 1.2, 9.5] for j0, _, over, _ in jumps if over == "ramp"]
     out["gates"] = [[where(one[0]), *one[1:]] for one in sheet.get("gates", [["finish", "फ़िनिश"]])]
-    out["props"] = [{**one, "s": where(one["s"]), **({"from": when(one["from"])} if "from" in one else {}), **({"to": when(one["to"])} if "to" in one else {}), **({"walk": [[when(x), where(y), z] for x, y, z in one["walk"]]} if "walk" in one else {})} for one in sheet.get("props", [])]
+    out["props"] = [{**one, "s": where(one["s"]), **({"from": when(one["from"])} if "from" in one else {}), **({"to": when(one["to"])} if "to" in one else {}), **({"open": [[when(x), when(y)] for x, y in one["open"]]} if "open" in one else {}), **({"walk": [[when(x), where(y), z] for x, y, z in one["walk"]]} if "walk" in one else {})} for one in sheet.get("props", [])]
     out["crowd"] = [[where(a), where(b), count] for a, b, count in sheet.get("crowd", [["finish-22", "finish+16", 90]])]
     out["flash"] = [when(one) for one in sheet.get("flash", [])]
     title = sheet.get("title_card") or {"text": sheet["topic"], "start": .05, "end": 1.5}
@@ -568,6 +572,8 @@ def _extras(sheet: dict, spans: list, lines: list, where, jumps: list, track, ro
         for who, _ in beat.get("tow", {}).items():
             by, it = body(sheet["cars"][0]["vehicle"])[1], body(sheet["cars"][order.index(who)]["vehicle"])[1]
             out["tow"] = {"from": a, "to": sheet_end + 1, "by": 0, "who": order.index(who), "hook": by - .1, "nose": it - .15}
+    if sheet.get("flat"):  # no hills beside this piece of the road: a railway crosses it
+        out["flat"] = [where(one) for one in sheet["flat"]]
     if "cover" in sheet:
         out["cover"] = when(sheet["cover"])
     if sheet.get("clock"):
@@ -586,6 +592,8 @@ def doubts(plan_: dict) -> list[str]:
         if max(min(math.hypot(x[0] - p[0], x[2] - p[2]) for p in plan_["track"]) for x in row[::6] if not x[12]) > 5.6:
             out.append(f"{plan_['liveries'][i]} leaves the road")
         for other, name in zip(plan_["cars"][:i], plan_["liveries"]):
+            if "monster" in (name, plan_["liveries"][i]):  # so high that a car fits under it
+                continue
             if min(math.dist(a[:3], b[:3]) for a, b in zip(row, other)) < 2.2:
                 out.append(f"{plan_['liveries'][i]} drives through {name}")
     return out

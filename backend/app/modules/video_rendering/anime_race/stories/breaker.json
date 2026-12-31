@@ -1,0 +1,31 @@
+{
+ "name": "breaker",
+ "no": 15,
+ "cover": "one+1.7",
+ "title": "राजा की गाड़ी और 20 स्पीड ब्रेकर! 🏎️🤕😂",
+ "topic": "स्पीड ब्रेकर वाली रेस",
+ "place": "बाज़ार की सड़क",
+ "about": "राजा खटपट ब्रेक नहीं लगाता। पर आगे एक स्पीड ब्रेकर है। फिर एक और। फिर एक और...",
+ "tags": ["speed breaker", "स्पीड ब्रेकर", "नानी", "बाज़ार"],
+ "world": "bazaar",
+ "surface": "asphalt",
+ "tune": "bazaar",
+ "speed": 20,
+ "cars": [{"who": "nani", "vehicle": "scooter-nani", "lane": 2.7, "park": 0}, {"who": "raja", "vehicle": "raja", "lane": -2.5, "ahead": 5, "arrives": false, "fly": [[0, 0], ["one+1.05", 0], ["one+1.75", 3.4, 0, 0, -10], ["one+2.4", 0, 0, 0, 0], ["ten+0.55", 0], ["ten+0.8", 0.8, 0, 0, -9], ["ten+1.05", 0], ["ten+1.3", 0.9, 0, 0, 9], ["ten+1.55", 0], ["ten+1.8", 0.8, 0, 0, -9], ["ten+2.05", 0], ["ten+2.3", 0.9, 0, 0, 9], ["ten+2.55", 0], ["end", 0]]}],
+ "urdu": {"राजा कभी": "راجا کبھی", "ब्रेक नहीं लगाता!": "بریک نہیں لگاتا!", "अरे! अरे!": "ارے! ارے!", "हाय, मेरी कमर!": "ہائے، میری کمر!", "इतने ब्रेकर": "اتنے بریکر", "किसने बनवाए?": "کس نے بنوائے؟"},
+ "props": [{"kind": "breaker", "s": "one+6", "lat": 0}, {"kind": "breaker", "s": "ten+15", "lat": 0}, {"kind": "breaker", "s": "ten+5", "lat": 0}, {"kind": "breaker", "s": "ten-5", "lat": 0}, {"kind": "breaker", "s": "ten-15", "lat": 0}],
+ "crowd": [["finish-22", "finish+16", 80]],
+ "title_card": {"text": "बाज़ार रेस", "start": 0.05, "end": 1.5},
+ "music": [0, "broke+0.4", "win", "ask"],
+ "cheer": [[0, 0.2], ["one", 0.1], ["win+0.8", 0.8], ["ask", 0.1], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:raja", "face:raja"], "lines": [{"who": "caller", "text": "बाज़ार की सबसे तेज़ रेस!"}, {"who": "raja", "text": "राजा कभी | ब्रेक नहीं लगाता!", "mood": "laughing"}]},
+  {"move": "drive", "id": "warn", "cam": ["face:raja"], "lines": [{"who": "gps", "text": "आगे स्पीड ब्रेकर है।"}]},
+  {"move": "drive", "id": "one", "sec": 2.6, "pre": 1.2, "cam": ["side:raja"], "sounds": [["thud", 1.0, 0.7], ["slide_whistle", 1.1, 0.45], ["boom", 2.35, 0.8]], "lines": [{"who": "raja", "text": "अरे! अरे!", "mood": "shocked"}]},
+  {"move": "drive", "id": "more", "cam": ["face:raja"], "moods": {"raja": "shocked"}, "lines": [{"who": "gps", "text": "आगे उन्नीस और हैं।"}]},
+  {"move": "drive", "id": "ten", "sec": 3.0, "pre": 0.9, "cam": ["low:raja", "front:raja"], "sounds": [["boing", 0.55, 0.5], ["boing", 1.05, 0.5], ["boing", 1.55, 0.5], ["boing", 2.05, 0.5]], "lines": [{"who": "raja", "text": "हाय, मेरी कमर!", "mood": "shocked"}]},
+  {"move": "drive", "id": "broke", "stops": ["raja"], "sec": 2.6, "pre": 0.9, "cam": ["low:raja", "face:nani"], "sounds": [["clatter", 0.3, 0.8]], "lines": [{"who": "nani", "text": "बेटा, | मैं आगे निकलूँ?", "mood": "happy"}]},
+  {"move": "finish", "id": "win", "cam": ["front:nani", "stop:nani"], "moods": {"nani": "happy"}, "lines": [{"who": "caller", "text": "नानी जीत गईं!"}]},
+  {"move": "stand", "id": "ask", "cam": ["still:raja", "still:nani"], "post": 0.8, "sounds": [["rimshot", 3.9, 0.35]], "lines": [{"who": "raja", "text": "इतने ब्रेकर | किसने बनवाए?", "mood": "angry"}, {"who": "nani", "text": "तूने ही तो बनवाए थे!", "mood": "laughing"}]}
+ ]
+}

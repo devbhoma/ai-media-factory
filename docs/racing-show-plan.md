@@ -10,7 +10,8 @@ Status: **approved on 30 Dec 2026.**
 | C. Schedule | on: every day 08:00, made three days ahead, sent to YouTube 12 hours before |
 | Races for 4, 5 and 6 Jan | sheets ready (tractor, cow, parking); parking replaces the car wash, which comes later |
 | Races for 7 to 14 Jan | sheets ready; made and booked by the schedule, one a day |
-| Races from 15 Jan, points table, weekly table, long final, D. AI writer | not built yet |
+| Races for 15 to 31 Jan | sheets ready; all races until 31 Jan are made and booked on YouTube ahead, 08:00 |
+| Points table, weekly table, long final, D. AI writer | not built yet |
 
 ## 1. What YouTube shows (30 Dec 2026, 15:18)
 
@@ -100,7 +101,7 @@ second, so people want to see the next one. Raja is always one point behind.
 | 4 | Weather and time: rain, fog, evening, fireworks |
 | 5 | A crowd that reacts, and a short winner scene |
 
-## 4. The next 14 stories
+## 4. The stories of January
 
 | Date | Story | Vehicle and place | The joke |
 |---|---|---|---|
@@ -109,7 +110,7 @@ second, so people want to see the next one. Raja is always one point behind.
 | 3 Jan | नानी सब्ज़ी लेने निकलीं | scooter, hill village | Nani passes everybody and wins; she only wanted tomatoes |
 | 4 Jan | ट्रैक्टर और सुपरकार | tractor, muddy field | the fast car sinks and the tractor pulls it over the line, backwards |
 | 5 Jan | गाय बीच सड़क में | off-road cars, village road | everybody waits; the cow gets up and crosses the line first |
-| 6 Jan | गाड़ी धुलाई | cars, giant car wash | Raja's fluffy car shrinks to toy size |
+| 6 Jan | पार्किंग की रेस | auto-rickshaw, bazaar | Raja wins, but the race only ends when the car is parked; car wash moved to 17 Jan |
 | 7 Jan | रसोई की रेस | tiny cars, dining table | Nani's giant hand picks up Raja's car like a samosa |
 | 8 Jan | भुक्खड़ का फ़ूड ट्रक | food truck, coast | he eats all the cargo; the light truck flies to the finish |
 | 9 Jan | रोबोट ड्राइवर | टर्बो-9, neon city | he stops for everything red, also for Raja's red cape |
@@ -118,6 +119,23 @@ second, so people want to see the next one. Raja is always one point behind.
 | 12 Jan | भूत को लिफ़्ट चाहिए | old car, haveli at night | Raja sings; the ghost gets out by itself, and Raja really wins for once |
 | 13 Jan | उल्टी रेस | everybody drives backwards, desert | Raja comes first, but in a reverse race the last one wins: Nani |
 | 14 Jan | पतंग वाली रेस (मकर संक्रांति) | cars, rooftops and kites | a huge kite lifts Raja's car away |
+| 15 Jan | 20 स्पीड ब्रेकर | scooter and car, bazaar | Raja never brakes; one breaker becomes twenty |
+| 16 Jan | राजा का नया हॉर्न | off-road car, village | the giant horn calls the cows instead of clearing the road |
+| 17 Jan | गाड़ी धुलाई | cars, coast, car wash | hot water shrinks Raja's car to a toy; so did Nani's sweater |
+| 18 Jan | बिजली की गाड़ी | bike and electric car, desert | the car is still plugged in at home; the cable ends ten metres before the finish |
+| 19 Jan | केले का छिलका | off-road car, jungle | the race goes in a circle, so Raja slips on his own peel |
+| 20 Jan | रेलवे फाटक | off-road car, railway crossing | the train keeps coming back, because Nani forgot her pickle |
+| 21 Jan | जंगल की रेस | off-road car, jungle | Raja silences GPS दीदी; she stays silent, also about the mud ahead |
+| 22 Jan | चुंबक रेस | cars, bazaar | Raja's giant magnet collects every pot in the street |
+| 23 Jan | बारात | cars, bazaar | Raja is taken for the bridegroom |
+| 24 Jan | राजा का हीटर | truck, frozen lake | the heater melts the road |
+| 25 Jan | ग़ायब गाड़ी | cars, coast | the car is invisible, but Raja is not |
+| 26 Jan | गणतंत्र दिवस | off-road car, village | everybody stops for the children's parade, Raja too |
+| 27 Jan | नए टायर | food truck, coast | भुक्खड़ eats the tyres |
+| 28 Jan | चाँद पर चालान | rover, moon | टर्बो-9 is the police |
+| 29 Jan | राजा बनाम कछुआ | turtle, coast | Raja sleeps just before the finish |
+| 30 Jan | बड़े पहिए | monster truck, desert | Kabir drives through under it; the finish gate is too low |
+| 31 Jan | आख़िरी रेस | cars and scooter, neon city | Raja drives honestly for once |
 
 **Long video, 17 Jan: "खटपट ग्रां प्री: महा-फ़ाइनल".** Three to four minutes, wide picture, one story with four
 drivers and four laps, each lap in another place. Not joined Shorts. One surprise at least every 20 seconds, because

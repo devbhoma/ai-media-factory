@@ -1,0 +1,33 @@
+{
+ "name": "sorry",
+ "no": 21,
+ "cover": "mud+1.7",
+ "title": "राजा ने GPS दीदी को चुप कराया, और फिर... 🤫🗺️😂",
+ "topic": "GPS दीदी रूठ गईं",
+ "place": "जंगल का रास्ता",
+ "about": "राजा को रास्ता पता है, इसलिए वो GPS दीदी को चुप करा देता है। दीदी सच में चुप हो जाती हैं। आगे क्या है, ये वो नहीं बतातीं।",
+ "tags": ["GPS", "नक्शा", "जंगल", "कीचड़"],
+ "world": "jungle",
+ "surface": "jungle",
+ "tune": "jungle",
+ "speed": 23,
+ "dust": 0.6,
+ "cars": [{"who": "kabir", "vehicle": "offroad", "lane": 2.8, "park": 16}, {"who": "raja", "vehicle": "raja", "lane": -2.5, "ahead": 5, "arrives": false}],
+ "urdu": {"चुप!": "چپ!", "राजा को रास्ता पता है!": "راجا کو راستہ پتا ہے!", "दीदी,": "دیدی،", "अब किधर?": "اب کدھر؟", "अरे! अरे!": "ارے! ارے!", "मैं डूब रहा हूँ!": "میں ڈوب رہا ہوں!", "सॉरी, दीदी!": "سوری، دیدی!", "अब तो बोलो!": "اب تو بولو!", "अब बता रही हो?": "اب بتا رہی ہو؟"},
+ "props": [{"kind": "mud", "s": "mud.raja+0.5", "lat": -2.5}],
+ "crowd": [["finish-22", "finish+18", 90]],
+ "title_card": {"text": "जंगल की रेस", "start": 0.05, "end": 1.5},
+ "music": [0, "where+1.0", "mud", "win", "sorry"],
+ "cheer": [[0, 0.1], ["win+0.7", 0.8], ["sorry", 0.06], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "pre": 0.35, "cam": ["front:raja", "face:raja"], "lines": [{"who": "gps", "text": "आगे से दाएँ मुड़िए।"}, {"who": "raja", "text": "चुप! | राजा को रास्ता पता है!", "mood": "angry"}]},
+  {"move": "drive", "id": "hush", "cam": ["face:raja"], "moods": {"raja": "laughing"}, "lines": [{"who": "gps", "text": "ठीक है। | अब मैं कुछ नहीं बोलूँगी।"}]},
+  {"move": "drift", "id": "bend", "turn": -95, "sec": 2.1},
+  {"move": "drive", "id": "where", "sec": 3.2, "cam": ["face:raja", "front:raja"], "moods": {"kabir": "laughing"}, "sounds": [["crickets", 1.6, 0.8]], "lines": [{"who": "raja", "text": "दीदी, | अब किधर?", "mood": "happy"}]},
+  {"move": "drive", "id": "sulk", "cam": ["face:kabir"], "lines": [{"who": "kabir", "text": "दीदी रूठ गई हैं!", "mood": "laughing"}]},
+  {"move": "drive", "id": "mud", "stuck": ["raja"], "sec": 3.3, "pre": 1.2, "cam": ["drift:raja", "still:raja"], "sounds": [["splats", 0.7, 0.9], ["slide_whistle", 0.9, 0.35]], "lines": [{"who": "raja", "text": "अरे! अरे! | मैं डूब रहा हूँ!", "mood": "shocked"}]},
+  {"move": "finish", "id": "win", "cam": ["front:kabir", "stop:kabir"], "moods": {"kabir": "happy"}, "lines": [{"who": "caller", "text": "कबीर जीत गया!"}]},
+  {"move": "stand", "id": "sorry", "cam": ["still:raja", "top:raja"], "lines": [{"who": "raja", "text": "सॉरी, दीदी! | अब तो बोलो!", "mood": "shocked"}, {"who": "gps", "text": "आगे कीचड़ है।", "wait": 0.35}]},
+  {"move": "stand", "id": "last", "cam": ["still:raja", "still:raja"], "post": 0.8, "sounds": [["rimshot", 3.2, 0.35]], "lines": [{"who": "raja", "text": "अब बता रही हो?", "mood": "angry"}, {"who": "gps", "text": "अब आपने पूछा है।", "wait": 0.2}]}
+ ]
+}

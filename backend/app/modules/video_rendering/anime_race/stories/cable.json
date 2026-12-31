@@ -1,0 +1,32 @@
+{
+ "name": "cable",
+ "no": 18,
+ "cover": "snap+1.6",
+ "title": "बिजली की गाड़ी, पर तार छोटा पड़ गया! 🔌🏎️😂",
+ "topic": "राजा की बिजली वाली गाड़ी",
+ "place": "रेगिस्तान की सड़क",
+ "about": "राजा की नई गाड़ी बिजली से चलती है। बस एक दिक्कत है, वो अभी भी घर के प्लग में लगी है।",
+ "tags": ["electric car", "बिजली", "रेगिस्तान", "बाइक"],
+ "world": "desert",
+ "surface": "desert",
+ "tune": "desert",
+ "speed": 24,
+ "dust": 0.7,
+ "cars": [{"who": "kabir", "vehicle": "bike-kabir", "lane": 2.6, "park": 20}, {"who": "raja", "vehicle": "raja", "lane": -2.6, "ahead": 4, "arrives": false, "fly": [[0, 0], ["snap+0.95", 0], ["snap+1.2", 1.0, 0, 0, -16], ["snap+1.5", 0, 0, 0, 6], ["snap+1.7", 0], ["end", 0]]}],
+ "gear": [{"kind": "cable", "who": "raja"}],
+ "urdu": {"मेरी गाड़ी": "میری گاڑی", "बिजली से चलती है!": "بجلی سے چلتی ہے!", "तार?": "تار؟", "तार से ही तो चलती है!": "تار سے ہی تو چلتی ہے!", "अरे!": "ارے!", "आगे क्यों नहीं जा रही?": "آگے کیوں نہیں جا رہی؟", "दस मीटर का": "دس میٹر کا", "तार लाओ!": "تار لاؤ!"},
+ "crowd": [["finish-22", "finish+18", 90]],
+ "title_card": {"text": "बिजली की गाड़ी", "start": 0.05, "end": 1.5},
+ "music": [0, "snap+1.0", "win", "ask"],
+ "cheer": [[0, 0.1], ["win+0.7", 0.8], ["ask", 0.08], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "sec": 2.7, "cam": ["face:raja", "top:raja"], "lines": [{"who": "raja", "text": "मेरी गाड़ी | बिजली से चलती है!", "mood": "laughing"}]},
+  {"move": "drive", "id": "plug", "cam": ["face:kabir", "front:raja"], "lines": [{"who": "kabir", "text": "राजा जी, | तार तो निकाल लो!", "mood": "shocked"}, {"who": "raja", "text": "तार? | तार से ही तो चलती है!", "mood": "laughing"}]},
+  {"move": "drift", "id": "bend", "turn": 90, "sec": 2.2, "cam": ["drift:raja", "low:raja"], "ahead": {"raja": 12}},
+  {"move": "drive", "id": "soon", "cam": ["top:raja"], "lines": [{"who": "gps", "text": "आपका तार ख़त्म हो रहा है।"}]},
+  {"move": "drive", "id": "snap", "stops": ["raja"], "moods": {"raja": "shocked"}, "sec": 3.4, "pre": 1.6, "cam": ["side:raja", "still:raja"], "sounds": [["record_scratch", 0.3, 0.4], ["boing", 0.95, 1.0], ["thud", 1.5, 0.7]], "lines": [{"who": "raja", "text": "अरे! | आगे क्यों नहीं जा रही?", "mood": "shocked"}]},
+  {"move": "finish", "id": "win", "cam": ["front:kabir", "stop:kabir"], "lines": [{"who": "kabir", "text": "याहू! | मैं जीत गया!", "mood": "happy"}]},
+  {"move": "stand", "id": "ask", "cam": ["top:raja", "still:raja"], "lines": [{"who": "gps", "text": "फ़िनिश, | बस दस मीटर आगे है।"}, {"who": "raja", "text": "दस मीटर का | तार लाओ!", "mood": "angry"}]},
+  {"move": "stand", "id": "last", "cam": ["still:kabir"], "post": 0.8, "sounds": [["rimshot", 1.5, 0.35]], "lines": [{"who": "kabir", "text": "दुकान बंद है!", "mood": "laughing"}]}
+ ]
+}

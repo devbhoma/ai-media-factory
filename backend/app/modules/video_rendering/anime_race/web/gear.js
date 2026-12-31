@@ -1,6 +1,7 @@
 import * as THREE from "./three.module.js";
 import { FX, LOOKS, V, add, box, cel, clamp, head, limb, lit, mix, rand, samosa, smooth } from "./kit.js";
 import { soft } from "./vehicles.js";
+import { MORE_GEAR } from "./more.js";
 // Things that hang on a car for a while (a giant hand, a kite, an octopus, a cape, a load that gets eaten, ice cream that melts, a ghost), and big things beside the road.
 const once = (t, a, d) => smooth((t - a) / d), rod = (g, a, b, r, m) => limb(g, V(...a), V(...b), r, m);
 export function ghost() { // a sheet with a face; floats a little above its place
@@ -34,7 +35,7 @@ const GEAR = {
   ghost(car, o) { // takes the free seat, and leaves in a hurry
     const one = ghost(); one.g.scale.setScalar(0.95); car.body.add(one.g); return (t, say) => { const k = once(t, o.from, 0.3), u = clamp((t - o.to) / 1.1, 0, 1); one.g.visible = t >= o.from && u < 1; one.g.position.set(0.46 + u * 5, 0.86 + Math.sin(t * 3) * 0.05 + u * u * 13, -0.32 - u * 3); one.g.scale.setScalar(0.95 * Math.max(0.02, k)); one.g.rotation.set(0, -0.25 + u * 9, u * 0.5); one.live(t, say); if (o.ears !== undefined && t >= o.ears) one.arms.forEach((a, i) => a.rotation.set(-1.9, 0, (i ? 1 : -1) * 0.75)); }; },
 };
-export function gearOf(plan, cars) { const all = (plan.gear || []).map((o) => GEAR[o.kind](cars[o.who], o)); return (t, say) => { for (const live of all) live(t, say); }; }
+export function gearOf(plan, cars) { const all = (plan.gear || []).map((o) => (GEAR[o.kind] || MORE_GEAR[o.kind])(cars[o.who], o, plan)); return (t, say) => { for (const live of all) live(t, say); }; }
 
 const heap = (g, mat, list, r) => { for (const [x, y, z] of list) add(g, new THREE.SphereGeometry(r, 18, 14), mat, x, y, z); };
 export const BIG = {

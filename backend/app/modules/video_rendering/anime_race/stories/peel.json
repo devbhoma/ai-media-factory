@@ -1,0 +1,33 @@
+{
+ "name": "peel",
+ "no": 19,
+ "cover": "slip+1.4",
+ "title": "राजा अपने ही केले के छिलके पर फिसल गया! 🍌😂",
+ "topic": "केले वाली रेस",
+ "place": "जंगल का गोल रास्ता",
+ "about": "राजा कबीर को गिराने के लिए केले के छिलके फेंकता है। पर ये रेस गोल है, और दूसरा चक्कर बाकी है।",
+ "tags": ["banana", "केला", "जंगल", "छिलका"],
+ "world": "jungle",
+ "surface": "jungle",
+ "tune": "jungle",
+ "speed": 24,
+ "dust": 0.6,
+ "cars": [{"who": "kabir", "vehicle": "offroad", "lane": 2.8, "park": 16}, {"who": "raja", "vehicle": "raja", "lane": -2.5, "ahead": 8, "arrives": false, "fly": [[0, 0], ["slip+0.75", 0, 0, 0], ["slip+1.5", 0, 0, 420], ["slip+2.2", 0, 0, 900], ["slip+2.9", 0, 0, 1080], ["end", 0, 0, 1080]]}],
+ "urdu": {"केले खाओ,": "کیلے کھاؤ،", "छिलके फेंको!": "چھلکے پھینکو!", "अब बस": "اب بس", "जीतना बाकी है!": "جیتنا باقی ہے!", "अरे! अरे!": "ارے! ارے!", "ये छिलके": "یہ چھلکے", "किसने फेंके?": "کس نے پھینکے؟", "चुप रहो, दीदी!": "چپ رہو، دیدی!"},
+ "props": [{"kind": "peel", "s": "throw+8", "lat": -1.5, "turn": -1.5, "scale": 2.1, "from": "throw+0.3"}, {"kind": "peel", "s": "throw+16", "lat": 0.8, "turn": 0.8, "scale": 2.1, "from": "throw+0.3"}, {"kind": "peel", "s": "throw+24", "lat": -2.6, "turn": -2.6, "scale": 2.1, "from": "throw+0.3"}, {"kind": "peel", "s": "slip-2", "lat": -2.6, "turn": -2.6, "scale": 2.1}, {"kind": "peel", "s": "slip+4", "lat": -0.6, "turn": -0.6, "scale": 2.1}, {"kind": "peel", "s": "slip+10", "lat": -3.3, "turn": -3.3, "scale": 2.1}, {"kind": "peel", "s": "slip+17", "lat": -1.6, "turn": -1.6, "scale": 2.1}],
+ "gates": [["lap", "दूसरा चक्कर", "#1f9e57"], ["finish", "फ़िनिश"]],
+ "crowd": [["finish-22", "finish+18", 90]],
+ "title_card": {"text": "गोल जंगल", "start": 0.05, "end": 1.5},
+ "music": [0, "slip+0.8", "win", "who"],
+ "cheer": [[0, 0.1], ["win+0.7", 0.8], ["who", 0.08], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:raja", "face:raja"], "lines": [{"who": "caller", "text": "दो चक्कर की रेस!"}, {"who": "raja", "text": "केले खाओ, | छिलके फेंको!", "mood": "laughing"}]},
+  {"move": "drive", "id": "throw", "sec": 2.7, "pre": 1.4, "lanes": {"kabir": 4.2}, "cam": ["chase:kabir", "face:kabir"], "sounds": [["pop", 0.3, 0.6], ["pop", 0.6, 0.6], ["slide_whistle", 1.0, 0.3]], "lines": [{"who": "kabir", "text": "बाल बाल बचा!", "mood": "shocked"}]},
+  {"move": "drift", "id": "bend", "turn": 110, "sec": 2.3, "lanes": {"kabir": 2.8}},
+  {"move": "drive", "id": "lap", "cam": ["chase:raja", "face:raja"], "lines": [{"who": "gps", "text": "दूसरा चक्कर शुरू।"}, {"who": "raja", "text": "अब बस | जीतना बाकी है!", "mood": "laughing"}]},
+  {"move": "drive", "id": "slip", "sec": 3.0, "pre": 1.0, "stops": ["raja"], "cam": ["top:raja"], "sounds": [["slide_whistle", 0.7, 0.7], ["whoosh", 1.0, 0.5], ["thud", 2.6, 0.7]], "lines": [{"who": "raja", "text": "अरे! अरे!", "mood": "shocked"}]},
+  {"move": "finish", "id": "win", "cam": ["front:kabir", "stop:kabir"], "moods": {"kabir": "happy"}, "lines": [{"who": "caller", "text": "कबीर जीत गया!"}]},
+  {"move": "stand", "id": "who", "cam": ["still:raja", "top:raja"], "lines": [{"who": "raja", "text": "ये छिलके | किसने फेंके?", "mood": "angry"}, {"who": "gps", "text": "आपने ही फेंके थे, | पहले चक्कर में।", "wait": 0.2}]},
+  {"move": "stand", "id": "last", "cam": ["still:kabir"], "post": 0.8, "sounds": [["rimshot", 2.0, 0.35]], "lines": [{"who": "kabir", "text": "राजा जी, | एक केला मुझे भी!", "mood": "laughing"}]}
+ ]
+}

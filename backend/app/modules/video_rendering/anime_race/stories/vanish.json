@@ -1,0 +1,33 @@
+{
+ "name": "vanish",
+ "no": 25,
+ "cover": "proud+1.0",
+ "title": "राजा की गाड़ी ग़ायब, पर राजा नहीं! 👻🏎️😂",
+ "topic": "ग़ायब होने वाली गाड़ी",
+ "place": "समुद्र के किनारे की सड़क",
+ "about": "एक बटन, और राजा की गाड़ी ग़ायब! अब उसे कोई नहीं देख सकता। या देख सकता है?",
+ "tags": ["invisible", "ग़ायब", "जादू", "समुद्र"],
+ "world": "coast",
+ "surface": "coast",
+ "tune": "coast",
+ "speed": 24,
+ "dust": 0.5,
+ "cars": [{"who": "raja", "vehicle": "raja", "lane": -2.5, "park": 16}, {"who": "kabir", "vehicle": "kabir", "lane": 2.6, "ahead": -4, "park": -14, "rest": 0.8, "late": 1.1}],
+ "gear": [{"kind": "vanish", "who": "raja", "from": "open+2.1"}],
+ "urdu": {"ये बटन दबाओ,": "یہ بٹن دباؤ،", "और गाड़ी ग़ायब!": "اور گاڑی غائب!", "अब मुझे": "اب مجھے", "कोई नहीं देख सकता!": "کوئی نہیں دیکھ سکتا!", "क्या?": "کیا؟", "मैं जीत गया!": "میں جیت گیا!", "गाड़ी यहीं है!": "گاڑی یہیں ہے!", "कहाँ है?": "کہاں ہے؟", "बटन भी ग़ायब है!": "بٹن بھی غائب ہے!"},
+ "crowd": [["finish-22", "finish+18", 100]],
+ "title_card": {"text": "ग़ायब गाड़ी", "start": 0.05, "end": 1.5},
+ "music": [0, "rule", "joke"],
+ "cheer": [[0, 0.1], ["leap+1", 0.2], ["win+0.7", 0.8], ["rule", 0.06], ["joke", 0.4], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "sec": 3.0, "cam": ["face:raja", "side:raja"], "sounds": [["ding", 1.6, 0.6], ["slide_whistle", 1.9, 0.5]], "lines": [{"who": "raja", "text": "ये बटन दबाओ, | और गाड़ी ग़ायब!", "mood": "laughing"}]},
+  {"move": "drive", "id": "proud", "cam": ["front:raja"], "lines": [{"who": "raja", "text": "अब मुझे | कोई नहीं देख सकता!", "mood": "laughing"}]},
+  {"move": "drive", "id": "seen", "cam": ["face:kabir", "face:raja"], "lines": [{"who": "kabir", "text": "राजा जी, | आप तो दिख रहे हो!", "mood": "laughing"}, {"who": "raja", "text": "क्या?", "mood": "shocked"}]},
+  {"move": "drift", "id": "bend", "turn": -95, "sec": 2.1},
+  {"move": "jump", "id": "leap", "over": "ramp", "high": 3.2, "sec": 2.8, "ahead": {"kabir": -14}},
+  {"move": "finish", "id": "win", "cam": ["front:raja", "stop:raja"], "lines": [{"who": "raja", "text": "मैं जीत गया!", "mood": "happy"}]},
+  {"move": "stand", "id": "rule", "pre": 0.35, "cam": ["still:raja", "still:raja"], "sounds": [["record_scratch", 0.0, 0.4]], "lines": [{"who": "gps", "text": "बिना गाड़ी के | कोई नहीं जीतता।"}, {"who": "raja", "text": "गाड़ी यहीं है! | कहाँ है?", "mood": "shocked"}]},
+  {"move": "stand", "id": "joke", "cam": ["still:kabir", "still:kabir"], "lines": [{"who": "caller", "text": "कबीर जीत गया!"}, {"who": "kabir", "text": "वही बटन | फिर से दबाओ ना!", "mood": "happy"}]},
+  {"move": "stand", "id": "last", "cam": ["still:raja"], "post": 0.8, "sounds": [["rimshot", 1.7, 0.35]], "lines": [{"who": "raja", "text": "बटन भी ग़ायब है!", "mood": "shocked"}]}
+ ]
+}

@@ -1,0 +1,33 @@
+{
+ "name": "magnet",
+ "no": 22,
+ "cover": "pots+2.4",
+ "title": "राजा का चुंबक पूरा बाज़ार खींच लाया! 🧲🍳😂",
+ "topic": "राजा का चुंबक",
+ "place": "बाज़ार की सड़क",
+ "about": "राजा ने बड़ा सा चुंबक लगाया, ताकि कबीर की गाड़ी पीछे खिंच जाए। चुंबक काम करता है। बहुत ज़्यादा काम करता है।",
+ "tags": ["magnet", "चुंबक", "बाज़ार", "नानी"],
+ "world": "bazaar",
+ "surface": "asphalt",
+ "tune": "bazaar",
+ "speed": 24,
+ "cars": [{"who": "kabir", "vehicle": "kabir", "lane": 2.6, "park": 18}, {"who": "raja", "vehicle": "raja", "lane": -2.5, "ahead": -7, "park": -8, "rest": -0.8, "late": 1.8}],
+ "cast": ["nani"],
+ "gear": [{"kind": "magnet", "who": "raja", "from": "pots+0.2", "step": 0.24}],
+ "urdu": {"इस चुंबक से": "اس چمبک سے", "कबीर को खींच लूँगा!": "کبیر کو کھینچ لوں گا!", "चुंबक चालू!": "چمبک چالو!", "अरे!": "ارے!", "ये बर्तन कहाँ से आए?": "یہ برتن کہاں سے آئے؟", "पूरी रसोई": "پوری رسوئی", "चिपक गई!": "چپک گئی!"},
+ "crowd": [["finish-22", "finish+16", 80]],
+ "title_card": {"text": "चुंबक रेस", "start": 0.05, "end": 1.5},
+ "music": [0, "pots", "win", "pan"],
+ "cheer": [[0, 0.2], ["win+0.7", 0.8], ["pan", 0.1], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:raja", "face:raja"], "lines": [{"who": "raja", "text": "इस चुंबक से | कबीर को खींच लूँगा!", "mood": "laughing"}]},
+  {"move": "drive", "id": "on", "cam": ["side:raja"], "ahead": {"raja": -5.5}, "sounds": [["ding", 0.2, 0.6], ["robot", 0.5, 0.5]], "lines": [{"who": "raja", "text": "चुंबक चालू!", "mood": "happy"}]},
+  {"move": "drive", "id": "free", "cam": ["face:kabir"], "lines": [{"who": "kabir", "text": "मेरी गाड़ी तो | प्लास्टिक की है!", "mood": "laughing"}]},
+  {"move": "drive", "id": "pots", "sec": 3.6, "pre": 1.1, "cam": ["front:raja", "face:raja"], "sounds": [["clatter", 0.6, 0.9], ["clatter", 1.4, 0.8], ["clatter", 2.3, 0.8]], "lines": [{"who": "raja", "text": "अरे! | ये बर्तन कहाँ से आए?", "mood": "shocked"}]},
+  {"move": "drift", "id": "bend", "turn": 90, "sec": 2.1, "cam": ["drift:kabir", "low:kabir"], "ahead": {"raja": -11}, "sounds": [["clatter", 0.6, 0.5]]},
+  {"move": "drive", "id": "heavy", "cam": ["chase:raja"], "ahead": {"raja": -13}, "lines": [{"who": "gps", "text": "आपकी गाड़ी अब दुकान है।"}]},
+  {"move": "finish", "id": "win", "cam": ["front:kabir", "stop:kabir"], "moods": {"kabir": "happy"}, "lines": [{"who": "caller", "text": "कबीर जीत गया!"}]},
+  {"move": "stand", "id": "pan", "pre": 0.7, "cam": ["still:raja", "wide:raja"], "lines": [{"who": "raja", "text": "पूरी रसोई | चिपक गई!", "mood": "shocked"}, {"who": "nani", "text": "मेरी कढ़ाई वापस कर!", "mood": "angry", "cutin": true, "y": 0.24}]},
+  {"move": "stand", "id": "last", "cam": ["still:raja"], "post": 0.8, "sounds": [["rimshot", 1.6, 0.35]], "lines": [{"who": "nani", "text": "और वो चम्मच भी!", "mood": "angry", "cutin": true, "y": 0.24}]}
+ ]
+}

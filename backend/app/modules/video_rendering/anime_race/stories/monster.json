@@ -1,0 +1,33 @@
+{
+ "name": "monster",
+ "no": 30,
+ "cover": "easy+1.5",
+ "title": "इतने बड़े पहिए, कि कबीर नीचे से निकल गया! 🛞😂",
+ "topic": "राजा के बड़े पहिए",
+ "place": "रेगिस्तान की सड़क",
+ "about": "राजा ने गाड़ी में सबसे बड़े पहिए लगवाए। अब वो सबसे ऊपर है। बस, कबीर नीचे से निकल जाता है, और फ़िनिश का गेट छोटा है।",
+ "tags": ["monster truck", "बड़े पहिए", "रेगिस्तान", "off road"],
+ "world": "desert",
+ "surface": "desert",
+ "tune": "desert",
+ "speed": 24,
+ "dust": 0.8,
+ "cars": [{"who": "kabir", "vehicle": "kabir", "lane": 2.4, "ahead": 0, "park": 16}, {"who": "raja", "vehicle": "monster", "lane": -2.0, "ahead": 5, "arrives": false}],
+ "urdu": {"मेरे पहिए": "میرے پہیے", "सबसे बड़े!": "سب سے بڑے!", "अरे!": "ارے!", "नीचे कौन है?": "نیچے کون ہے؟", "राजा की": "راجا کی", "कोई सीमा नहीं!": "کوئی سیما نہیں!", "मैं अटक गया!": "میں اٹک گیا!", "नहीं! नहीं!": "نہیں! نہیں!"},
+ "gates": [["jam.raja+3.1", "फ़िनिश"]],
+ "crowd": [["jam.raja-14", "stop+8", 100]],
+ "title_card": {"text": "बड़े पहिए", "start": 0.05, "end": 1.5},
+ "music": [0, "jam+0.8", "win", "small"],
+ "cheer": [[0, 0.1], ["win+0.7", 0.8], ["small", 0.08], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "sec": 2.6, "cam": ["front:raja", "face:raja"], "lines": [{"who": "raja", "text": "मेरे पहिए | सबसे बड़े!", "mood": "laughing"}]},
+  {"move": "drift", "id": "bend", "turn": 90, "sec": 2.1, "cam": ["drift:raja", "low:raja"], "ahead": {"raja": 14}, "lanes": {"kabir": -2.0}},
+  {"move": "drive", "id": "under", "sec": 2.8, "pre": 1.1, "ahead": {"raja": -7}, "cam": ["chase:kabir", "face:raja"], "sounds": [["whoosh", 0.7, 0.8]], "lines": [{"who": "raja", "text": "अरे! | नीचे कौन है?", "mood": "shocked"}]},
+  {"move": "drive", "id": "easy", "cam": ["face:kabir"], "lanes": {"kabir": 2.4}, "lines": [{"who": "kabir", "text": "नीचे से | रास्ता साफ़ है!", "mood": "laughing"}]},
+  {"move": "drive", "id": "limit", "ahead": {"raja": 6}, "cam": ["chase:raja", "face:raja"], "lines": [{"who": "gps", "text": "आगे ऊँचाई की सीमा है।"}, {"who": "raja", "text": "राजा की | कोई सीमा नहीं!", "mood": "angry"}]},
+  {"move": "drive", "id": "jam", "stops": ["raja"], "sec": 2.6, "pre": 1.2, "pace": 0.8, "cam": ["front:raja", "still:raja"], "sounds": [["thud", 1.0, 1.0], ["boing", 1.1, 0.5]], "lines": [{"who": "raja", "text": "मैं अटक गया!", "mood": "shocked"}]},
+  {"move": "finish", "id": "win", "cam": ["front:kabir", "stop:kabir"], "moods": {"kabir": "happy"}, "lines": [{"who": "caller", "text": "कबीर जीत गया!"}]},
+  {"move": "stand", "id": "small", "cam": ["still:raja"], "lines": [{"who": "gps", "text": "कृपया छोटे होकर आइए।"}]},
+  {"move": "stand", "id": "last", "cam": ["still:kabir", "still:raja"], "post": 0.8, "sounds": [["rimshot", 3.6, 0.35]], "lines": [{"who": "kabir", "text": "पहियों की | हवा निकाल दूँ?", "mood": "laughing"}, {"who": "raja", "text": "नहीं! नहीं!", "mood": "shocked"}]}
+ ]
+}

@@ -1,0 +1,33 @@
+{
+ "name": "baraat",
+ "no": 23,
+ "cover": "groom+0.9",
+ "title": "रेस करते-करते राजा की शादी हो गई? 🥁👑😂",
+ "topic": "बारात में फँसी रेस",
+ "place": "बाज़ार, जहाँ बारात निकली है",
+ "about": "राजा सबसे आगे है, पर सामने एक बारात नाच रही है। बारात को दूल्हा चाहिए, और राजा के सिर पर ताज है।",
+ "tags": ["baraat", "बारात", "शादी", "नानी"],
+ "world": "bazaar",
+ "surface": "asphalt",
+ "tune": "bazaar",
+ "speed": 24,
+ "cars": [{"who": "kabir", "vehicle": "kabir", "lane": 3.4, "park": 16}, {"who": "raja", "vehicle": "raja", "lane": -2.6, "ahead": 5, "arrives": false}],
+ "cast": ["nani"],
+ "gear": [{"kind": "sehra", "who": "raja", "from": "groom+0.1"}],
+ "urdu": {"हटो! हटो!": "ہٹو! ہٹو!", "रेस चल रही है!": "ریس چل رہی ہے!", "मैं दूल्हा नहीं हूँ!": "میں دولہا نہیں ہوں!", "कोई मुझे बचाओ!": "کوئی مجھے بچاؤ!", "क्या?": "کیا؟"},
+ "props": [{"kind": "baraat", "s": "block.raja+5.6", "lat": -3.2, "eye": [1.6, 8]}],
+ "crowd": [["finish-22", "finish+16", 80]],
+ "title_card": {"text": "बाज़ार रेस", "start": 0.05, "end": 1.5},
+ "music": [0, "block+1.0", "block+1.05", "win"],
+ "cheer": [[0, 0.2], ["block", 0.4], ["win+0.7", 0.8], ["help", 0.3], ["end", 0.2]],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:raja", "face:raja"], "lines": [{"who": "caller", "text": "राजा सबसे आगे!"}, {"who": "raja", "text": "हटो! हटो! | रेस चल रही है!", "mood": "laughing"}]},
+  {"move": "drift", "id": "bend", "turn": -90, "sec": 2.1},
+  {"move": "drive", "id": "block", "sec": 2.7, "stops": ["raja"], "moods": {"raja": "shocked"}, "cam": ["chase:raja"], "sounds": [["record_scratch", 0.6, 0.5]]},
+  {"move": "drive", "id": "see", "pace": 0.5, "cam": ["ahead:raja"], "lines": [{"who": "nani", "text": "अरे वाह, | दूल्हा आ गया!", "mood": "happy", "cutin": true, "y": 0.24}]},
+  {"move": "drive", "id": "groom", "pace": 0.6, "cam": ["still:raja", "still:raja"], "sounds": [["pop", 0.1, 0.8]], "lines": [{"who": "raja", "text": "मैं दूल्हा नहीं हूँ!", "mood": "shocked"}, {"who": "nani", "text": "सब यही कहते हैं!", "mood": "laughing", "cutin": true, "y": 0.24}]},
+  {"move": "finish", "id": "win", "cam": ["front:kabir", "stop:kabir"], "lines": [{"who": "kabir", "text": "बधाई हो, | राजा जी!", "mood": "laughing"}]},
+  {"move": "stand", "id": "help", "cam": ["still:raja", "chase:raja"], "lines": [{"who": "raja", "text": "कोई मुझे बचाओ!", "mood": "shocked"}, {"who": "gps", "text": "आपकी शादी पाँच मिनट में है।", "wait": 0.25}]},
+  {"move": "stand", "id": "last", "cam": ["still:raja", "ahead:raja"], "post": 0.8, "sounds": [["rimshot", 2.6, 0.35]], "lines": [{"who": "raja", "text": "क्या?", "mood": "shocked", "cutin": "big", "pale": true, "y": 0.42}, {"who": "nani", "text": "पहले नाच के दिखा!", "mood": "laughing", "cutin": true, "y": 0.24, "wait": 0.2}]}
+ ]
+}
