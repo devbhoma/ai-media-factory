@@ -1,0 +1,25 @@
+{
+ "name": "octopus", "no": 11, "cover": "hire+1.4",
+ "title": "राजा ने ऑक्टोपस को ड्राइवर बना दिया! 🐙😂", "topic": "पानी के नीचे रेस", "place": "समुद्र की तली",
+ "about": "राजा का नया ड्राइवर एक ऑक्टोपस है। आठ हाथ, आठ गुना तेज़! बस एक दिक्कत है, वो आठों तरफ़ मोड़ता है।",
+ "tags": ["octopus", "ऑक्टोपस", "समुद्र", "submarine"],
+ "world": "sea", "surface": "sea", "tune": "sea", "speed": 21, "dust": 0.5,
+ "cars": [{"who": "kabir", "vehicle": "sub-kabir", "lane": 2.7, "park": 24}, {"who": "raja", "vehicle": "sub-raja", "lane": -2.7, "ahead": 4, "park": -10, "rest": 0.5, "late": 1.6,
+  "fly": [[0, 0], ["wild", 0], ["wild+0.5", 1.2, 1, 45, 0], ["wild+1.0", 2.4, 0, -60, 12], ["wild+1.6", 3.2, 1, 150, -10], ["wild+2.3", 2.6, 0, 360, 10], ["loop", 2.6, 0, 360, 0], ["loop+0.8", 3.4, 1, 540, 14], ["loop+1.7", 2.4, 0, 720, -12], ["win", 1.6, 0, 720, 0], ["win+1.3", 1.4, 0, 1080, 0], ["win+2.6", 0, 0, 1440, 0], ["end", 0, 0, 1440, 0]]}],
+ "gear": [{"kind": "octopus", "who": "raja", "from": 0, "wild": "wild"}],
+ "urdu": {"मेरा नया ड्राइवर देखो!": "میرا نیا ڈرائیور دیکھو!", "आठ हाथ,": "آٹھ ہاتھ،", "आठ गुना तेज़!": "آٹھ گنا تیز!", "दाएँ! बाएँ!": "دائیں! بائیں!", "अरे, सीधा!": "ارے، سیدھا!", "मुझे चक्कर आ रहा है!": "مجھے چکر آ رہا ہے!"},
+ "crowd": [],
+ "title_card": {"text": "समुद्री रेस", "start": 0.05, "end": 1.5},
+ "music": [0, "hire", "hire+0.1", "last"],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["chase:raja"], "sounds": [["bubbles", 0.1, 0.6]], "lines": [{"who": "caller", "text": "पानी के नीचे की रेस!"}]},
+  {"move": "drive", "id": "hire", "cam": ["face:raja", "face:raja"], "sounds": [["bubbles", 1.2, 0.4]], "lines": [{"who": "raja", "text": "मेरा नया ड्राइवर देखो!", "mood": "laughing"}, {"who": "raja", "text": "आठ हाथ, | आठ गुना तेज़!", "mood": "happy"}]},
+  {"move": "drive", "id": "doubt", "cam": ["face:kabir"], "lines": [{"who": "kabir", "text": "पर स्टीयरिंग तो | एक ही है!", "mood": "shocked"}]},
+  {"move": "drift", "id": "bend", "turn": -90, "sec": 2.2, "ahead": {"raja": 6}, "sounds": [["bubbles", 0.3, 0.5]]},
+  {"move": "drive", "id": "wild", "sec": 3.0, "pre": 0.5, "cam": ["low:raja", "front:raja"], "moods": {"raja": "shocked"}, "sounds": [["slide_whistle", 0.1, 0.4], ["bubbles", 0.8, 0.6]], "lines": [{"who": "raja", "text": "दाएँ! बाएँ! | अरे, सीधा!", "mood": "shocked"}]},
+  {"move": "drive", "id": "loop", "sec": 2.4, "cam": ["side:raja"], "ahead": {"raja": -7}, "sounds": [["bubbles", 0.4, 0.5]], "lines": [{"who": "gps", "text": "कृपया एक ही तरफ़ मुड़िए।", "wait": 0.2}]},
+  {"move": "finish", "id": "win", "sec": 2.8, "cam": ["front:kabir", "stop:kabir"], "moods": {"kabir": "happy"}, "lines": [{"who": "kabir", "text": "मैं तो | सीधा ही आ गया!", "mood": "laughing"}]},
+  {"move": "stand", "id": "dizzy", "sec": 2.0, "cam": ["still:raja"], "pre": 0.35, "lines": [{"who": "raja", "text": "मुझे चक्कर आ रहा है!", "mood": "shocked"}]},
+  {"move": "stand", "id": "last", "cam": ["two:kabir"], "post": 0.8, "sounds": [["rimshot", 2.9, 0.35], ["bubbles", 0.2, 0.4]], "lines": [{"who": "gps", "text": "बधाई हो। आप आठों दिशाओं में पहुँच गए।", "wait": 0.1}]}
+ ]
+}

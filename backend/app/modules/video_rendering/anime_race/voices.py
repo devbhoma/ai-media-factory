@@ -17,13 +17,19 @@ WHO = {
     "caller": ("hi-IN-MadhurNeural", 1.04, "highpass=f=200,lowpass=f=8500,equalizer=f=2600:t=q:w=1:g=4,acompressor=threshold=-22dB:ratio=4:attack=4:release=80:makeup=4,aecho=0.9:0.4:70|140:0.12|0.07"),
     "gps": ("hi-IN-SwaraNeural", 1.0, "highpass=f=300,lowpass=f=6500,equalizer=f=1500:t=q:w=1:g=3"),
     "nani": ("mr-IN-AarohiNeural", .93, "highpass=f=110,equalizer=f=2600:t=q:w=1:g=3,acompressor=threshold=-20dB:ratio=3:attack=5:release=90:makeup=2"),
-    "meter": ("mr-IN-ManoharNeural", 1.05, "highpass=f=130,equalizer=f=2200:t=q:w=1:g=4,acompressor=threshold=-20dB:ratio=4:attack=4:release=80:makeup=3")}
+    "meter": ("mr-IN-ManoharNeural", 1.05, "highpass=f=130,equalizer=f=2200:t=q:w=1:g=4,acompressor=threshold=-20dB:ratio=4:attack=4:release=80:makeup=3"),
+    "turbo": ("hi-IN-MadhurNeural", 1.10, "highpass=f=160,lowpass=f=7000,afftfilt=real='hypot(re,im)*cos(0)':imag='hypot(re,im)*sin(0)':win_size=512:overlap=0.75,acompressor=threshold=-20dB:ratio=3:attack=4:release=80:makeup=2"),
+    "bhukkad": ("hi-IN-MadhurNeural", .80, "highpass=f=60,equalizer=f=2600:t=q:w=1:g=4,acompressor=threshold=-20dB:ratio=3:attack=5:release=90:makeup=2"),
+    "bhoot": ("mr-IN-ManoharNeural", .96, "highpass=f=120,vibrato=f=6.5:d=0.28,equalizer=f=2600:t=q:w=1:g=3,acompressor=threshold=-20dB:ratio=3:attack=5:release=90:makeup=2,aecho=0.9:0.5:90|180:0.22|0.12")}
 # how a mood is spoken when a sheet gives only the words: speed %, pitch Hz, force
 MOOD = {
     "raja": {"angry": (8, 14, 1.12), "laughing": (5, 14, 1.06), "shocked": (5, 40, 1.18), "happy": (5, 24, 1.12), "determined": (5, 8, 1.05)},
     "kabir": {"angry": (5, 30, 1.1), "laughing": (6, 40, 1.12), "shocked": (-1, 50, 1.12), "happy": (5, 37, 1.14), "determined": (5, 28, 1.08)},
     "nani": {"angry": (4, 10, 1.1), "laughing": (4, 18, 1.08), "shocked": (2, 26, 1.1), "happy": (4, 10, 1.05), "determined": (3, 4, 1.02)},
     "meter": {"angry": (8, 14, 1.12), "laughing": (8, 18, 1.08), "shocked": (6, 34, 1.15), "happy": (8, 14, 1.08), "determined": (7, 6, 1.04)},
+    "turbo": {"determined": (4, 6, 1.05), "happy": (6, 20, 1.05), "shocked": (8, 30, 1.1), "angry": (6, 10, 1.1), "laughing": (6, 20, 1.05)},
+    "bhukkad": {"happy": (6, 18, 1.1), "laughing": (6, 22, 1.1), "shocked": (4, 34, 1.15), "determined": (4, 8, 1.05), "angry": (6, 12, 1.1)},
+    "bhoot": {"happy": (2, 14, 1.05), "shocked": (8, 40, 1.15), "determined": (-4, 4, 1.0), "angry": (6, 20, 1.1), "laughing": (4, 20, 1.05)},
     "caller": {"": (13, 36, 1.08)}, "gps": {"": (2, 0, .95)}}
 # (words, speed %, pitch Hz, force, pause after)
 LINES = {
@@ -119,6 +125,9 @@ def acted(line: dict) -> list[tuple]:
         last = i == len(said) - 1
         up = (8 if one.endswith("?") else 0) + (6 if last and len(said) > 1 and one.endswith("!") else 0)
         cry = one.startswith("याहू")
+        if line.get("sing"):  # proud and wrong: long notes that jump up and down
+            out.append((one, -24, (46, -8, 62, 14)[i % 4], 1.15, 0 if last else .04))
+            continue
         out.append((one, -22 if cry else rate, 46 if cry else pitch + up, 1.2 if cry else force, 0 if last else line.get("pause", .07)))
     return out
 

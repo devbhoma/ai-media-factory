@@ -1,0 +1,30 @@
+{
+ "name": "kitchen", "no": 7, "cover": "grab+2.0",
+ "title": "नानी ने राजा को समोसा समझ लिया! 🥟👵😂", "topic": "रसोई की रेस", "place": "नानी की खाने की मेज़",
+ "about": "दुनिया की सबसे छोटी रेस नानी की खाने की मेज़ पर हो रही है। राजा सबसे आगे है, पर नानी को भूख लगी है और चश्मा नहीं मिल रहा।",
+ "tags": ["नानी", "समोसा", "रसोई", "toy cars"],
+ "world": "kitchen", "surface": "kitchen", "tune": "kitchen", "speed": 25, "dust": 0.35,
+ "cars": [{"who": "kabir", "vehicle": "kabir", "lane": 2.6, "park": 24}, {"who": "raja", "vehicle": "raja", "lane": -2.6, "ahead": 4, "arrives": false,
+  "fly": [[0, 0], ["grab", 0], ["grab+0.9", 8, 0, 0, 10], ["win", 8, 0, 20, 14], ["win+1.6", 9, -3, 60, 0], ["dish+0.6", 9, -9, 90, 0], ["dish+1.5", 1.0, -12, 60, 0], ["end", 1.0, -12, 60, 0]]}],
+ "cast": ["nani"],
+ "gear": [{"kind": "hand", "who": "raja", "from": "yum+0.9", "grab": "grab", "to": "dish+1.45"}],
+ "urdu": {"गाड़ी छोटी,": "گاڑی چھوٹی،", "राजा बड़ा!": "راجا بڑا!", "मुझे कोई": "مجھے کوئی", "छू भी नहीं सकता!": "چھو بھی نہیں سکتا!", "अरे! अरे!": "ارے! ارے!", "मैं समोसा नहीं हूँ!": "میں سموسا نہیں ہوں!", "नानी, चश्मा!": "نانی، چشمہ!"},
+ "gates": [["finish", "फ़िनिश"]],
+ "props": [{"kind": "giant", "s": "stop+30", "lat": -62, "turn": 2.1, "eye": [26, 70]}, {"kind": "plate", "s": "stop-1", "lat": -14.6, "turn": 0.4, "eye": [3, 25]}],
+ "crowd": [],
+ "title_card": {"text": "रसोई की रेस", "start": 0.05, "end": 1.5},
+ "music": [0, "grab+0.1", "win", "dish+0.4"],
+ "flash": ["grab"],
+ "beats": [
+  {"move": "drive", "id": "open", "climb": 0, "cam": ["front:raja", "face:raja"], "lines": [{"who": "caller", "text": "दुनिया की सबसे छोटी रेस!"}, {"who": "raja", "text": "गाड़ी छोटी, | राजा बड़ा!", "mood": "laughing"}]},
+  {"move": "drift", "id": "bend", "climb": 0, "turn": 95, "sec": 2.1},
+  {"move": "drive", "id": "jam", "climb": 0, "cam": ["face:kabir"], "ahead": {"raja": 5}, "lines": [{"who": "kabir", "text": "राजा जी, | नानी को भूख लगी है!", "mood": "happy"}]},
+  {"move": "drive", "id": "boast", "climb": 0, "cam": ["face:raja"], "ahead": {"raja": 7}, "lines": [{"who": "raja", "text": "मुझे कोई | छू भी नहीं सकता!", "mood": "laughing"}]},
+  {"move": "drive", "id": "yum", "climb": 0, "cam": ["chase:raja"], "sec": 1.7, "moods": {"nani": "happy"}, "lines": [{"who": "nani", "text": "अरे वाह! | समोसा!", "mood": "happy", "cutin": "big", "y": 0.27}]},
+  {"move": "drive", "id": "grab", "climb": 0, "cam": ["rise:raja", "rise:raja"], "sec": 3.0, "pre": 0.75, "sounds": [["slide_whistle", 0.05, 0.6], ["boing", 0.0, 0.5]], "lines": [{"who": "raja", "text": "अरे! अरे! | मैं समोसा नहीं हूँ!", "mood": "shocked"}]},
+  {"move": "finish", "id": "win", "climb": 0, "sec": 2.7, "cam": ["front:kabir", "stop:kabir"], "moods": {"kabir": "happy"}, "lines": [{"who": "caller", "text": "और कबीर जीत गया!"}]},
+  {"move": "stand", "id": "dish", "sec": 2.4, "pre": 1.3, "cam": ["prop:plate"], "sounds": [["thud", 1.4, 0.6]], "lines": [{"who": "raja", "text": "नानी, चश्मा!", "mood": "shocked"}]},
+  {"move": "stand", "id": "talk", "cam": ["prop:giant"], "lines": [{"who": "nani", "text": "ये समोसा | बोलता क्यों है?", "mood": "shocked"}]},
+  {"move": "stand", "cam": ["still:kabir"], "post": 0.7, "sounds": [["rimshot", 1.9, 0.4]], "lines": [{"who": "kabir", "text": "नानी, | मेरी गाड़ी जलेबी नहीं है!", "mood": "laughing"}]}
+ ]
+}

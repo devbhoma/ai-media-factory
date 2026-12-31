@@ -1,0 +1,29 @@
+{
+ "name": "kite", "no": 14, "day": "2027-01-14", "cover": "up+1.4",
+ "title": "पतंग राजा की गाड़ी उड़ा ले गई! 🪁😂 मकर संक्रांति", "topic": "पतंग वाली रेस", "place": "शहर की छतें, मकर संक्रांति",
+ "about": "मकर संक्रांति पर छतों के ऊपर रेस है। राजा ने गाड़ी में सबसे बड़ी पतंग बाँध दी, ताकि हवा उसे खींचे। हवा ने खींचा, पर ऊपर की तरफ़!",
+ "tags": ["मकर संक्रांति", "पतंग", "makar sankranti", "kite"],
+ "world": "roofs", "surface": "roofs", "tune": "roofs", "speed": 25, "dust": 0.5,
+ "cars": [{"who": "kabir", "vehicle": "kabir", "lane": 2.7, "park": 24}, {"who": "raja", "vehicle": "raja", "lane": -2.6, "ahead": 4, "arrives": false,
+  "fly": [[0, 0], ["up", 0], ["up+0.9", 5, 0, 0, -8], ["up+2.4", 9, 0, 12, 8], ["win", 9, 0, -8, 8], ["win+2.0", 9, 0, 10, 6], ["cut+0.55", 9, 0, 0, 6], ["cut+1.35", 3.3, 0, 0, 12], ["cut+1.6", 3.9, 0, 0, -6], ["cut+1.9", 3.3, 0, 0, 0], ["end", 3.3, 0, 0, 0]]}],
+ "cast": ["nani"],
+ "gear": [{"kind": "kite", "who": "raja", "from": "tie+0.3", "cut": "cut+0.45"}],
+ "urdu": {"मेरी पतंग सबसे बड़ी है!": "میری پتنگ سب سے بڑی ہے!", "यही मेरी गाड़ी खींचेगी!": "یہی میری گاڑی کھینچے گی!", "अरे! अरे!": "ارے! ارے!", "ब्रेक हवा में नहीं लगता!": "بریک ہوا میں نہیں لگتا!", "मीठा तो है,": "میٹھا تو ہے،", "पर दर्द भी है!": "پر درد بھی ہے!"},
+ "gates": [["finish", "मकर संक्रांति", "#e4323a", "#ffe14a"]],
+ "props": [{"kind": "sweets", "s": "stop+0.2", "lat": -3.1, "turn": 0, "eye": [3.4, 9]}],
+ "crowd": [],
+ "title_card": {"text": "पतंग रेस", "start": 0.05, "end": 1.5},
+ "music": [0, "win+1.4", "talk", "end"],
+ "flash": ["cut+1.35"],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:kabir", "face:raja"], "lines": [{"who": "caller", "text": "मकर संक्रांति की पतंग रेस!"}, {"who": "raja", "text": "मेरी पतंग सबसे बड़ी है!", "mood": "laughing"}]},
+  {"move": "drive", "id": "tie", "cam": ["rise:raja"], "sounds": [["whoosh", 0.2, 0.5]], "sec": 2.0, "lines": [{"who": "raja", "text": "यही मेरी गाड़ी खींचेगी!", "mood": "happy"}]},
+  {"move": "drift", "id": "bend", "turn": 90, "sec": 2.1, "sounds": [["wind", 0.2, 0.4]]},
+  {"move": "drive", "id": "warn", "cam": ["face:kabir"], "lines": [{"who": "kabir", "text": "राजा जी, | हवा बहुत तेज़ है!", "mood": "shocked"}]},
+  {"move": "drive", "id": "up", "sec": 2.9, "pre": 0.35, "cam": ["rise:raja", "face:raja"], "sounds": [["wind", 0.0, 0.8], ["slide_whistle", 0.1, 0.5]], "lines": [{"who": "raja", "text": "अरे! अरे! | ब्रेक हवा में नहीं लगता!", "mood": "shocked"}]},
+  {"move": "finish", "id": "win", "sec": 2.7, "cam": ["front:kabir", "stop:kabir"], "sounds": [["wind", 0.2, 0.3]], "moods": {"kabir": "happy"}, "lines": [{"who": "caller", "text": "कबीर ज़मीन पर ही जीत गया!"}]},
+  {"move": "stand", "id": "cut", "sec": 2.4, "cam": ["rise:raja"], "pre": 0.05, "sounds": [["snip", 0.42, 0.8], ["slide_whistle", 0.5, 0.5], ["thud", 1.35, 0.8], ["boing", 1.45, 0.4]], "lines": [{"who": "nani", "text": "वो काटा!", "mood": "laughing", "cutin": true, "y": 0.80}]},
+  {"move": "stand", "id": "talk", "cam": ["still:raja"], "lines": [{"who": "nani", "text": "तिल के लड्डू खाओ, | मीठा मीठा बोलो!", "mood": "happy", "cutin": true, "y": 0.80}]},
+  {"move": "stand", "cam": ["still:raja"], "post": 0.8, "sounds": [["rimshot", 2.0, 0.35]], "lines": [{"who": "raja", "text": "मीठा तो है, | पर दर्द भी है!", "mood": "happy"}]}
+ ]
+}

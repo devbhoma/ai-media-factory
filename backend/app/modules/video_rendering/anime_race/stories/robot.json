@@ -1,0 +1,28 @@
+{
+ "name": "robot", "no": 9, "cover": "red+1.2",
+ "title": "रोबोट हर लाल चीज़ पर रुक जाता है! 🤖🛑😂", "topic": "रोबोट ड्राइवर टर्बो-९", "place": "रात का शहर",
+ "about": "टर्बो-९ सबसे तेज़ और सबसे सीधा ड्राइवर है। लाल दिखा, तो रुकना ज़रूरी है। राजा को लगा कि यही उसकी चाल बनेगी।",
+ "tags": ["robot", "रोबोट", "शहर", "traffic"],
+ "world": "city", "look": "night", "surface": "asphalt", "tune": "robot", "speed": 27,
+ "cars": [{"who": "turbo", "vehicle": "robot", "lane": 0.6, "park": 4}, {"who": "raja", "vehicle": "raja", "lane": -2.9, "ahead": -7, "arrives": false}, {"who": "kabir", "vehicle": "kabir", "lane": 2.9, "ahead": -16, "arrives": false}],
+ "gear": [{"kind": "cape", "who": "raja", "from": "cape+0.2"}],
+ "urdu": {"नियम? किसके नियम?": "نیم؟ کس کے نیم؟", "लाल देखते ही": "لال دیکھتے ہی", "ये रुक जाता है!": "یہ رک جاتا ہے!", "ये देख, लाल चादर!": "یہ دیکھ، لال چادر!", "अरे, मेरे सामने नहीं!": "ارے، میرے سامنے نہیں!", "ये चादर उतर नहीं रही!": "یہ چادر اتر نہیں رہی!"},
+ "gates": [["stop+46", "फ़िनिश", "#2a3f8f"]],
+ "props": [{"kind": "signal", "s": "red.end+17", "lat": 5.0, "turn": 3.14}, {"kind": "cart", "s": "fruit.end+14", "lat": 4.2, "turn": 4.4, "scale": 1.6}, {"kind": "hoop", "s": "open", "lat": 0}, {"kind": "hoop", "s": "dash", "lat": 0}, {"kind": "hoop", "s": "cape", "lat": 0}, {"kind": "hoop", "s": "cape+30", "lat": 0}],
+ "crowd": [["stop+38", "stop+54", 60]],
+ "title_card": {"text": "टर्बो-९", "start": 0.05, "end": 1.5},
+ "music": [0, "red+0.6", "go", "fruit+0.6", "dash", "block+0.6"],
+ "cheer": [[0, 0.1], ["bye", 0.1], ["bye+1.5", 0.6], ["last", 0.08], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:turbo", "face:turbo"], "lines": [{"who": "caller", "text": "रोबोट ड्राइवर सबसे आगे!"}, {"who": "turbo", "text": "मैं कभी | नियम नहीं तोड़ता।", "mood": "happy"}], "sounds": [["robot", 1.6, 0.6]]},
+  {"move": "halt", "id": "red", "sec": 2.6, "pre": 0.9, "cam": ["ahead:turbo:left", "still:turbo"], "lanes": {"raja": -3.6}, "ahead": {"raja": 13}, "sounds": [["ding", 0.8, 0.5]], "lines": [{"who": "turbo", "text": "लाल रंग। | रुकना ज़रूरी है।", "mood": "determined"}]},
+  {"move": "stand", "id": "rule", "cam": ["face:raja"], "ahead": {"raja": 42}, "lines": [{"who": "raja", "text": "नियम? किसके नियम?", "mood": "laughing"}]},
+  {"move": "start", "id": "go", "go": 0.15, "sec": 2.6, "cam": ["chase:turbo", "face:raja"], "ahead": {"raja": -9}, "moods": {"raja": "shocked"}, "sounds": [["robot", 0.4, 0.5]]},
+  {"move": "halt", "id": "fruit", "sec": 2.5, "pre": 0.9, "cam": ["ahead:turbo:left", "still:turbo"], "ahead": {"raja": -12}, "lines": [{"who": "turbo", "text": "लाल टमाटर। | रुकना ज़रूरी है।", "mood": "determined"}]},
+  {"move": "start", "id": "dash", "go": 0.15, "sec": 2.1, "cam": ["face:raja"], "ahead": {"raja": -9, "kabir": -17}, "lanes": {"raja": 0.4}, "lines": [{"who": "raja", "text": "लाल देखते ही | ये रुक जाता है!", "mood": "laughing"}]},
+  {"move": "drive", "id": "cape", "cam": ["front:raja"], "ahead": {"raja": -8.5, "kabir": -20}, "sounds": [["whoosh", 0.05, 0.5]], "lines": [{"who": "raja", "text": "ये देख, लाल चादर!", "mood": "laughing"}]},
+  {"move": "finish", "id": "block", "sec": 2.9, "pre": 0.8, "cam": ["face:turbo", "face:raja"], "ahead": {"raja": -6.6, "kabir": -12}, "sounds": [["record_scratch", 1.3, 0.5]], "lines": [{"who": "turbo", "text": "लाल चादर!", "mood": "shocked"}, {"who": "raja", "text": "अरे, मेरे सामने नहीं!", "mood": "shocked"}]},
+  {"move": "stand", "id": "bye", "sec": 2.7, "cam": ["front:kabir", "front:kabir"], "ahead": {"raja": -6.6, "kabir": 50}, "lines": [{"who": "kabir", "text": "बाय बाय, | राजा जी!", "mood": "laughing"}, {"who": "caller", "text": "कबीर जीत गया!"}]},
+  {"move": "stand", "id": "last", "cam": ["still:turbo", "still:raja"], "post": 0.7, "sounds": [["rimshot", 3.9, 0.35]], "lines": [{"who": "turbo", "text": "पहले चादर हटाइए।", "mood": "determined"}, {"who": "raja", "text": "ये चादर उतर नहीं रही!", "mood": "shocked"}]}
+ ]
+}

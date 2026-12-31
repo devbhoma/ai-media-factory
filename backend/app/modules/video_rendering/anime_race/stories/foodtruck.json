@@ -1,0 +1,25 @@
+{
+ "name": "foodtruck", "no": 8, "cover": "eat+1.2",
+ "title": "भुक्खड़ सारे लड्डू खा गया और रेस जीत गया! 🚚😂", "topic": "भुक्खड़ का फ़ूड ट्रक", "place": "समुद्र के किनारे की सड़क",
+ "about": "राजा ने भुक्खड़ के ट्रक में हज़ार लड्डू भर दिए, ताकि ट्रक भारी हो जाए। पर भुक्खड़ को भूख भी लगती है।",
+ "tags": ["भुक्खड़", "लड्डू", "food truck", "समुद्र"],
+ "world": "coast", "surface": "coast", "tune": "coast", "speed": 24, "dust": 0.6,
+ "cars": [{"who": "bhukkad", "vehicle": "foodtruck", "rider": "kabir", "lane": 2.7, "park": 10}, {"who": "raja", "vehicle": "raja", "lane": -2.8, "ahead": 7, "park": -14, "rest": 1.0, "late": 1.1}],
+ "gear": [{"kind": "laddus", "who": "bhukkad", "from": "eat+0.2", "to": "burp+0.1"}],
+ "urdu": {"मैंने इसके ट्रक में": "میں نے اس کے ٹرک میں", "हज़ार लड्डू भर दिए!": "ہزار لڈو بھر دیے!", "अब ये हिलेगा भी नहीं!": "اب یہ ہلے گا بھی نہیں!", "ये उड़ कैसे रहा है?": "یہ اڑ کیسے رہا ہے؟", "मेरे हज़ार लड्डू!": "میرے ہزار لڈو!"},
+ "crowd": [["finish-22", "finish+18", 100]],
+ "title_card": {"text": "भारी ट्रक", "start": 0.05, "end": 1.5},
+ "music": [0, "eat", "burp+0.9", "ask"],
+ "cheer": [[0, 0.1], ["leap", 0.1], ["win+0.6", 0.9], ["ask", 0.12], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "pace": 0.62, "cam": ["front:bhukkad", "face:raja"], "lines": [{"who": "caller", "text": "ये ट्रक इतना धीरे क्यों?"}, {"who": "raja", "text": "मैंने इसके ट्रक में | हज़ार लड्डू भर दिए!", "mood": "laughing"}]},
+  {"move": "drive", "id": "heavy", "pace": 0.62, "cam": ["chase:bhukkad"], "ahead": {"raja": 12}, "lines": [{"who": "raja", "text": "अब ये हिलेगा भी नहीं!", "mood": "laughing"}]},
+  {"move": "drive", "id": "hear", "pace": 0.62, "cam": ["face:bhukkad"], "lines": [{"who": "bhukkad", "text": "लड्डू? | मेरे लिए?", "mood": "shocked"}]},
+  {"move": "drive", "id": "eat", "pace": 0.7, "sec": 2.4, "cam": ["top:bhukkad", "side:bhukkad"], "pre": 1.1, "moods": {"bhukkad": "laughing", "kabir": "shocked"}, "sounds": [["munch", 0.1, 0.8]], "lines": [{"who": "kabir", "text": "भुक्खड़, | सब मत खाओ!", "mood": "shocked"}]},
+  {"move": "drive", "id": "burp", "pace": 0.95, "sec": 1.9, "cam": ["face:bhukkad"], "sounds": [["burp", 0.15, 0.9]], "pre": 1.0, "lines": [{"who": "bhukkad", "text": "अब हल्का लगा!", "mood": "laughing"}]},
+  {"move": "drift", "id": "bend", "turn": -95, "sec": 2.0, "ahead": {"raja": 5}},
+  {"move": "jump", "id": "leap", "over": "ramp", "high": 4.2, "sec": 3.0, "ahead": {"raja": -8}, "lines": [{"who": "raja", "text": "ये उड़ कैसे रहा है?", "mood": "shocked"}]},
+  {"move": "finish", "id": "win", "sec": 2.8, "cam": ["front:bhukkad", "stop:bhukkad"], "moods": {"bhukkad": "happy", "kabir": "happy"}, "lines": [{"who": "caller", "text": "भुक्खड़ का ट्रक जीत गया!"}]},
+  {"move": "stand", "id": "ask", "cam": ["still:raja", "still:bhukkad"], "post": 0.8, "sounds": [["burp", 3.9, 0.8]], "lines": [{"who": "raja", "text": "मेरे हज़ार लड्डू!", "mood": "shocked"}, {"who": "bhukkad", "text": "बहुत अच्छे थे! | और हैं?", "mood": "happy"}]}
+ ]
+}

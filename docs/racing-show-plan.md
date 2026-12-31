@@ -2,14 +2,15 @@
 
 Status: **approved on 30 Dec 2026.**
 
-| Step | State on 30 Dec |
+| Step | State on 31 Dec |
 |---|---|
 | Races for 1, 2 and 3 Jan | booked on YouTube, 08:00 |
 | A. Race kit | works: a race is one sheet in `backend/app/modules/video_rendering/anime_race/stories/` |
 | B. Checks | driver hidden, cars in each other, jerking, off the road, two voices at once, length, loudness. Missing: "too much like an earlier race" |
 | C. Schedule | on: every day 08:00, made three days ahead, sent to YouTube 12 hours before |
 | Races for 4, 5 and 6 Jan | sheets ready (tractor, cow, parking); parking replaces the car wash, which comes later |
-| Races from 7 Jan, points table, weekly table, long final, D. AI writer | not built yet |
+| Races for 7 to 14 Jan | sheets ready; made and booked by the schedule, one a day |
+| Races from 15 Jan, points table, weekly table, long final, D. AI writer | not built yet |
 
 ## 1. What YouTube shows (30 Dec 2026, 15:18)
 
@@ -83,10 +84,11 @@ second, so people want to see the next one. Raja is always one point behind.
 | राजा खटपट | rich, cheats, always loses | in the show |
 | GPS दीदी | dry, polite, always too late; gets her own running joke | in the show, voice only |
 | नानी | the best driver of all and does not know it | from Block World |
-| भुक्खड़ | eats the cargo | from Block World |
+| भुक्खड़ | eats the cargo | from Block World; in the show from 8 Jan |
 | मीटर भैया | auto driver; his meter never stops | new |
 | चुटकी | girl mechanic who repairs everything with tape; child voice | new |
-| टर्बो-9 | robot driver who obeys every rule, far too exactly | new |
+| टर्बो-9 | robot driver who obeys every rule, far too exactly | in the show from 9 Jan |
+| भूत | polite ghost who only wants a lift | in the show on 12 Jan |
 
 **Better pictures, one step at a time**
 
@@ -110,11 +112,11 @@ second, so people want to see the next one. Raja is always one point behind.
 | 6 Jan | गाड़ी धुलाई | cars, giant car wash | Raja's fluffy car shrinks to toy size |
 | 7 Jan | रसोई की रेस | tiny cars, dining table | Nani's giant hand picks up Raja's car like a samosa |
 | 8 Jan | भुक्खड़ का फ़ूड ट्रक | food truck, coast | he eats all the cargo; the light truck flies to the finish |
-| 9 Jan | रोबोट ड्राइवर | टर्बो-9, future city | he stops for everything red, also for Raja's red cape |
+| 9 Jan | रोबोट ड्राइवर | टर्बो-9, neon city | he stops for everything red, also for Raja's red cape |
 | 10 Jan | ज्वालामुखी आइसक्रीम | delivery van, volcano | the ice cream arrives as a milkshake |
 | 11 Jan | पानी के नीचे | submarines, sea | an octopus takes the wheel and steers in eight directions |
-| 12 Jan | भूत को लिफ़्ट चाहिए | old car, haveli at night | Raja sings; the ghost gets out by itself |
-| 13 Jan | उल्टी रेस | everybody drives backwards | Raja drives best and ends exactly at the start |
+| 12 Jan | भूत को लिफ़्ट चाहिए | old car, haveli at night | Raja sings; the ghost gets out by itself, and Raja really wins for once |
+| 13 Jan | उल्टी रेस | everybody drives backwards, desert | Raja comes first, but in a reverse race the last one wins: Nani |
 | 14 Jan | पतंग वाली रेस (मकर संक्रांति) | cars, rooftops and kites | a huge kite lifts Raja's car away |
 
 **Long video, 17 Jan: "खटपट ग्रां प्री: महा-फ़ाइनल".** Three to four minutes, wide picture, one story with four

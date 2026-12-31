@@ -21,13 +21,15 @@ from app.modules.video_rendering.anime_race.races import FPS, HZ, SUB, at, build
 
 STORIES = Path(__file__).parent / "stories"
 # shortest length in seconds, share of the cruising speed, pause before the first line
-MOVES = {"stand": (1.0, 0, .15), "start": (1.6, 0, .1), "drive": (1.4, 1, .12), "drift": (2.0, .82, .35), "jump": (2.6, 1.15, .75), "finish": (2.6, 1.05, .55)}
+MOVES = {"stand": (1.0, 0, .15), "start": (1.6, 0, .1), "drive": (1.4, 1, .12), "drift": (2.0, .82, .35), "jump": (2.6, 1.15, .75), "halt": (1.7, 1, .3), "finish": (2.6, 1.05, .55)}
 # height of the driver's head, half length, stiffness of the springs, leans like a bike, tilts out of a bend
 BODY = {"car": (1.56, 2.2, 70, False, 0), "auto": (1.9, 1.5, 45, False, .20), "scooter": (1.95, 1.0, 60, True, 0), "bike": (1.98, 1.4, 60, True, 0),
-        "truck": (2.56, 3.1, 45, False, 0), "offroad": (2.26, 2.0, 50, False, 0), "rover": (1.86, 1.8, 40, False, 0), "tractor": (1.98, 1.9, 45, False, 0)}
-CAMS = ("face", "front", "side", "chase", "drift", "low", "air", "land", "stop", "top", "two", "still", "wide", "ahead", "road")
+        "truck": (2.56, 3.1, 45, False, 0), "offroad": (2.26, 2.0, 50, False, 0), "rover": (1.86, 1.8, 40, False, 0), "tractor": (1.98, 1.9, 45, False, 0),
+        "foodtruck": (2.76, 3.1, 45, False, 0), "van": (2.28, 2.2, 50, False, 0), "sub": (2.86, 2.1, 30, False, 0), "robot": (1.92, 2.0, 80, False, 0), "old": (2.36, 2.2, 45, False, 0)}
+SEAT = {"foodtruck": (.36, 1.9), "old": (.16, 0), "van": (0, .7)}  # a driver who does not sit in the middle: metres to the left and forward
+CAMS = ("face", "front", "side", "chase", "drift", "low", "air", "land", "stop", "top", "two", "still", "wide", "ahead", "road", "rise", "prop", "king")
 MOODS = ("determined", "happy", "angry", "laughing", "shocked")
-SPEAKERS = ("caller", "gps", "raja", "kabir", "nani", "meter")
+SPEAKERS = ("caller", "gps", "raja", "kabir", "nani", "meter", "turbo", "bhukkad", "bhoot")
 LIMIT = 40  # seconds
 
 
@@ -59,7 +61,8 @@ def problems(sheet: dict) -> list[str]:
 
     out, cars, beats = [], sheet.get("cars") or [], sheet.get("beats") or []
     drivers = [one.get("who") for one in cars]
-    aboard = {*drivers, *(one["rider"] for one in cars if one.get("rider"))}
+    aboard = {*drivers, *(one["rider"] for one in cars if one.get("rider")), *sheet.get("cast", [])}  # cast: seen or heard, but without a car
+    things = {one["kind"] for one in sheet.get("props", [])}
     if not 1 <= len(cars) <= 3 or len(set(drivers)) != len(drivers):
         out.append("A race has one to three cars, each with its own driver")
     if not beats:
@@ -78,7 +81,7 @@ def problems(sheet: dict) -> list[str]:
                 out.append(f"{where}: {who} has no car")
         for cam in beat.get("cam", []):
             name, who, side = (cam.split(":") + ["", ""])[:3]
-            if side not in ("", "left", "right") or name not in CAMS or (who and who not in drivers):
+            if side not in ("", "left", "right") or name not in CAMS or (who not in things if name == "prop" else who and who not in drivers) or (name == "king" and not sheet.get("king")):
                 out.append(f"{where}: there is no picture {cam}")
         for line in beat.get("lines", []):
             if line.get("who") not in SPEAKERS or (line["who"] not in ("caller", "gps") and line["who"] not in aboard):
@@ -135,6 +138,9 @@ def _speed(sheet: dict, spans: list, t, dt):
             stopped = False
         elif move == "finish":
             points += [(a + .3, v), (a + .7, v), (a + 1.9, 3), (a + 2.15, 0), (b, 0)]
+            stopped = True
+        elif move == "halt":  # stops in the middle of the race; a "stand" or a "start" comes next
+            points += [(a + .1, v), (a + 1.2, 2), (a + 1.45, 0), (b, 0)]
             stopped = True
         elif move == "stand":
             points += [(a, 0), (b, 0)]
@@ -289,7 +295,7 @@ def plan(sheet: dict, voice: dict, width: int = 1080, height: int = 1920) -> dic
     rows, loose = [], sheet.get("surface", "asphalt") != "asphalt"
     for one, s, sunk in zip(cars, ways, deep):
         high, _, stiff, leans, tilt = body(one["vehicle"])
-        speed = np.gradient(s, 1 / HZ) / np.maximum(rate, 1e-3)
+        speed, up, aside, swing, tip = np.gradient(s, 1 / HZ) / np.maximum(rate, 1e-3), *_flown(sheet, spans, one, t)
         lane_points = [(a + .1, beat.get("lanes", {}).get(one["who"], None)) for beat, (a, _) in zip(beats, spans)]
         now, points = one.get("lane", 0), []
         for x, wish in lane_points:
@@ -322,12 +328,16 @@ def plan(sheet: dict, voice: dict, width: int = 1080, height: int = 1920) -> dic
                 lift += 1.2 * lip ** 1.7 + (s >= j0) * (1.2 * (1 - u) + 4 * top * u * (1 - u))
                 pitch += -.28 * lip - np.where(flying, .28 * (1 - 1.8 * u), 0)
             smoke = np.maximum(smoke, (s >= j1) * (s < j1 + 7) * (speed > 5))
-        lift = np.where(lift > .02, lift, 0)
-        lat = np.clip(gaussian_filter1d(lat, .08 * HZ, mode="nearest"), -5.0, 5.0)
+        lift = np.where(lift + up > .02, lift + up, 0)
+        lat = np.clip(gaussian_filter1d(lat, .08 * HZ, mode="nearest"), -5.0, 5.0) + aside
+        slip, pitch, smoke = slip + swing, pitch + np.radians(tip), smoke * (up < .05)
         smoke = np.maximum(smoke, np.clip(sunk * 1.4, 0, 1) * _spinning(sheet, spans, one["who"], t))
         slip, smoke = gaussian_filter1d(slip, .05 * HZ, mode="nearest"), gaussian_filter1d(smoke, .03 * HZ, mode="nearest")
         made = np.array(car(track, t, dt, s, lat, slip, smoke, lift, pitch=pitch, roll=roll, stiff=stiff))
         f = np.arange(len(made)) / FPS
+        if one.get("reverse"):  # the same way over the road, but the car looks back
+            made[:, 3] += math.pi
+            made[:, [4, 5, 6, 13, 14]] *= -1
         made[:, 1] -= sunk[::SUB][:len(made)] * .30  # the mud hides the lower half of its wheels
         if loose:
             rough = np.clip(made[:, 8] / 18, 0, 1) * (made[:, 12] < 1)
@@ -336,26 +346,67 @@ def plan(sheet: dict, voice: dict, width: int = 1080, height: int = 1920) -> dic
         made[:, 10] += .010 * np.sin(f * 62) * (made[:, 8] < 1)  # the engine shakes a standing car
         rows.append(lean(made.tolist()) if leans else np.round(made, 4).tolist())
 
-    shots = _shots(sheet, spans, lines, rows, who_of)
-    out = _extras(sheet, spans, lines, S, jumps, stop, track, rows)
+    where = _places(sheet, spans, S, jumps, stop, track, rows)
+
+    def spot(thing):
+        x, y, z, h = track[int(np.clip(round(where(thing["s"])), 0, len(track) - 1))]
+        return x + math.cos(h) * thing["lat"], y, z - math.sin(h) * thing["lat"], h
+
+    shots = _shots(sheet, spans, lines, rows, who_of, spot)
+    out = _extras(sheet, spans, lines, where, jumps, track, rows)
     return {**dict(name=sheet["name"], world=sheet["world"], look=sheet.get("look", "day"), surface=sheet.get("surface", "asphalt"), tune=sheet.get("tune", "village"), duration=D,
                    tau=np.round(np.cumsum(dt)[::SUB], 4).tolist(), rate=np.round(rate[::SUB], 3).tolist(), track=np.round(track, 3).tolist(), cars=rows,
                    liveries=[one["vehicle"] for one in cars], shots=shots,
                    lines=[{k: x for k, x in line.items() if k not in ("beat", "sheet")} for line in lines]), **out, "width": width, "height": height, "fps": FPS}
 
 
+def _flown(sheet: dict, spans: list, one: dict, t) -> tuple:
+    """What lifts a car off the road (a hand, a kite) or spins it: height, to the side, turned, tipped; "fly": [[when, up, side, turn, tip]]."""
+
+    rows = [[_when(row[0], sheet, spans), *row[1:], *[0] * (5 - len(row))] for row in one.get("fly", [])]
+    if not rows:
+        return (np.zeros_like(t),) * 4
+    up, aside, swing, tip = (keys([(row[0], row[k]) for row in rows], t, .08) for k in (1, 2, 3, 4))
+    return np.where(up > .02, up, 0), aside, swing, tip
+
+
+def _when(value, sheet: dict, spans: list) -> float:
+    """"finish+1.2" is 1.2 s after that beat begins; "end" is the end of the race."""
+
+    if isinstance(value, (int, float)):
+        return float(value)
+    name, sign, more = value.partition("-" if "-" in value else "+")
+    begins = spans[-1][1] if name == "end" else next(a for beat, (a, _) in zip(sheet["beats"], spans) if beat.get("id") == name)
+    return round(begins + float(f"{sign}{more}" if more else 0), 2)
+
+
+def _at_thing(sheet: dict, who: str, a: float, b: float, row, m: int, spot) -> dict:
+    """A picture of something that stands beside the road, or of the king: from in front of it."""
+
+    thing = sheet["king"] if who == "king" else next(one for one in sheet["props"] if one["kind"] == who)
+    (x, y, z, h), high, far = spot(thing), *thing.get("eye", [1.5, 4.2])
+    way, out = h + thing.get("turn", 0), []
+    for back, side, up in ((far, .16 * far * m, high + .05 * far), (far * .85, .08 * far * m, high + .03 * far), (0, 0, high)):
+        dx, dz = x + math.sin(way) * back + math.cos(way) * side - row[0], z + math.cos(way) * back - math.sin(way) * side - row[2]
+        out.append([-dx * math.cos(row[11]) + dz * math.sin(row[11]), y + up - row[1], dx * math.sin(row[11]) + dz * math.cos(row[11])])
+    return {**view(a, b, 0, out[0], out[2], 50, out[1], out[2], 48, shake=.004, roll=.02 * m), "free": 1}
+
+
 def _shot(name: str, who: int, a: float, b: float, sheet: dict, rows: list, m: int, turn: float) -> dict:
     """One picture. Places are [left, up, forward] in metres from the car; m mirrors it."""
 
     H, L, *_ = body(sheet["cars"][who]["vehicle"])
+    seat, fore = SEAT.get(sheet["cars"][who]["vehicle"], (0, 0))
     k, x = (H - 1.0) / .56 if H < 1.56 else 1, math.copysign(1, turn or 1)
     small = .82 if L < 1.7 else 1
     if name == "face":
-        return view(a, b, who, [-1.45 * m, H + .02, 4.3], [0, H - .06, 0], 50, [-.95 * m, H + .04, 3.5], [0, H, 0], 47, shake=.014, roll=-.04 * m)
+        return view(a, b, who, [seat - 1.45 * m, H + .02, fore + 4.3], [seat, H - .06, fore], 50, [seat - .95 * m, H + .04, fore + 3.5], [seat, H, fore], 47, shake=.014, roll=-.04 * m)
     if name == "still":
-        return view(a, b, who, [-1.2 * m, H + .05, 4.2], [0, H, 0], 48, [-.95 * m, H + .05, 3.7], [0, H, 0], 46, shake=.003, roll=.03 * m)
+        return view(a, b, who, [seat - 1.2 * m, H + .05, fore + 4.2], [seat, H, fore], 48, [seat - .95 * m, H + .05, fore + 3.7], [seat, H, fore], 46, shake=.003, roll=.03 * m)
     if name == "front":
         return view(a, b, who, [-2.0 * m, .6, L + 5.2], [-.5 * m, H * .72, -1], 57, [1.7 * m, .55, L + 3.0], [0, H * .72, -1], 61, shake=.045, roll=.08 * m, lines=.6)
+    if name == "rise":  # up to a car in the air, with what holds it
+        return {**view(a, b, who, [-5.6 * m, -1.2, 12.0], [0, H + 1.8, 0], 56, [-4.6 * m, -1.6, 11.0], [0, H + 1.8, 0], 58, shake=.01, roll=-.05 * m), "free": 1}
     if name == "side":
         return view(a, b, who, [3.5 * m, .75, (L + 2.9) * small], [-.2 * m, H * .66, 0], 56, [2.6 * m, .6, (L + 1.9) * small], [0, H * .7, 0], 58, shake=.04, roll=-.08 * m, lines=.4)
     if name == "chase":
@@ -392,10 +443,19 @@ def _shot(name: str, who: int, a: float, b: float, sheet: dict, rows: list, m: i
     return view(a, b, who, [mid + .8 * m, 1.6, z + back], [mid, 1.25, z], 54, [mid + .3 * m, 1.6, z + back - .8], [mid, 1.3, z], 53, shake=.012 if name == "two" else .004, roll=.02 * m)
 
 
-DEFAULT_CAMS = {"stand": ["two"], "start": ["front"], "drive": ["side"], "drift": ["drift", "low"], "jump": ["chase", "air", "side", "land"], "finish": ["front", "stop"]}
+def _mirrored(shot: dict, name: str) -> dict:
+    """A car that drives backwards shows its face to those who come behind."""
+
+    if name in ("face", "still", "front", "side", "drift", "low", "air", "land", "stop", "two", "wide"):
+        for end in ("a", "b"):
+            shot[end] = {**shot[end], "p": [shot[end]["p"][0], shot[end]["p"][1], -shot[end]["p"][2]], "l": [shot[end]["l"][0], shot[end]["l"][1], -shot[end]["l"][2]]}
+    return shot
 
 
-def _shots(sheet: dict, spans: list, lines: list, rows: list, who_of: dict) -> list[dict]:
+DEFAULT_CAMS = {"halt": ["front", "stop"], "stand": ["two"], "start": ["front"], "drive": ["side"], "drift": ["drift", "low"], "jump": ["chase", "air", "side", "land"], "finish": ["front", "stop"]}
+
+
+def _shots(sheet: dict, spans: list, lines: list, rows: list, who_of: dict, spot) -> list[dict]:
     shots, m = [], 1
     for i, (beat, (a, b)) in enumerate(zip(sheet["beats"], spans)):
         said, lead = [line for line in lines if line["beat"] == i], beat.get("lead", sheet["cars"][0]["who"])
@@ -417,25 +477,48 @@ def _shots(sheet: dict, spans: list, lines: list, rows: list, who_of: dict) -> l
         for cam, x, y in zip(cams, marks, marks[1:]):
             name, who, side = (cam.split(":") + ["", ""])[:3]  # "still:meter:right" looks from that side
             m = {"left": 1, "right": -1}.get(side, m)
-            shots.append(_shot(name, who_of[who or lead], round(x, 2), round(y, 2), sheet, rows, m, turn))
+            x, y = round(x, 2), round(y, 2)
+            if name in ("prop", "king"):
+                shots.append(_at_thing(sheet, who or name, x, y, rows[0][min(len(rows[0]) - 1, int((x + y) / 2 * FPS))], m, spot))
+                continue
+            i = who_of[who or lead]
+            shot = _shot(name, i, x, y, sheet, rows, m, turn)
+            shots.append(_mirrored(shot, name) if sheet["cars"][i].get("reverse") else shot)
             m = -m
     return shots
 
 
-def _extras(sheet: dict, spans: list, lines: list, S, jumps: list, stop: float, track, rows: list) -> dict:
+def _places(sheet: dict, spans: list, S, jumps: list, stop: float, track, rows: list):
+    """A function that turns "finish-22" into metres along the road."""
+
+    places = {"start": S(0), "finish": stop - 9, "stop": stop}
+    for beat, (a, b) in zip(sheet["beats"], spans):
+        if beat.get("id") and not beat.get("again"):
+            places[beat["id"]], places[f"{beat['id']}.end"] = S((a + b) / 2), S(b)
+            places.update({f"{beat['id']}.{who}": at_ for who, at_ in _held(sheet, spans, rows, track, beat, b).items()})
+    if jumps:
+        places["jump"] = (jumps[0][0] + jumps[0][1]) / 2
+
+    def where(value):
+        if isinstance(value, (int, float)):
+            return float(value)
+        name, sign, more = value.partition("+") if "+" in value else value.partition("-")
+        return round(places[name] + (float(more) if sign == "+" else -float(more) if more else 0), 2)
+
+    return where
+
+
+def _extras(sheet: dict, spans: list, lines: list, where, jumps: list, track, rows: list) -> dict:
     """Faces, big pictures of faces, signs, things on the road, sounds and music."""
 
     beats = sheet["beats"]
-    starts = {beat["id"]: span for beat, span in zip(beats, spans) if beat.get("id")}
 
-    def when(value):  # "finish+1.2" is 1.2 s after that beat begins
-        if isinstance(value, (int, float)):
-            return float(value)
-        name, _, more = value.partition("+")
-        return round((sheet_end if name == "end" else starts[name][0]) + float(more or 0), 2)
+    def when(value):
+        return _when(value, sheet, spans)
 
     sheet_end = spans[-1][1]
     moods = {who: [[0, "determined" if who != "raja" else "laughing"]] for one in sheet["cars"] for who in (one["who"], one.get("rider")) if who}
+    moods.update({who: [[0, "happy"]] for who in sheet.get("cast", []) if who not in moods})
     cutins, sounds = [], []
     for line in lines:
         mood = line["sheet"].get("mood")
@@ -455,27 +538,13 @@ def _extras(sheet: dict, spans: list, lines: list, S, jumps: list, stop: float, 
             sounds += [["whoosh", round(a + (b - a) * .32, 2), .5], ["boom", round(a + (b - a) * .80, 2), .8]]
     for one in moods.values():
         one.sort(key=lambda pair: pair[0])
-    places = {"start": S(0), "finish": stop - 9, "stop": stop}
-    for beat, (a, b) in zip(beats, spans):
-        if beat.get("id") and not beat.get("again"):
-            places[beat["id"]], places[f"{beat['id']}.end"] = S((a + b) / 2), S(b)
-            places.update({f"{beat['id']}.{who}": at_ for who, at_ in _held(sheet, spans, rows, track, beat, b).items()})
-    if jumps:
-        places["jump"] = (jumps[0][0] + jumps[0][1]) / 2
-
-    def where(value):
-        if isinstance(value, (int, float)):
-            return float(value)
-        name, sign, more = value.partition("+") if "+" in value else value.partition("-")
-        return round(places[name] + (float(more) if sign == "+" else -float(more) if more else 0), 2)
-
     out: dict = {"moods": moods, "cutins": cutins, "sounds": sorted(sounds, key=lambda one: one[1])}
     gaps = [one for one in jumps if one[2] == "gap"]
     if gaps:
         out["gap"] = [gaps[0][0], gaps[0][1]]
     out["ramps"] = [[j0, 0, 6, 1.2, 9.5] for j0, _, over, _ in jumps if over == "ramp"]
     out["gates"] = [[where(one[0]), *one[1:]] for one in sheet.get("gates", [["finish", "फ़िनिश"]])]
-    out["props"] = [{**one, "s": where(one["s"]), **({"from": when(one["from"])} if "from" in one else {}), **({"walk": [[when(x), where(y), z] for x, y, z in one["walk"]]} if "walk" in one else {})} for one in sheet.get("props", [])]
+    out["props"] = [{**one, "s": where(one["s"]), **({"from": when(one["from"])} if "from" in one else {}), **({"to": when(one["to"])} if "to" in one else {}), **({"walk": [[when(x), where(y), z] for x, y, z in one["walk"]]} if "walk" in one else {})} for one in sheet.get("props", [])]
     out["crowd"] = [[where(a), where(b), count] for a, b, count in sheet.get("crowd", [["finish-22", "finish+16", 90]])]
     out["flash"] = [when(one) for one in sheet.get("flash", [])]
     title = sheet.get("title_card") or {"text": sheet["topic"], "start": .05, "end": 1.5}
@@ -486,6 +555,10 @@ def _extras(sheet: dict, spans: list, lines: list, S, jumps: list, stop: float, 
     if sheet.get("timer"):
         clock_ = sheet["timer"]
         out["timer"] = {**clock_, "start": when(clock_["start"]), "stop": when(clock_["stop"]), "end": when(clock_.get("end", "end"))}
+    if sheet.get("king"):
+        out["king"] = {**sheet["king"], "s": where(sheet["king"]["s"]), **({"up": [when(x) for x in sheet["king"]["up"]]} if "up" in sheet["king"] else {})}
+    order = [one["who"] for one in sheet["cars"]]  # gear hangs on a car: [{"kind", "who", "from", "to", ...times}]
+    out["gear"] = [{k: x if k == "kind" else order.index(x) if k == "who" else when(x) for k, x in one.items()} for one in sheet.get("gear", [])]
     if sheet.get("fare"):
         out["fare"] = [[when(a), b] for a, b in sheet["fare"]]
     if sheet.get("fireworks"):
@@ -493,7 +566,6 @@ def _extras(sheet: dict, spans: list, lines: list, S, jumps: list, stop: float, 
         out["fireworks"] = [when(a), when(b), count]
     for beat, (a, _) in zip(beats, spans):
         for who, _ in beat.get("tow", {}).items():
-            order = [one["who"] for one in sheet["cars"]]
             by, it = body(sheet["cars"][0]["vehicle"])[1], body(sheet["cars"][order.index(who)]["vehicle"])[1]
             out["tow"] = {"from": a, "to": sheet_end + 1, "by": 0, "who": order.index(who), "hook": by - .1, "nose": it - .15}
     if "cover" in sheet:
@@ -511,10 +583,10 @@ def doubts(plan_: dict) -> list[str]:
         speed = [one[8] for one in row]
         if max(abs(a - b) for a, b in zip(speed, speed[1:])) > 3:
             out.append(f"{plan_['liveries'][i]} jumps instead of driving")
-        if max(min(math.hypot(x[0] - p[0], x[2] - p[2]) for p in plan_["track"]) for x in row[::6]) > 5.6:
+        if max(min(math.hypot(x[0] - p[0], x[2] - p[2]) for p in plan_["track"]) for x in row[::6] if not x[12]) > 5.6:
             out.append(f"{plan_['liveries'][i]} leaves the road")
         for other, name in zip(plan_["cars"][:i], plan_["liveries"]):
-            if min(math.hypot(a[0] - b[0], a[2] - b[2]) for a, b in zip(row, other)) < 2.2:
+            if min(math.dist(a[:3], b[:3]) for a, b in zip(row, other)) < 2.2:
                 out.append(f"{plan_['liveries'][i]} drives through {name}")
     return out
 

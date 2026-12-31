@@ -1,0 +1,29 @@
+{
+ "name": "volcano", "no": 10, "cover": "melt+1.6",
+ "title": "ज्वालामुखी से आइसक्रीम लाओ! पिघल गई तो? 🌋🍦😂", "topic": "ज्वालामुखी आइसक्रीम", "place": "ज्वालामुखी का रास्ता",
+ "about": "राजा को ठंडी आइसक्रीम चाहिए, और सबसे छोटा रास्ता ज्वालामुखी से होकर जाता है। कबीर की वैन तेज़ है, पर लावा और भी गरम है।",
+ "tags": ["volcano", "ज्वालामुखी", "आइसक्रीम", "milkshake"],
+ "world": "volcano", "surface": "volcano", "tune": "volcano", "speed": 26, "dust": 0.8,
+ "cars": [{"who": "kabir", "vehicle": "van", "lane": 0, "park": 6}],
+ "cast": ["raja"],
+ "king": {"s": "stop+4.6", "lat": -2.6, "turn": 2.6, "eye": [1.5, 4.0], "up": ["again", "end+1"]},
+ "gear": [{"kind": "cone", "who": "kabir", "from": "way+0.5", "to": "win"}],
+ "urdu": {"ठंडी आइसक्रीम लाओ!": "ٹھنڈی آئسکریم لاؤ!", "पिघली, तो पैसे नहीं!": "پگھلی، تو پیسے نہیں!", "ये तो पिघल गई!": "یہ تو پگھل گئی!", "वाह! मज़ा आ गया!": "واہ! مزہ آ گیا!", "अब इसे फिर से जमाओ!": "اب اسے پھر سے جماؤ!"},
+ "gates": [["finish", "राजा का कैंप", "#5b2fc4"]],
+ "props": [{"kind": "shake", "s": "stop+4.75", "lat": -1.8, "turn": 0, "scale": 0.75, "from": "shake+0.15"}],
+ "crowd": [],
+ "title_card": {"text": "गरम रास्ता", "start": "way", "end": "way+1.5"},
+ "music": [0, "late", "shake", "again+0.3"],
+ "flash": ["leap+1.3"],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:kabir"], "lines": [{"who": "raja", "text": "ठंडी आइसक्रीम लाओ! | पिघली, तो पैसे नहीं!", "mood": "angry", "cutin": "big", "y": 0.27}]},
+  {"move": "drive", "id": "way", "cam": ["chase:kabir", "face:kabir"], "sounds": [["rumble", 0.2, 0.6]], "lines": [{"who": "gps", "text": "सबसे छोटा रास्ता, ज्वालामुखी।"}, {"who": "kabir", "text": "ज्वालामुखी?", "mood": "shocked"}]},
+  {"move": "drift", "id": "bend", "turn": 105, "sec": 2.3, "sounds": [["fire", 0.1, 0.35]]},
+  {"move": "drive", "id": "melt", "cam": ["side:kabir", "face:kabir"], "lines": [{"who": "gps", "text": "आपकी आइसक्रीम पिघल रही है।"}, {"who": "kabir", "text": "रुक जा, | मेरी आइसक्रीम!", "mood": "shocked"}]},
+  {"move": "jump", "id": "leap", "over": "gap", "high": 4.6, "sec": 3.6, "sounds": [["rumble", 0.1, 0.8], ["fire", 0.9, 0.5]], "lines": [{"who": "kabir", "text": "याहू!", "mood": "happy"}]},
+  {"move": "finish", "id": "win", "sec": 2.7, "cam": ["front:kabir", "stop:kabir"], "lines": [{"who": "kabir", "text": "पहुँच गया!", "mood": "happy"}]},
+  {"move": "stand", "id": "late", "cam": ["king"], "sounds": [["crickets", 0.1, 0.25]], "lines": [{"who": "raja", "text": "ये तो पिघल गई!", "mood": "angry"}]},
+  {"move": "stand", "id": "shake", "cam": ["still:kabir"], "sounds": [["ding", 0.15, 0.5]], "lines": [{"who": "kabir", "text": "नहीं जी, | ये मिल्कशेक है!", "mood": "happy"}]},
+  {"move": "stand", "id": "again", "cam": ["king", "king"], "post": 0.8, "sounds": [["rimshot", 4.0, 0.35]], "lines": [{"who": "raja", "text": "वाह! मज़ा आ गया!", "mood": "happy"}, {"who": "raja", "text": "अब इसे फिर से जमाओ!", "mood": "laughing", "wait": 0.2}]}
+ ]
+}

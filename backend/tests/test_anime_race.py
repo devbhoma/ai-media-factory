@@ -95,6 +95,48 @@ def test_a_wrong_sheet_says_what_is_wrong():
         director.plan(sheet, {})
 
 
+def _ways(name):
+    sheet = director.load(name)
+    plan = director.plan(sheet, _voice(name))
+    return sheet, plan, {one["who"]: rows for one, rows in zip(sheet["cars"], plan["cars"])}
+
+
+def test_a_car_can_drive_backwards():
+    sheet, _, rows = _ways("reverse")
+    for one in sheet["cars"]:
+        ax, _, az, h, *_ = rows[one["who"]][30]
+        bx, _, bz, *_ = rows[one["who"]][33]
+        forward = (bx - ax) * math.sin(h) + (bz - az) * math.cos(h)
+        assert (forward < 0) == bool(one.get("reverse"))
+
+
+def test_a_car_can_be_lifted_off_the_road():
+    for name in ("kitchen", "kite"):
+        _, plan, rows = _ways(name)
+        assert max(row[1] for row in rows["raja"]) > max(p[1] for p in plan["track"]) + 2
+        assert director.doubts(plan) == []
+
+
+def test_a_halt_really_stops_the_car():
+    sheet, plan, rows = _ways("robot")
+    assert any(beat["move"] == "halt" for beat in sheet["beats"])
+    standing = [row[8] < .5 for row in rows[sheet["cars"][0]["who"]]]
+    assert any(standing) and not standing[30]
+
+
+def test_every_day_until_the_kite_festival_has_a_race(db):
+    channel, show, given = current_channel(db), None, []
+    show = portal.show(db, channel)
+    for done in ("newyear", "nani", "meter", "tractor", "cow", "parking"):
+        portal.add_race(db, channel, show, done)
+    for day in range(7, 15):
+        name = portal.next_race(db, channel, f"2027-01-{day:02d}")
+        portal.add_race(db, channel, show, name)
+        given.append(name)
+    assert given == ["kitchen", "foodtruck", "robot", "volcano", "octopus", "ghost", "reverse", "kite"]
+    assert portal.next_race(db, channel, "2027-01-15") is None
+
+
 def test_a_sheet_for_one_day_waits_for_it(db):
     channel = current_channel(db)
     assert portal.next_race(db, channel, "2027-01-01") == "newyear"

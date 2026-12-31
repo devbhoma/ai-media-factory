@@ -1,5 +1,6 @@
 import * as THREE from "./three.module.js";
-import { FONT, FX, LOOKS, PAINT, V, add, box, cel, clamp, driver, head, limb, lit, makeCar, paint, rand } from "./kit.js";
+import { FONT, FX, LOOKS, PAINT, V, add, box, cel, clamp, driver, head, limb, lit, makeCar, paint, rand, turned } from "./kit.js";
+import { makeFoodTruck, makeOldCar, makeRobotCar, makeSub, makeVan } from "./oddcars.js";
 import { makeAuto, makeScooter, makeTractor } from "./street.js";
 // The bikes, the egg truck, the off-road car and the moon rover. Everything is our own drawing: no real make, no real logo.
 const TAU = Math.PI * 2;
@@ -15,7 +16,7 @@ const rod = (g, a, b, r, m) => limb(g, V(...a), V(...b), r, m);
 // one frame of any vehicle: r is a row of races.py
 export function rig(o) {
   const { root, body, wheels, pilot, R } = o; root.rotation.order = "YXZ";
-  return { wide: 0.86, rear: 1.34, ...o, pose(r, t) { root.position.set(r[0], r[1], r[2]); root.rotation.set(r[4], r[3], r[5]); body.position.y = r[10]; body.rotation.set(r[13], 0, r[14]); for (const w of wheels) { w.spin.rotation.x = r[6] * 0.36 / (w.R || R); w.steer.rotation.y = w.front ? r[7] : 0; w.steer.position.y = w.y + (r[12] ? -0.1 : 0); } pilot.head.g.rotation.set(-r[13] * 0.6, clamp(r[11] - r[3], -0.7, 0.7) * 0.8, -r[14] * 1.4 - r[5] * (o.leans ? 0.55 : 0)); pilot.tail.rotation.set(Math.sin(t * 21) * 0.18 + 0.1, Math.sin(t * 17) * 0.25, 0); if (o.more) o.more(r, t); } };
+  return { wide: 0.86, rear: 1.34, ...o, pose(r, t) { root.position.set(r[0], r[1], r[2]); root.rotation.set(r[4], r[3], r[5]); body.position.y = r[10]; body.rotation.set(r[13], 0, r[14]); for (const w of wheels) { w.spin.rotation.x = r[6] * 0.36 / (w.R || R); w.steer.rotation.y = w.front ? r[7] : 0; w.steer.position.y = w.y + (r[12] ? -0.1 : 0); } pilot.head.g.rotation.set(-r[13] * 0.6, turned(r), -r[14] * 1.4 - r[5] * (o.leans ? 0.55 : 0)); pilot.tail.rotation.set(Math.sin(t * 21) * 0.18 + 0.1, Math.sin(t * 17) * 0.25, 0); if (o.more) o.more(r, t); } };
 }
 export const mount = (root, R, spots, make) => spots.map(([x, z, front]) => { const steer = new THREE.Group(), spin = make(); steer.position.set(x, R, z); root.add(steer); steer.add(spin); return { steer, spin, front, y: R }; });
 
@@ -67,4 +68,4 @@ function makeRover() {
   rod(body, [-0.55, 1.1, -0.9], [-0.55, 2.3, -1.1], 0.035, dark); add(body, new THREE.SphereGeometry(0.24, 22, 10, 0, TAU, 0, 1.1), cel("#ffffff", { side: THREE.DoubleSide }), -0.55, 2.45, -1.0, -1.0 + Math.PI); add(body, new THREE.SphereGeometry(0.06, 10, 8), lit("#ff3b4e", 1.2), -0.55, 2.38, -0.86);
   const pilot = driver("kabir", "bubble"); pilot.g.position.y = 0.3; body.add(pilot.g); return rig({ root, body, wheels, R, pilot, who: "kabir", wide: 1.06, rear: 1.4 });
 }
-export function makeVehicle(kind, plan) { const hat = plan.world === "moon" ? "bubble" : ""; return kind === "bike-kabir" ? makeBike("kabir") : kind === "bike-raja" ? makeBike("raja") : kind === "truck" ? makeTruck() : kind === "offroad" ? makeOffroad() : kind === "rover" ? makeRover() : kind === "tractor" ? makeTractor() : kind === "auto" ? makeAuto() : kind.startsWith("scooter") ? makeScooter(kind.split("-")[1] || "nani") : makeCar(kind, hat); }
+export function makeVehicle(kind, plan) { const hat = plan.world === "moon" ? "bubble" : ""; return kind === "foodtruck" ? makeFoodTruck() : kind === "van" ? makeVan() : kind === "robot" ? makeRobotCar() : kind === "old" ? makeOldCar() : kind.startsWith("sub-") ? makeSub(kind.split("-")[1]) : kind === "bike-kabir" ? makeBike("kabir") : kind === "bike-raja" ? makeBike("raja") : kind === "truck" ? makeTruck() : kind === "offroad" ? makeOffroad() : kind === "rover" ? makeRover() : kind === "tractor" ? makeTractor() : kind === "auto" ? makeAuto() : kind.startsWith("scooter") ? makeScooter(kind.split("-")[1] || "nani") : makeCar(kind, hat); }

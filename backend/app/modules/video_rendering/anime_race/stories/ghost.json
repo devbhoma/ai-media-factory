@@ -1,0 +1,28 @@
+{
+ "name": "ghost", "no": 12, "cover": "ride+1.0",
+ "title": "राजा का गाना सुनकर भूत भी भाग गया! 👻🎤😂", "topic": "भूत को लिफ़्ट चाहिए", "place": "पुरानी हवेली, आधी रात",
+ "about": "आधी रात की रेस में एक भूत राजा से लिफ़्ट माँगता है। राजा को डर लगे, तो वो गाना गाता है। अब डरने की बारी किसकी है?",
+ "tags": ["भूत", "हवेली", "गाना", "funny ghost"],
+ "world": "haveli", "surface": "haveli", "tune": "haveli", "speed": 23, "dust": 0.5,
+ "cars": [{"who": "raja", "vehicle": "old", "lane": 0, "park": 20}],
+ "cast": ["bhoot"],
+ "gear": [{"kind": "ghost", "who": "raja", "from": "ride", "to": "flee+0.15", "ears": "sing+0.7"}],
+ "urdu": {"मैं किसी से": "میں کسی سے", "नहीं डरता!": "نہیں ڈرتا!", "भ... भ... भूत!": "بھ... بھ... بھوت!", "डर लगे, तो मैं": "ڈر لگے، تو میں", "गाना गाता हूँ!": "گانا گاتا ہوں!", "राजा हूँ": "راجا ہوں", "मैं राजा": "میں راجا", "सबसे": "سب سے", "ताज़ा!": "تازہ!", "अरे, दूसरा गाना तो सुनो!": "ارے، دوسرا گانا تو سنو!", "तो एक और हो जाए?": "تو ایک اور ہو جائے؟"},
+ "gates": [["finish", "फ़िनिश", "#5b2fc4"]],
+ "props": [{"kind": "ghost", "s": "meet.end+8.2", "lat": 0, "turn": 3.14, "to": "ride", "eye": [1.5, 4.0]}, {"kind": "trophy", "s": "stop+7.2", "lat": 0.75, "turn": 3.14, "from": "prize+0.2", "scale": 1.1}, {"kind": "ghost", "s": "stop+7.8", "lat": -0.25, "turn": 3.0, "from": "prize", "eye": [1.4, 4.0]}],
+ "crowd": [],
+ "title_card": {"text": "आधी रात", "start": 0.05, "end": 1.5},
+ "music": [0, "meet+0.8", "ride", "scare+0.5", "flee", "prize"],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:raja", "face:raja"], "sounds": [["spooky", 0.1, 0.5]], "lines": [{"who": "caller", "text": "भूतिया हवेली की रेस!"}, {"who": "raja", "text": "मैं किसी से | नहीं डरता!", "mood": "laughing"}]},
+  {"move": "halt", "id": "meet", "sec": 2.9, "pre": 1.5, "cam": ["chase:raja", "ahead:raja"], "sounds": [["spooky", 0.4, 0.7]], "lines": [{"who": "bhoot", "text": "भाई, | लिफ़्ट मिलेगी?", "mood": "happy"}]},
+  {"move": "stand", "id": "scream", "cam": ["still:raja"], "lines": [{"who": "raja", "text": "भ... भ... भूत!", "mood": "shocked"}]},
+  {"move": "start", "id": "ride", "go": 0.3, "sec": 2.4, "cam": ["face:raja"], "lines": [{"who": "bhoot", "text": "ज़रा धीरे चलाना, | मुझे डर लगता है!", "mood": "happy"}]},
+  {"move": "drive", "id": "scare", "cam": ["face:raja"], "lines": [{"who": "raja", "text": "डर लगे, तो मैं | गाना गाता हूँ!", "mood": "shocked"}]},
+  {"move": "drive", "id": "sing", "cam": ["front:raja", "side:raja"], "moods": {"bhoot": "shocked"}, "lines": [{"who": "raja", "text": "मैं राजा | राजा हूँ | सबसे | ताज़ा!", "mood": "happy", "sing": true}, {"who": "bhoot", "text": "बस! | बस करो!", "mood": "shocked"}]},
+  {"move": "drift", "id": "flee", "turn": 85, "sec": 2.2, "cam": ["face:raja", "drift:raja"], "sounds": [["slide_whistle", 0.1, 0.6]], "pre": 0.7, "lines": [{"who": "raja", "text": "अरे, दूसरा गाना तो सुनो!", "mood": "happy"}]},
+  {"move": "finish", "id": "win", "sec": 2.4, "cam": ["front:raja", "stop:raja"], "lines": [{"who": "caller", "text": "राजा जीत गया! | सच में!"}]},
+  {"move": "stand", "id": "prize", "cam": ["ahead:raja"], "sounds": [["ding", 0.2, 0.5]], "pre": 0.4, "lines": [{"who": "bhoot", "text": "ट्रॉफ़ी ले लो, | बस गाना मत!", "mood": "shocked"}]},
+  {"move": "stand", "cam": ["still:raja"], "post": 0.8, "sounds": [["rimshot", 1.6, 0.35]], "lines": [{"who": "raja", "text": "तो एक और हो जाए?", "mood": "laughing"}]}
+ ]
+}

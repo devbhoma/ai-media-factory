@@ -1,0 +1,25 @@
+{
+ "name": "reverse", "no": 13, "cover": "open+1.6",
+ "title": "उल्टी रेस में जो जीता, वो हार गया! 🔄😂", "topic": "उल्टी रेस", "place": "रेगिस्तान की सड़क",
+ "about": "आज सब गाड़ियाँ उल्टी चल रही हैं। राजा उल्टा चलाने में सबसे आगे है। पर उल्टी रेस का नियम भी उल्टा है।",
+ "tags": ["reverse", "उल्टी रेस", "रेगिस्तान", "नानी"],
+ "world": "desert", "surface": "desert", "tune": "desert", "speed": 24, "dust": 0.8,
+ "cars": [{"who": "raja", "vehicle": "raja", "lane": -2.6, "park": 20, "reverse": true}, {"who": "kabir", "vehicle": "offroad", "lane": 2.8, "ahead": 5, "park": -10, "rest": -1.0, "late": 0.9, "reverse": true}, {"who": "nani", "vehicle": "scooter-nani", "lane": 0.2, "ahead": -26, "park": 0, "rest": 5.0, "late": 5.2}],
+ "urdu": {"उल्टा चलाने में": "الٹا چلانے میں", "मैं सबसे सीधा हूँ!": "میں سب سے سیدھا ہوں!", "मैं पहला! ट्रॉफ़ी लाओ!": "میں پہلا! ٹرافی لاؤ!", "क्या?": "کیا؟", "रेस फिर से करो! सीधी वाली!": "ریس پھر سے کرو! سیدھی والی!"},
+ "gates": [["finish", "फ़िनिश"]],
+ "props": [{"kind": "trophy", "s": "stop+6.6", "lat": 1.35, "turn": 3.14, "from": "cup+0.3", "scale": 1.05}],
+ "crowd": [["finish-22", "finish+20", 110]],
+ "title_card": {"text": "उल्टी रेस", "start": 0.05, "end": 1.5},
+ "music": [0, "rule+0.2", "cup", "last+0.2"],
+ "cheer": [[0, 0.2], ["bend", 0.08], ["leap+2", 0.1], ["win+0.6", 0.9], ["rule", 0.06], ["cup+0.4", 0.9], ["last", 0.1], ["end", 0.05]],
+ "beats": [
+  {"move": "drive", "id": "open", "cam": ["front:raja", "face:raja"], "sounds": [["backing", 0.2, 0.5]], "lines": [{"who": "caller", "text": "आज की रेस उल्टी है!"}, {"who": "raja", "text": "उल्टा चलाने में | मैं सबसे सीधा हूँ!", "mood": "laughing"}]},
+  {"move": "drift", "id": "bend", "turn": 95, "sec": 2.3, "ahead": {"kabir": 7, "nani": -30}, "sounds": [["backing", 0.3, 0.3]]},
+  {"move": "drive", "id": "neck", "cam": ["face:kabir"], "ahead": {"kabir": 6}, "lines": [{"who": "kabir", "text": "मेरी तो | गर्दन ही मुड़ गई!", "mood": "shocked"}]},
+  {"move": "jump", "id": "leap", "over": "ramp", "high": 3.4, "sec": 3.0, "ahead": {"kabir": -24, "nani": -34}, "lines": [{"who": "caller", "text": "राजा की उल्टी छलाँग!"}]},
+  {"move": "finish", "id": "win", "sec": 2.8, "pre": 0.9, "cam": ["front:raja", "stop:raja"], "moods": {"raja": "laughing"}, "lines": [{"who": "raja", "text": "मैं पहला! ट्रॉफ़ी लाओ!", "mood": "happy"}]},
+  {"move": "stand", "id": "rule", "cam": ["two:raja", "still:raja"], "sounds": [["record_scratch", 0.0, 0.4]], "lines": [{"who": "gps", "text": "उल्टी रेस में, | जो आख़िरी, वो पहला।", "wait": 0.3}, {"who": "raja", "text": "क्या?", "mood": "shocked"}]},
+  {"move": "stand", "id": "cup", "sec": 2.6, "pre": 0.35, "cam": ["still:nani"], "sounds": [["beep", 0.0, 0.5], ["success", 1.6, 0.4]], "lines": [{"who": "nani", "text": "बेटा, | मुझे देर तो नहीं हुई?", "mood": "happy"}]},
+  {"move": "stand", "id": "last", "cam": ["still:raja", "still:nani"], "post": 0.7, "sounds": [["rimshot", 4.2, 0.35]], "lines": [{"who": "raja", "text": "रेस फिर से करो! सीधी वाली!", "mood": "angry"}, {"who": "nani", "text": "पहले गाड़ी | सीधी कर ले!", "mood": "laughing"}]}
+ ]
+}
