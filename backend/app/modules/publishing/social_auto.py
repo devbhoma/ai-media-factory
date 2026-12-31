@@ -1,17 +1,20 @@
-"""Shorts go to Facebook and Instagram by themselves.
+"""Every public video of the channel goes to Facebook and Instagram by itself.
 
-- A new Short goes out about an hour after it is public on YouTube.
-- Old Shorts follow at fixed hours, the ones with the most YouTube views first. A file that is only in Google Drive is
+- A new video goes out about an hour after it is public on YouTube.
+- Old videos follow at fixed hours, the ones with the most YouTube views first. A file that is only in Google Drive is
   brought back for it; the nightly job removes it again.
-- Videos made for kids stay out: Facebook and Instagram are for people from 13 years on.
+- All shows go, also the ones for kids and the long videos: the owner wants the same videos on all three (31 Dec 2026).
 
-The switch and its state live in SocialAccount.auto: {"on", "since", "stopped", "checked_from", "youtube"}.
+- A video that was deleted on YouTube stays out.
+
+The switch and its state live in SocialAccount.auto: {"on", "since", "stopped", "checked_from", "youtube", "gone"}.
 """
 
 import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import httpx
 from sqlalchemy import select
 
 from app.core.errors import AppError
@@ -19,14 +22,13 @@ from app.core.time import IST, as_utc, ist_day_start, iso, utcnow
 from app.models import Channel, Episode, Script, SocialAccount, SocialPost, SystemAlert, VideoAnalytics, WorkTask
 from app.modules.ops.alerts import META_AUTH, SOCIAL_AUTO, raise_alert, resolve_alerts
 from app.modules.publishing import meta
-from app.modules.publishing.audience import declared_made_for_kids
 
 logger = logging.getLogger(__name__)
 
 AFTER_YOUTUBE = timedelta(hours=1)
 GAP = timedelta(minutes=45)  # between two videos, so that they do not come in a burst
 NEW_FOR = timedelta(days=3)  # later it is an old Short
-OLD_HOURS = (15, 21)  # one old Short at each, Indian time
+OLD_HOURS = (8, 10, 12, 13, 15, 16, 19, 21)  # one old video at each, Indian time. With about 6 new ones a day: half of Facebook's 30
 KEEP_FILE = timedelta(days=14)
 RETRY_AFTER, RETRY_FOR = timedelta(hours=6), timedelta(days=2)
 MAX_FAILED = 3
@@ -38,16 +40,25 @@ def places(account: SocialAccount | None) -> list[str]:
     return ["facebook", "instagram"] if account.instagram_id else ["facebook"]
 
 
-def fits(db, channel: Channel, episode: Episode) -> bool:
+def fits(episode: Episode) -> bool:
     """Whether this video may go there at all. Says nothing about its file."""
 
     low, high = max(s[0] for s in meta.SECONDS.values()), min(s[1] for s in meta.SECONDS.values())
     return bool(
         episode.state == "public" and episode.youtube_video_id and episode.published_at
         and low <= (episode.duration_seconds or 0) <= high
-        and (episode.render_config or {}).get("aspect_ratio", "9:16") == "9:16"
-        and not declared_made_for_kids(db, channel, episode)[0]
+        and (episode.render_config or {}).get("aspect_ratio", "9:16") in meta.SHAPES
     )
+
+
+def _deleted(video_id: str) -> bool:
+    """Only a clear "not found" counts. Without an answer the video is taken as being there."""
+
+    try:
+        return httpx.get("https://www.youtube.com/oembed", timeout=15,
+                         params={"format": "json", "url": f"https://www.youtube.com/watch?v={video_id}"}).status_code == 404
+    except httpx.HTTPError:
+        return False
 
 
 def _here(episode: Episode) -> bool:
@@ -101,7 +112,7 @@ def _waiting(db, channel: Channel, account: SocialAccount, conf: dict, now: date
     for episode in db.scalars(select(Episode).where(Episode.channel_id == channel.id, Episode.state == "public",
                                                     Episode.published_at <= now - AFTER_YOUTUBE).order_by(Episode.published_at)):
         missing = _missing(account, posts.get(episode.id, {}), now, open_refs)
-        if missing and fits(db, channel, episode):
+        if missing and fits(episode) and episode.youtube_video_id not in (conf.get("gone") or []):
             (new if _is_new(conf, episode, now) else old).append((episode, missing))
     old.sort(key=lambda item: views.get(item[0].id, 0), reverse=True)
     return new, old
@@ -140,6 +151,19 @@ def _with_file(db, items: list) -> tuple[Episode, list[str]] | None:
     return None
 
 
+def _pick(db, account: SocialAccount, items: list) -> tuple[Episode, list[str]] | None:
+    """The first video that has a file and is still on YouTube. A deleted one is remembered and not looked at again."""
+
+    items = list(items)
+    while (found := _with_file(db, items)) is not None:
+        if not _deleted(found[0].youtube_video_id):
+            return found
+        account.auto = {**account.auto, "gone": [*(account.auto.get("gone") or []), found[0].youtube_video_id]}
+        db.commit()
+        items = [item for item in items if item[0].id != found[0].id]
+    return None
+
+
 def _stop_after_failures(db, channel: Channel, account: SocialAccount, conf: dict) -> bool:
     query = select(SocialPost).where(SocialPost.channel_id == channel.id, SocialPost.status.in_(("posted", "failed")),
                                      SocialPost.updated_at >= datetime.fromisoformat(conf.get("checked_from") or conf["since"]))
@@ -174,7 +198,7 @@ def fill(db, channel: Channel, now: datetime | None = None) -> dict:
     if last and as_utc(last) > now - GAP:
         return {"skipped": "gap"}
     new, old = _waiting(db, channel, account, conf, now)
-    found = _with_file(db, new) or (_with_file(db, old) if _old_due(db, channel, conf, now) else None)
+    found = _pick(db, account, new) or (_pick(db, account, old) if _old_due(db, channel, conf, now) else None)
     if found is None:
         return {"skipped": "nothing to post"}
     episode, missing = found
@@ -200,15 +224,15 @@ def _send(db, channel: Channel, episode: Episode, place: str) -> None:
 
 
 def keep_file(db, episode: Episode, now: datetime | None = None) -> bool:
-    """The nightly clearing leaves a new Short on this computer until it is on Facebook and Instagram."""
+    """The nightly clearing leaves a video on this computer until it is on Facebook and Instagram. An old one counts from the switch-on."""
 
     now = now or utcnow()
     account = meta.account_of(db, episode.channel_id)
     conf = (account.auto or {}) if account else {}
-    if not conf.get("on") or as_utc(episode.published_at) < max(_since(conf), now - KEEP_FILE):
+    if not conf.get("on") or max(as_utc(episode.published_at), _since(conf)) < now - KEEP_FILE:
         return False
     done = set(db.scalars(select(SocialPost.platform).where(SocialPost.episode_id == episode.id, SocialPost.status == "posted")))
-    return not set(places(account)) <= done and fits(db, db.get(Channel, episode.channel_id), episode)
+    return not set(places(account)) <= done and fits(episode)
 
 
 # ---- the switch in Settings

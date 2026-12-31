@@ -23,7 +23,9 @@ logger = logging.getLogger(__name__)
 PLATFORMS = {"facebook": "Facebook", "instagram": "Instagram"}
 CAPTION_LIMIT = 2200  # Instagram's; Facebook takes more
 HASHTAG_LIMIT = 30
-SECONDS = {"facebook": (3, 90), "instagram": (3, 900)}
+SECONDS = {"facebook": (3, 1200), "instagram": (3, 900)}
+REEL_SECONDS = 90  # Facebook: a longer or a wide one goes out as a normal video
+SHAPES = ("9:16", "16:9")
 MAX_BYTES = 300_000_000  # Instagram
 READY = ("approved_for_upload", "uploaded_private", "unlisted", "scheduled", "public")
 
@@ -155,9 +157,14 @@ def with_youtube(caption: str, platform: str, episode: Episode, account: SocialA
     if episode.state != "public" or not episode.youtube_video_id:
         return kept
     name = ((account.auto or {}).get("youtube") if account else "") or ""
-    where = f"https://youtube.com/shorts/{episode.youtube_video_id}" if platform == "facebook" else name
+    kind = "shorts/" if upright(episode) and (episode.duration_seconds or 0) <= 180 else "watch?v="
+    where = f"https://youtube.com/{kind}{episode.youtube_video_id}" if platform == "facebook" else name
     text = f"{kept}\n\n{YOUTUBE_LINE}{where}".strip()
     return text if where and len(text) <= CAPTION_LIMIT else kept
+
+
+def upright(episode: Episode) -> bool:
+    return (episode.render_config or {}).get("aspect_ratio", "9:16") == "9:16"
 
 
 def _obstacle(episode: Episode, platform: str) -> str:
@@ -170,8 +177,8 @@ def _obstacle(episode: Episode, platform: str) -> str:
     low, high = SECONDS[platform]
     if episode.duration_seconds and not low <= episode.duration_seconds <= high:
         return f"{PLATFORMS[platform]} takes videos from {low} to {high} seconds here."
-    if (episode.render_config or {}).get("aspect_ratio", "9:16") != "9:16":
-        return "Only upright (9:16) videos can be posted here."
+    if (episode.render_config or {}).get("aspect_ratio", "9:16") not in SHAPES:
+        return "Only upright (9:16) and wide (16:9) videos can be posted here."
     if Path(episode.video_path).stat().st_size > MAX_BYTES:
         return "The file is too big (over 300 MB)."
     return ""
@@ -309,7 +316,35 @@ def _posted(db, row: SocialPost, remote_id: str | None, url: str | None) -> None
     db.commit()
 
 
+def _facebook_long(db, meta: Meta, row: SocialPost, episode: Episode) -> None:
+    """One request sends and publishes, so a lost answer is looked up on the Page before anything is sent again."""
+
+    if row.publishing and not row.upload_id:
+        row.upload_id = meta.facebook_find(row.account_id, row.caption)
+        db.commit()
+    if not row.upload_id:
+        _check(episode, "facebook")
+        script = db.get(Script, episode.script_id)
+        title = ((script.payload or {}).get("title") or script.title or "")[:250] if script is not None else ""
+        row.publishing = True
+        db.commit()
+        _say("Sending the video to Facebook", 10)
+        row.upload_id = meta.facebook_video(row.account_id, episode.video_path, title, row.caption)
+        db.commit()
+    _say("Facebook prepares the video", 60)
+    for seconds in (0, *WAITS):
+        meta.sleep(seconds)
+        state = meta.facebook_video_state(row.upload_id)
+        if state == "out":
+            return _posted(db, row, row.upload_id, f"https://www.facebook.com/watch/?v={row.upload_id}")
+        if state == "broken":
+            raise NotAccepted("Facebook could not prepare this video. Press Post again to send a new one.")
+    raise MetaError("Facebook is still preparing the video. Look again in a few minutes: try again only checks, it does not post twice.")
+
+
 def _facebook(db, meta: Meta, row: SocialPost, episode: Episode) -> None:
+    if not upright(episode) or (episode.duration_seconds or 0) > REEL_SECONDS:
+        return _facebook_long(db, meta, row, episode)
     state = meta.facebook_state(row.upload_id) if row.publishing and row.upload_id else None
     if state == "broken":
         raise NotAccepted("Facebook could not use the last upload. Press Post again to send a new one.")

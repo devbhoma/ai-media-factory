@@ -1,4 +1,4 @@
-"""Meta Graph API: sign in, and post a video file of this computer as a Reel to a Facebook Page or to Instagram.
+"""Meta Graph API: sign in, and post a video file of this computer to a Facebook Page (as a Reel, or a long one as a video) or to Instagram.
 
 Files go straight to Meta (resumable upload), so nothing has to be reachable from the internet.
 Tokens travel in headers or in a form body, never in an address, and never appear in an error message.
@@ -100,11 +100,13 @@ class Meta:
             raise MetaError(f"Could not reach Meta ({type(exc).__name__})") from None
         return _read(response)
 
-    def call(self, method: str, path: str, **values) -> dict:
+    def call(self, method: str, path: str, _files: dict | None = None, **values) -> dict:
         settings = get_settings()
         proof = hmac.new(settings.meta_app_secret.encode(), self.token.encode(), hashlib.sha256).hexdigest()
         kwargs = {"params": values} if method == "GET" else {"data": values}
         kwargs[next(iter(kwargs))]["appsecret_proof"] = proof
+        if _files:
+            kwargs["files"] = _files
         return self._send(method, f"{GRAPH}/{settings.meta_api_version}/{path}", headers={"Authorization": f"Bearer {self.token}"}, **kwargs)
 
     # ---- sign-in
@@ -176,6 +178,27 @@ class Meta:
         if status.get("video_status") in ("error", "expired", "upload_failed") or any(p.get("status") == "error" for p in phases):
             return "broken"
         return "open" if publishing.get("status") in (None, "not_started") else "working"
+
+    def facebook_video(self, page_id: str, path: str, title: str, caption: str) -> str:
+        """A long or wide video, which cannot be a Reel. One request: it is out as soon as Facebook has prepared it."""
+
+        with Path(path).open("rb") as stream:
+            return str(self.call("POST", f"{page_id}/videos", _files={"source": ("video.mp4", stream, "video/mp4")},
+                                 title=title, description=caption)["id"])
+
+    def facebook_video_state(self, video_id: str) -> str:
+        """out | working | broken"""
+
+        state = (self.call("GET", video_id, fields="status").get("status") or {}).get("video_status")
+        return "out" if state == "ready" else "broken" if state in ("error", "expired", "upload_failed") else "working"
+
+    def facebook_find(self, page_id: str, caption: str) -> str | None:
+        """The newest video with exactly this text: used when the answer to an upload was lost."""
+
+        for row in self.call("GET", f"{page_id}/videos", type="uploaded", fields="id,description", limit=25).get("data") or []:
+            if (row.get("description") or "").strip() == caption.strip():
+                return str(row["id"])
+        return None
 
     # ---- Instagram
 

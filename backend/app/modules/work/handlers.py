@@ -514,7 +514,7 @@ PERIODIC = {
     "daily-research": ("Morning topic research", "heavy", ""),
     "content-automation": ("Autopilot check", "heavy", ""),
     "make-by-schedule": ("Make videos by schedule", "light", "No new video is started for the coming publish times."),
-    "post-to-social": ("Post Shorts to Facebook and Instagram", "light", "New and old Shorts will not go to Facebook and Instagram by themselves."),
+    "post-to-social": ("Post videos to Facebook and Instagram", "light", "New and old videos will not go to Facebook and Instagram by themselves."),
     "keep-ideas-ready": ("Keep ideas ready for each show", "heavy", ""),
 }
 

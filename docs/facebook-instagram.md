@@ -1,7 +1,7 @@
 # Facebook and Instagram: set-up
 
 The app posts a finished video as a Reel to your Facebook Page and to the Instagram account linked to it. You can start a
-post yourself on the video's page, or let the Shorts go out by themselves (see "Posting by itself").
+post yourself on the video's page, or let all videos go out by themselves (see "Posting by itself").
 
 Names and places of buttons in the Meta dashboard change often. If a step looks different, look for the word in **bold**.
 
@@ -51,20 +51,21 @@ documentation does not say clearly whether localhost is accepted.
 
 ## Posting by itself
 
-Settings → Facebook and Instagram → **Post Shorts by themselves**.
+Settings → Facebook and Instagram → **Post all videos by themselves**. The aim: the same videos on YouTube, Facebook and Instagram.
 
-- A new Short goes out about an hour after it is public on YouTube. At least 45 minutes lie between two videos.
-- Old Shorts follow at 15:00 and 21:00, the most viewed first. A file that is only in Google Drive is brought back for it.
-- Videos made for kids, videos over 90 seconds and wide videos stay out.
+- A new video goes out about an hour after it is public on YouTube. At least 45 minutes lie between two videos.
+- Old videos follow at 8, 10, 12, 13, 15, 16, 19 and 21 o'clock, the most viewed first. A file that is only in Google Drive is brought back for it.
+- All shows go, also the ones for kids (Facebook and Instagram have no "made for kids" mark). Videos over 90 seconds and wide
+  videos go out as a normal video on Facebook and as a Reel on Instagram. Over 15 minutes stays out.
 - The text ends with a YouTube line: the video's link on Facebook, the channel's @name on Instagram, where links in the text
   cannot be tapped. Put the channel link in the Instagram bio.
 - A failed post is tried again for two days. After 3 errors in a row the posting stops, and the Inbox says why.
-- A new Short stays on this computer until it is on both, for at most 14 days.
+- A video stays on this computer until it is on both, for at most 14 days (an old one: 14 days from the switch-on).
 
 ## Good to know
 
 - A Reel is public at once (when the Meta app is Live). There is no private or scheduled post here.
-- Facebook takes Reels from 3 to 90 seconds, Instagram up to 15 minutes. Both need upright video.
+- Facebook takes Reels from 3 to 90 seconds; longer or wide ones become normal videos. Instagram takes Reels up to 15 minutes.
 - Limits per 24 hours: 30 Reels on a Page, 100 posts on Instagram.
 - Post a video before it is cleaned from this computer: that happens one day after it is public on YouTube and safe in Drive.
 - When the sign-in ends (for example after a new Facebook password), the Inbox shows **Reconnect Facebook and Instagram**.

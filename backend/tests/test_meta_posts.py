@@ -21,7 +21,7 @@ class FakeMeta:
     """Keeps what a real Page would keep, so a double post shows up."""
 
     def __init__(self):
-        self.calls, self.files, self.reels, self.media = [], [], [], []
+        self.calls, self.files, self.reels, self.media, self.videos = [], [], [], [], []
         self.pages = [{"id": "p1", "name": "VibeNova", "access_token": "page-secret",
                        "instagram_business_account": {"id": "i1", "username": "vibe"}}]
         self.granted = list(meta_publish.SCOPES)
@@ -57,6 +57,15 @@ class FakeMeta:
                 self.count += 1
                 return answer({"video_id": f"v{self.count}"})
             self.reels.append((form["video_id"], form["description"], form["video_state"]))
+        elif path.endswith("/p1/videos") and request.method == "POST":
+            assert b"film" in body or len(body) > 100
+            self.videos.append({"id": f"L{len(self.videos) + 1}", "description": body.split(b'name="description"\r\n\r\n')[1].split(b"\r\n--")[0].decode()})
+            if not self.break_after_publish:
+                return answer({"id": self.videos[-1]["id"]})
+        elif path.endswith("/p1/videos"):
+            return answer({"data": self.videos})
+        elif "/v2" in path and path.rsplit("/", 1)[1].startswith("L"):
+            return answer({"status": {"video_status": "error" if self.broken else "ready"}})
         elif path.endswith("/i1/media") and request.method == "POST":
             assert form["media_type"] == "REELS" and form["upload_type"] == "resumable"
             self.count += 1
@@ -219,9 +228,9 @@ def test_what_is_refused_before_anything_is_sent(client, db, ready, fake):
     assert _post(client, episode, caption="#a " * 31).status_code == 422
     assert _post(client, episode, caption="x" * 2201).status_code == 422
     assert _post(client, episode, caption="Pokemon race").status_code == 422
-    episode.duration_seconds = 200
+    episode.duration_seconds = 1300
     db.commit()
-    assert "90 seconds" in _post(client, episode).text  # Facebook's limit; nothing starts, Instagram neither
+    assert "1200 seconds" in _post(client, episode).text  # Facebook's limit; nothing starts, Instagram neither
     episode.duration_seconds, episode.state = 25, "qc_passed"
     db.commit()
     assert _post(client, episode).status_code == 409
@@ -258,7 +267,10 @@ def auto(db, tmp_path, fake, monkeypatch):
     from app.modules.channels.service import current_channel
 
     monkeypatch.setattr(social_auto, "_youtube_name", lambda *_a: "@vibe")
-    channel, now = current_channel(db), datetime.now(IST).replace(hour=12, minute=0).astimezone(UTC)
+    monkeypatch.setattr(social_auto, "_deleted", lambda video_id: video_id == "yt-deleted")
+    real = datetime.now(IST)
+    noon = real.replace(hour=12, minute=0)  # the last noon that has been: the rows get the real time, and that must not lie before it
+    channel, now = current_channel(db), (noon if noon <= real else noon - timedelta(days=1)).astimezone(UTC)
     meta.connect(db, channel.id, "code")
     social_auto.switch(db, channel, True)
     account = db.query(SocialAccount).one()
@@ -288,37 +300,71 @@ def test_a_new_short_goes_out_an_hour_after_youtube(db, tmp_path, fake, auto):
 
 def test_what_stays_out(db, tmp_path, fake, auto):
     channel, now = auto
-    _short(db, tmp_path, "long", hours_ago=2, now=now, duration_seconds=120)
-    _short(db, tmp_path, "wide", hours_ago=2, now=now, render_config={"aspect_ratio": "16:9"})
+    _short(db, tmp_path, "endless", hours_ago=2, now=now, duration_seconds=1000)  # Instagram stops at 15 minutes
+    _short(db, tmp_path, "square", hours_ago=2, now=now, render_config={"aspect_ratio": "1:1"})
     _short(db, tmp_path, "booked", hours_ago=2, now=now, state="scheduled")
-    kids = _short(db, tmp_path, "kids", hours_ago=2, now=now)
-    script = db.get(Script, kids.script_id)
-    script.payload = {**script.payload, "audience": "children 4-8 years"}
-    db.commit()
     assert "skipped" in social_auto.fill(db, channel, now) and fake.files == []
     social_auto.switch(db, channel, False)
     _short(db, tmp_path, "ok", hours_ago=2, now=now)
     assert social_auto.fill(db, channel, now) == {"skipped": "off"} and fake.files == []
 
 
-def test_old_shorts_two_a_day_best_first(db, tmp_path, fake, auto):
+def test_a_video_deleted_on_youtube_stays_out(db, tmp_path, fake, auto):
+    channel, now = auto
+    _short(db, tmp_path, "deleted", hours_ago=6, now=now)
+    _short(db, tmp_path, "ok", hours_ago=5, now=now)
+    assert "episode" in social_auto.fill(db, channel, now)
+    assert len(fake.reels) == 1 and fake.reels[0][1].endswith("yt-ok")
+    assert db.query(SocialAccount).one().auto["gone"] == ["yt-deleted"] and social_auto.overview(db, channel, now)["new_waiting"] == 0
+
+
+@pytest.mark.parametrize("status, gone", [(404, True), (200, False), (401, False), (500, False)])
+def test_only_not_found_means_deleted(monkeypatch, status, gone):
+    monkeypatch.setattr(social_auto.httpx, "get", lambda *_a, **_k: httpx.Response(status))
+    assert social_auto._deleted("x") is gone
+
+
+def test_shows_for_kids_go_too(db, tmp_path, fake, auto):
+    channel, now = auto
+    kids = _short(db, tmp_path, "kids", hours_ago=2, now=now)
+    script = db.get(Script, kids.script_id)
+    script.payload = {**script.payload, "audience": "children 4-8 years"}
+    db.commit()
+    assert social_auto.fill(db, channel, now)["places"] == ["facebook", "instagram"]
+
+
+@pytest.mark.parametrize("values", [{"duration_seconds": 300, "render_config": {"aspect_ratio": "16:9"}}, {"duration_seconds": 129}])
+def test_a_long_video_is_a_normal_video_on_facebook(db, tmp_path, fake, auto, values):
+    channel, now = auto
+    _short(db, tmp_path, "long", hours_ago=2, now=now, **values)
+    fake.break_after_publish = True  # Facebook has it, but the answer never came
+    social_auto.fill(db, channel, now)
+    assert _row(db, "facebook").status == "failed" and len(fake.videos) == 1 and fake.reels == []
+    meta.run(db, _row(db, "facebook").id)
+    row = _row(db, "facebook")
+    assert row.status == "posted" and row.url == "https://www.facebook.com/watch/?v=L1" and len(fake.videos) == 1  # not sent twice
+    assert ("watch?v=yt-long" in row.caption) == (values["duration_seconds"] > 180)
+    assert _row(db, "instagram").status == "posted"
+
+
+def test_old_videos_at_fixed_hours_best_first(db, tmp_path, fake, auto):
     channel, now = auto
     today = now.date()
-    for key, views in (("weak", 5), ("best", 900), ("good", 100)):
+    for key, views in (("weak", 5), ("best", 900), ("good", 100), ("fair", 50), ("poor", 1)):
         episode = _short(db, tmp_path, key, hours_ago=24 * 20, now=now)
         db.add(VideoAnalytics(episode_id=episode.id, channel_id=channel.id, youtube_video_id=key, window="7d", start_date=today,
                               end_date=today, captured_at=now, metrics={"views": views}))
     db.commit()
     seen = []
-    for hour in (12, 15, 16, 21, 22):
+    for hour in (7, 8, 9, 10, 12):
         at = now + timedelta(hours=hour - 12)
         social_auto.fill(db, channel, at)
         for row in db.query(SocialPost):  # as if it had gone out in this hour
-            row.posted_at, row.created_at = now - timedelta(hours=1), now
+            row.posted_at, row.created_at = now - timedelta(hours=6), now
         db.commit()
         seen.append([row[1].rsplit("yt-", 1)[1] for row in fake.reels])
-    assert seen == [[], ["best"], ["best"], ["best", "good"], ["best", "good"]]
-    assert social_auto.overview(db, channel, now)["old_waiting"] == 1
+    assert seen == [[], ["best"], ["best"], ["best", "good"], ["best", "good", "fair"]]
+    assert social_auto.overview(db, channel, now)["old_waiting"] == 2
 
 
 def test_a_gap_between_two_videos(db, tmp_path, fake, auto):
@@ -409,6 +455,9 @@ def test_the_file_stays_until_it_is_posted(db, tmp_path, fake, auto):
     channel, now = auto
     episode = _short(db, tmp_path, "a", hours_ago=30, now=now)
     assert social_auto.keep_file(db, episode, now)
+    old = _short(db, tmp_path, "old", hours_ago=24 * 20, now=now)
+    assert social_auto.keep_file(db, old, now) and not social_auto.keep_file(db, old, now + timedelta(days=5))  # 14 days from the switch-on
+    old.state = "private"
     assert not social_auto.keep_file(db, episode, now + timedelta(days=15))
     social_auto.fill(db, channel, now)
     assert not social_auto.keep_file(db, episode, now)

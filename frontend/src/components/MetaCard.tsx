@@ -72,7 +72,7 @@ export function MetaCard({ flag }: { flag: string | null }) {
       <h2 className="text-base font-semibold">Facebook and Instagram</h2>
       <p className="text-sm text-muted">
         One sign-in connects your Facebook Page and the Instagram account linked to it. You can post
-        any video from its own page, or let the Shorts go out by themselves.
+        any video from its own page, or let all videos go out by themselves.
       </p>
       {flag === "connected" && status?.page ? <p className="text-sm text-good">Connected.</p> : null}
       {flag && PROBLEMS[flag] ? <p className="text-sm text-bad">{PROBLEMS[flag]}</p> : null}
@@ -98,15 +98,15 @@ export function MetaCard({ flag }: { flag: string | null }) {
         <div className="space-y-2 rounded-2xl border border-line p-4 text-sm">
           <label className="flex items-center gap-2 font-medium">
             <input type="checkbox" checked={auto.on} disabled={busy} onChange={(event) => turn(event.target.checked)} />
-            Post Shorts by themselves
+            Post all videos by themselves
           </label>
           <p className="text-muted">
-            New Shorts go out about an hour after they are public on YouTube. Old Shorts follow at{" "}
-            {auto.old_hours.map((hour) => `${hour}:00`).join(" and ")}, the most viewed first. Videos made for kids stay out.
+            New videos go out about an hour after they are public on YouTube. Old ones follow at{" "}
+            {auto.old_hours.map((hour) => `${hour}:00`).join(", ")}, the most viewed first. Shows for kids and long videos go too.
           </p>
           <p className="text-muted">
-            {auto.posted} posted · {auto.old_waiting} old Shorts waiting
-            {auto.no_file ? ` · ${auto.no_file} old Shorts have no file any more` : ""}
+            {auto.posted} posted · {auto.old_waiting} old videos waiting
+            {auto.no_file ? ` · ${auto.no_file} old videos have no file any more` : ""}
           </p>
           {auto.stopped ? <p className="text-bad">{auto.stopped}</p> : null}
         </div>
